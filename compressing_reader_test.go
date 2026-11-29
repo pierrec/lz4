@@ -71,6 +71,21 @@ func TestCompressingReader(t *testing.T) {
 	}
 }
 
+func TestCompressingReaderSourceUnexpectedEOF(t *testing.T) {
+	for _, size := range []int{128, int(lz4.Block64Kb)} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			source := unexpectedEOFReader{bytes.NewReader(make([]byte, size))}
+			reader := lz4.NewCompressingReader(io.NopCloser(source))
+			if err := reader.Apply(lz4.BlockSizeOption(lz4.Block64Kb)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.ReadAll(reader); err != io.ErrUnexpectedEOF {
+				t.Fatalf("ReadAll: got %v, want %v", err, io.ErrUnexpectedEOF)
+			}
+		})
+	}
+}
+
 func TestCompressingReader_Dictionary(t *testing.T) {
 	dict := []byte("schema:id,name,email,timestamp,event,status,metadata,payload,response")
 	src := []byte("schema:id=1001,name=Alice,email=alice@example.com,timestamp=1690000000,event=login,status=ok\n" +

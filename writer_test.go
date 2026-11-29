@@ -777,6 +777,35 @@ func TestWriter_ResetWithoutClose(t *testing.T) {
 	}
 }
 
+type unexpectedEOFReader struct{ *bytes.Reader }
+
+func (r unexpectedEOFReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if r.Len() == 0 {
+		return n, io.ErrUnexpectedEOF
+	}
+	return n, err
+}
+
+func TestWriterReadFromSourceUnexpectedEOF(t *testing.T) {
+	for _, size := range []int{128, int(lz4.Block64Kb)} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			writer := lz4.NewWriter(io.Discard)
+			defer writer.Reset(io.Discard)
+			if err := writer.Apply(lz4.BlockSizeOption(lz4.Block64Kb)); err != nil {
+				t.Fatal(err)
+			}
+			source := unexpectedEOFReader{bytes.NewReader(make([]byte, size))}
+			if n, err := writer.ReadFrom(source); n != int64(size) || err != io.ErrUnexpectedEOF {
+				t.Fatalf("ReadFrom: got (%d, %v), want (%d, %v)", n, err, size, io.ErrUnexpectedEOF)
+			}
+			if err := writer.Close(); !errors.Is(err, io.ErrUnexpectedEOF) {
+				t.Fatalf("Close: got %v, want %v", err, io.ErrUnexpectedEOF)
+			}
+		})
+	}
+}
+
 // zeroThenDataReader returns 0, nil on the first Read call, then delegates
 // to the underlying reader. This simulates an io.Reader that occasionally
 // returns zero bytes without error (allowed by the io.Reader contract).

@@ -124,7 +124,7 @@ func (zrd *CompressingReader) Read(p []byte) (n int, err error) {
 		block := zrd.frame.Blocks.Block
 
 		var rCount int
-		rCount, err = io.ReadFull(zrd.src, zrd.in)
+		rCount, err = readSourceBlock(zrd.src, zrd.in)
 		switch err {
 		case nil:
 			err = block.CompressWithDict(
@@ -141,7 +141,7 @@ func (zrd *CompressingReader) Read(p []byte) (n int, err error) {
 				zrd.out.data = nil
 				return
 			}
-		case io.EOF, io.ErrUnexpectedEOF: // read may be partial
+		case io.EOF: // read may be partial
 			if rCount > 0 {
 				err = block.CompressWithDict(
 					zrd.frame, zrd.in[:rCount], zrd.level, zrd.compressor, zrd.dict,

@@ -4,6 +4,16 @@ Notable changes to `github.com/pierrec/lz4/v4`, newest first. Entries before
 v4.1.34 were reconstructed from the git history; numbers are pull requests or
 issues in this repository.
 
+## Unreleased
+
+### Fixed
+
+- `Writer.ReadFrom` and `CompressingReader` return an error from the source
+  rather than ending the frame. A source that failed with
+  `io.ErrUnexpectedEOF`, as a truncated gzip, flate or lz4 stream does, gave a
+  valid frame that silently lacked the rest of its data, including through
+  `io.Copy`; an error returned with a full block was dropped (#327).
+
 ## v4.1.35
 
 ### Added

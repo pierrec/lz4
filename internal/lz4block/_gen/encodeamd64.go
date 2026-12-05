@@ -16,7 +16,7 @@ package main
 //	R12  &inUse[0]  (*[2048]uint32)
 //	R13  prime6bytes (227718039650203)
 //	AX, BX, CX, DX  scratch
-//	X0   16-byte literal copy scratch
+//	X0..X4  16-byte/32-byte match-extend & literal-copy scratch
 //
 // Stack frame (32 bytes):
 //
@@ -74,7 +74,8 @@ loop:
 	IMULQ R13, CX
 	SHRQ  $48, CX
 
-	// Read entry1 = get(h) before any puts.
+	// Read entry1 = get(h) before any puts (branchless to avoid h1==h2
+	// mispredictions on columnar/structured inputs).
 	MOVL    BX, DX
 	SHRL    $5, DX
 	MOVL    (R12)(DX*4), AX
@@ -203,23 +204,19 @@ back_done:
 	MOVQ BX, 16(SP)              // save mBase
 	ADDQ CX, SI                  // si += mLen
 
-	// Extend match forwards in 8-byte steps while si+8 <= sn.
+	// Extend match forwards: fast 8-byte initial probe (optimal for short
+	// matches); long matches branch out-of-line to the 32-byte SSE2 loop.
 	MOVQ SI, CX
 	SUBQ DX, CX                  // CX = si - offset (>= 0)
 	MOVQ R9, BX
 	SUBQ $8, BX                  // BX = sn - 8 (signed)
-
-fwd_loop:
 	CMPQ SI, BX
 	JG   fwd_done
 	MOVQ (R8)(SI*1), AX
 	XORQ (R8)(CX*1), AX
-	JNZ  fwd_diff
-	ADDQ $8, SI
-	ADDQ $8, CX
-	JMP  fwd_loop
+	JZ   fwd_long
 
-fwd_diff:
+fwd_diff8:
 	BSFQ AX, AX
 	SHRQ $3, AX
 	ADDQ AX, SI
@@ -249,40 +246,16 @@ tok_mlen_ok:
 	ORQ  AX, DX
 	MOVB DX, (DI)
 	INCQ DI
-	MOVQ 24(SP), AX              // restore lLen
-	JMP  copy_literals
-
-lit_len_long:
-	ORQ  $0xF0, DX
-	MOVB DX, (DI)
-	INCQ DI
-	MOVQ AX, DX
-	SUBQ $15, DX                 // l = lLen - 15
-
-lit_len_loop:
-	CMPQ DX, $255
-	JB   lit_len_last
-	CMPQ DI, BX
-	JAE  short_buf
-	MOVB $0xFF, (DI)
-	INCQ DI
-	SUBQ $255, DX
-	JMP  lit_len_loop
-
-lit_len_last:
-	CMPQ DI, BX
-	JAE  short_buf
-	MOVB DX, (DI)
-	INCQ DI
+	SHRQ $4, AX                  // restore lLen (< 15) without stack reload
 
 copy_literals:
 	// AX = lLen, BX = dstEnd, R10 = anchor, DI = dstPtr.
+	TESTQ AX, AX
+	JZ    copy_lit_done
 	MOVQ  BX, DX
 	SUBQ  DI, DX                 // avail = dstEnd - DI
 	CMPQ  AX, DX
 	JA    short_buf
-	TESTQ AX, AX
-	JZ    copy_lit_done
 
 	CMPQ AX, $16
 	JA   copy_lit_big
@@ -298,36 +271,6 @@ copy_literals:
 	MOVOU (R10), X0
 	MOVOU X0, (DI)
 	ADDQ  AX, DI
-	JMP   copy_lit_done
-
-copy_lit_big:
-	LEAQ (R8)(R10*1), R10
-	MOVQ AX, DX                  // remaining = lLen
-
-copy_lit_loop16:
-	MOVOU (R10), X0
-	MOVOU X0, (DI)
-	ADDQ  $16, R10
-	ADDQ  $16, DI
-	SUBQ  $16, DX
-	CMPQ  DX, $16
-	JA    copy_lit_loop16
-	// Overlapping copy of the final 16 bytes (1 <= DX <= 16).
-	MOVOU -16(R10)(DX*1), X0
-	MOVOU X0, -16(DI)(DX*1)
-	ADDQ  DX, DI
-	JMP   copy_lit_done
-
-copy_lit_small_tight:
-	LEAQ (R8)(R10*1), R10
-
-copy_lit_byte_loop:
-	MOVB (R10), DX
-	MOVB DX, (DI)
-	INCQ R10
-	INCQ DI
-	DECQ AX
-	JNZ  copy_lit_byte_loop
 
 copy_lit_done:
 	MOVQ SI, R10                 // anchor = si
@@ -343,24 +286,7 @@ copy_lit_done:
 
 	// Encode match length part 2 (if mLen >= 15).
 	CMPQ CX, $15
-	JB   mlen_done
-	SUBQ $15, CX
-
-mlen_loop:
-	CMPQ CX, $255
-	JB   mlen_last
-	CMPQ DI, BX
-	JAE  short_buf
-	MOVB $0xFF, (DI)
-	INCQ DI
-	SUBQ $255, CX
-	JMP  mlen_loop
-
-mlen_last:
-	CMPQ DI, BX
-	JAE  short_buf
-	MOVB CX, (DI)
-	INCQ DI
+	JAE  mlen_long
 
 mlen_done:
 	// Stop if we can no longer load next values.
@@ -396,5 +322,189 @@ short_buf:
 	MOVQ $-1, di+64(FP)
 	MOVQ $0, anchor+72(FP)
 	RET
+
+// --- Out-of-line cold/long paths (keep hot match loop compact in L1i) ---
+
+fwd_long:
+	// First 8 bytes matched. Check a second 8-byte chunk before entering the
+	// 32-byte SSE2 loop so 12..19 byte matches (common in JSON/columnar data)
+	// stay on the low-latency GPR path.
+	ADDQ $8, SI
+	ADDQ $8, CX
+	CMPQ SI, BX
+	JG   fwd_done
+	MOVQ (R8)(SI*1), AX
+	XORQ (R8)(CX*1), AX
+	JNZ  fwd_diff8
+	ADDQ $8, SI
+	ADDQ $8, CX
+
+	MOVQ R9, BX
+	SUBQ $32, BX                 // BX = sn - 32 (signed)
+	CMPQ SI, BX
+	JG   fwd_loop8_setup
+
+fwd_loop32:
+	MOVOU    (R8)(SI*1), X0
+	MOVOU    (R8)(CX*1), X1
+	PCMPEQB  X1, X0
+	MOVOU    16(R8)(SI*1), X2
+	MOVOU    16(R8)(CX*1), X3
+	PCMPEQB  X3, X2
+	MOVO     X0, X4
+	PAND     X2, X4
+	PMOVMSKB X4, AX
+	CMPL     AX, $0xFFFF
+	JNE      fwd_diff32
+	ADDQ     $32, SI
+	ADDQ     $32, CX
+	CMPQ     SI, BX
+	JLE      fwd_loop32
+	JMP      fwd_loop8_setup
+
+fwd_diff32:
+	PMOVMSKB X0, AX
+	XORL     $0xFFFF, AX
+	JNZ      fwd_diff16
+	ADDQ     $16, SI
+	PMOVMSKB X2, AX
+	XORL     $0xFFFF, AX
+
+fwd_diff16:
+	BSFL AX, AX
+	ADDQ AX, SI
+	JMP  fwd_done
+
+fwd_loop8_setup:
+	MOVQ R9, BX
+	SUBQ $8, BX
+
+fwd_loop8:
+	CMPQ SI, BX
+	JG   fwd_done
+	MOVQ (R8)(SI*1), AX
+	XORQ (R8)(CX*1), AX
+	JNZ  fwd_diff8
+	ADDQ $8, SI
+	ADDQ $8, CX
+	JMP  fwd_loop8
+
+lit_len_long:
+	ORQ  $0xF0, DX
+	MOVB DX, (DI)
+	INCQ DI
+	MOVQ AX, DX
+	SUBQ $15, DX                 // l = lLen - 15
+	CMPQ DX, $255
+	JB   lit_len_last
+
+lit_len_loop:
+	CMPQ DI, BX
+	JAE  short_buf
+	MOVB $0xFF, (DI)
+	INCQ DI
+	SUBQ $255, DX
+	CMPQ DX, $255
+	JAE  lit_len_loop
+
+lit_len_last:
+	CMPQ DI, BX
+	JAE  short_buf
+	MOVB DX, (DI)
+	INCQ DI
+	JMP  copy_literals
+
+copy_lit_big:
+	LEAQ (R8)(R10*1), R10
+	// lLen > 16. Fast path for 17..32 bytes: two overlapping 16-byte copies.
+	CMPQ AX, $32
+	JA   copy_lit_gt32
+	MOVOU (R10), X0
+	MOVOU -16(R10)(AX*1), X1
+	MOVOU X0, (DI)
+	MOVOU X1, -16(DI)(AX*1)
+	ADDQ  AX, DI
+	JMP   copy_lit_done
+
+copy_lit_gt32:
+	MOVQ AX, DX                  // remaining = lLen
+
+copy_lit_loop32:
+	MOVOU (R10), X0
+	MOVOU 16(R10), X1
+	MOVOU X0, (DI)
+	MOVOU X1, 16(DI)
+	ADDQ  $32, R10
+	ADDQ  $32, DI
+	SUBQ  $32, DX
+	CMPQ  DX, $32
+	JA    copy_lit_loop32
+
+	CMPQ DX, $16
+	JBE  copy_lit_tail16
+	MOVOU (R10), X0
+	MOVOU X0, (DI)
+	ADDQ  $16, R10
+	ADDQ  $16, DI
+	SUBQ  $16, DX
+
+copy_lit_tail16:
+	// Overlapping copy of the final 16 bytes (1 <= DX <= 16).
+	MOVOU -16(R10)(DX*1), X0
+	MOVOU X0, -16(DI)(DX*1)
+	ADDQ  DX, DI
+	JMP   copy_lit_done
+
+copy_lit_small_tight:
+	LEAQ (R8)(R10*1), R10
+
+copy_lit_byte_loop:
+	MOVB (R10), DX
+	MOVB DX, (DI)
+	INCQ R10
+	INCQ DI
+	DECQ AX
+	JNZ  copy_lit_byte_loop
+	JMP  copy_lit_done
+
+mlen_long:
+	SUBQ $15, CX
+	CMPQ CX, $255
+	JB   mlen_last
+
+	// Fast path for very long matches: write 8x 0xFF at a time while CX >= 2040.
+	CMPQ CX, $2040
+	JB   mlen_loop
+	MOVQ BX, DX
+	SUBQ DI, DX                  // avail = dstEnd - DI
+	MOVQ $-1, AX                 // 0xFFFFFFFFFFFFFFFF
+
+mlen_loop8:
+	CMPQ DX, $8
+	JB   short_buf
+	MOVQ AX, (DI)
+	ADDQ $8, DI
+	SUBQ $8, DX
+	SUBQ $2040, CX
+	CMPQ CX, $2040
+	JAE  mlen_loop8
+	CMPQ CX, $255
+	JB   mlen_last
+
+mlen_loop:
+	CMPQ DI, BX
+	JAE  short_buf
+	MOVB $0xFF, (DI)
+	INCQ DI
+	SUBQ $255, CX
+	CMPQ CX, $255
+	JAE  mlen_loop
+
+mlen_last:
+	CMPQ DI, BX
+	JAE  short_buf
+	MOVB CX, (DI)
+	INCQ DI
+	JMP  mlen_done
 `)
 }

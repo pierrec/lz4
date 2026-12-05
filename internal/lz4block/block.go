@@ -1,5 +1,8 @@
 package lz4block
 
+//go:generate go run -C _gen . -op encode -arch amd64 -out ../encode_amd64.s
+//go:generate go run -C _gen . -op encode -arch arm64 -out ../encode_arm64.s
+
 import (
 	"encoding/binary"
 	"math"
@@ -108,29 +111,97 @@ func CompressBlock(src, dst []byte) (int, error) {
 }
 
 func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
-	// Zero out reused table to avoid non-deterministic output (issue #65).
-	c.reset()
-
 	// Return 0, nil only if the destination buffer size is < CompressBlockBound.
 	isNotCompressible := len(dst) < CompressBlockBound(len(src))
 
+	var di, anchor int
+	if len(src) > mfLimit {
+		// Zero out reused table to avoid non-deterministic output (issue #65).
+		c.reset()
+		di, anchor = compressBlockCore(dst, src, &c.table, &c.inUse)
+		if di < 0 {
+			return 0, lz4errors.ErrInvalidSourceShortBuffer
+		}
+	}
+
+	if isNotCompressible && anchor == 0 {
+		// Incompressible.
+		return 0, nil
+	}
+
+	// Last literals.
+	if di >= len(dst) {
+		return 0, lz4errors.ErrInvalidSourceShortBuffer
+	}
+	lLen := len(src) - anchor
+	if lLen < 0xF {
+		dst[di] = byte(lLen << 4)
+	} else {
+		dst[di] = 0xF0
+		di++
+		for lLen -= 0xF; lLen >= 0xFF && di < len(dst); lLen -= 0xFF {
+			dst[di] = 0xFF
+			di++
+		}
+		if di >= len(dst) {
+			return 0, lz4errors.ErrInvalidSourceShortBuffer
+		}
+		dst[di] = byte(lLen)
+	}
+	di++
+
+	// Write the last literals.
+	if isNotCompressible && di >= anchor {
+		// Incompressible.
+		return 0, nil
+	}
+	if di+len(src)-anchor > len(dst) {
+		return 0, lz4errors.ErrInvalidSourceShortBuffer
+	}
+	di += copy(dst[di:di+len(src)-anchor], src[anchor:])
+	return di, nil
+}
+
+// compressBlockCoreGo is the portable fast block compression main loop.
+// It backs compressBlockCore where there is no assembly encoder, and is the
+// reference the assembly is tested and fuzzed against.
+// Returns (-1, 0) if dst is too short.
+func compressBlockCoreGo(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint32) (int, int) {
 	// adaptSkipLog sets how quickly the compressor begins skipping blocks when data is incompressible.
 	// This significantly speeds up incompressible data and usually has very small impact on compression.
 	// bytes to skip =  1 + (bytes since last match >> adaptSkipLog)
 	const adaptSkipLog = 7
 
+	get := func(h uint32, si int) int {
+		h &= htSize - 1
+		i := 0
+		if inUse[h/32]&(1<<(h%32)) != 0 {
+			i = int(table[h])
+		}
+		i += si &^ winMask
+		if i >= si {
+			// Try previous 64kiB block (negative when in first block).
+			i -= winSize
+		}
+		return i
+	}
+	put := func(h uint32, si int) {
+		h &= htSize - 1
+		table[h] = uint16(si)
+		inUse[h/32] |= 1 << (h % 32)
+	}
+
 	// si: Current position of the search.
 	// anchor: Position of the current literals.
 	var si, di, anchor int
-	var r srcReader
 	sn := len(src) - mfLimit
 	if sn <= 0 {
-		goto lastLiterals
+		return 0, 0
 	}
 	// All loads are within src: positions searched stop mfLimit bytes before
 	// its end, and candidates are earlier positions, as the table only holds
 	// positions stored by this call (unused entries read as zero).
-	r = newSrcReader(src)
+	r := newSrcReader(src)
 
 	// Fast scan strategy: the hash table only stores the last 4 bytes sequences.
 	for si < sn {
@@ -141,10 +212,10 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 
 		// We check a match at s, s+1 and s+2 and pick the first one we get.
 		// Checking 3 only requires us to load the source one.
-		ref := c.get(h, si)
-		ref2 := c.get(h2, si+1)
-		c.put(h, si)
-		c.put(h2, si+1)
+		ref := get(h, si)
+		ref2 := get(h2, si+1)
+		put(h, si)
+		put(h2, si+1)
 
 		offset := si - ref
 
@@ -152,7 +223,7 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 			// No match. Start calculating another hash.
 			// The processor can usually do this out-of-order.
 			h = blockHash(match >> 16)
-			ref3 := c.get(h, si+2)
+			ref3 := get(h, si+2)
 
 			// Check the second match at si+1
 			si += 1
@@ -162,7 +233,7 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 				// No match. Check the third match at si+2
 				si += 1
 				offset = si - ref3
-				c.put(h, si)
+				put(h, si)
 
 				if offset <= 0 || offset >= winSize || uint32(match>>16) != r.load32(src, ref3) {
 					// Skip one extra byte (at si+3) before we check 3 matches again.
@@ -204,7 +275,7 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 
 		mLen = si - mLen
 		if di >= len(dst) {
-			return 0, lz4errors.ErrInvalidSourceShortBuffer
+			return -1, 0
 		}
 		// Token: literal length in the high nibble, match length in the low.
 		tok := byte(0xF)
@@ -224,7 +295,7 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 				di++
 			}
 			if di >= len(dst) {
-				return 0, lz4errors.ErrInvalidSourceShortBuffer
+				return -1, 0
 			}
 			dst[di] = byte(l)
 		}
@@ -232,7 +303,7 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 
 		// Literals.
 		if di+lLen > len(dst) {
-			return 0, lz4errors.ErrInvalidSourceShortBuffer
+			return -1, 0
 		}
 		copy(dst[di:di+lLen], src[anchor:anchor+lLen])
 		di += lLen + 2
@@ -240,7 +311,7 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 
 		// Encode offset.
 		if di > len(dst) {
-			return 0, lz4errors.ErrInvalidSourceShortBuffer
+			return -1, 0
 		}
 		dst[di-2], dst[di-1] = byte(offset), byte(offset>>8)
 
@@ -251,7 +322,7 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 				di++
 			}
 			if di >= len(dst) {
-				return 0, lz4errors.ErrInvalidSourceShortBuffer
+				return -1, 0
 			}
 			dst[di] = byte(mLen)
 			di++
@@ -262,46 +333,9 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 		}
 		// Hash match end-2
 		h = blockHash(r.load64(src, si-2))
-		c.put(h, si-2)
+		put(h, si-2)
 	}
-
-lastLiterals:
-	if isNotCompressible && anchor == 0 {
-		// Incompressible.
-		return 0, nil
-	}
-
-	// Last literals.
-	if di >= len(dst) {
-		return 0, lz4errors.ErrInvalidSourceShortBuffer
-	}
-	lLen := len(src) - anchor
-	if lLen < 0xF {
-		dst[di] = byte(lLen << 4)
-	} else {
-		dst[di] = 0xF0
-		di++
-		for lLen -= 0xF; lLen >= 0xFF && di < len(dst); lLen -= 0xFF {
-			dst[di] = 0xFF
-			di++
-		}
-		if di >= len(dst) {
-			return 0, lz4errors.ErrInvalidSourceShortBuffer
-		}
-		dst[di] = byte(lLen)
-	}
-	di++
-
-	// Write the last literals.
-	if isNotCompressible && di >= anchor {
-		// Incompressible.
-		return 0, nil
-	}
-	if di+len(src)-anchor > len(dst) {
-		return 0, lz4errors.ErrInvalidSourceShortBuffer
-	}
-	di += copy(dst[di:di+len(src)-anchor], src[anchor:])
-	return di, nil
+	return di, anchor
 }
 
 // blockHash hashes 4 bytes into a value < winSize.

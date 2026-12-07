@@ -436,6 +436,27 @@ func TestReader_WriteTo(t *testing.T) {
 	}
 }
 
+func TestReader_ReadAfterLegacyWriteTo(t *testing.T) {
+	const payload = "legacy frame"
+	frame := writeFrame(t, []byte(payload), lz4.LegacyOption(true))
+	zr := lz4.NewReader(bytes.NewReader(frame))
+	if n, err := io.Copy(io.Discard, zr); n != int64(len(payload)) || err != nil {
+		t.Fatalf("Copy = %d, %v; want %d, nil", n, err, len(payload))
+	}
+	for range 2 {
+		if n, err := zr.Read(make([]byte, 1)); n != 0 || err != io.EOF {
+			t.Fatalf("Read after Copy = %d, %v; want 0, EOF", n, err)
+		}
+	}
+	if n, err := io.Copy(io.Discard, zr); n != 0 || err != nil {
+		t.Fatalf("Copy after EOF = %d, %v; want 0, nil", n, err)
+	}
+	zr.Reset(bytes.NewReader(frame))
+	if data, err := io.ReadAll(zr); string(data) != payload || err != nil {
+		t.Fatalf("ReadAll after Reset = %q, %v", data, err)
+	}
+}
+
 func TestReader_WriteToResetAfterDestinationError(t *testing.T) {
 	compressed := writeFrame(t, pg1661, lz4.BlockSizeOption(lz4.Block64Kb))
 	for _, concurrency := range []int{1, 2, 4} {

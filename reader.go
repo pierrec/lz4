@@ -113,10 +113,11 @@ func (r *Reader) init() error {
 }
 
 func (r *Reader) Read(buf []byte) (n int, err error) {
-	defer r.state.check(&err)
 	switch r.state.state {
 	case readState:
-	case closedState, errorState:
+	case closedState:
+		return 0, io.EOF
+	case errorState:
 		return 0, r.state.err
 	case newState:
 		// First initialization.
@@ -126,6 +127,7 @@ func (r *Reader) Read(buf []byte) (n int, err error) {
 	default:
 		return 0, r.state.fail()
 	}
+	defer r.state.check(&err)
 	for len(buf) > 0 {
 		var bn int
 		if r.idx == 0 {

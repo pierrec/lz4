@@ -13,6 +13,12 @@ issues in this repository.
   `io.ErrUnexpectedEOF`, as a truncated gzip, flate or lz4 stream does, gave a
   valid frame that silently lacked the rest of its data, including through
   `io.Copy`; an error returned with a full block was dropped (#327).
+- `Writer` returns `io.ErrShortWrite` when its destination accepts fewer bytes
+  than a write gives it without an error, instead of writing a truncated frame
+  as if it had succeeded.
+- `Reader.WriteTo` returns `io.ErrShortWrite` when its destination accepts
+  fewer bytes than a write gives it without an error, instead of reporting a
+  successful copy of a truncated stream.
 
 ## v4.1.35
 

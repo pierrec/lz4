@@ -119,6 +119,7 @@ jobs:
         run: |
           go test -run '^$' -fuzz '^FuzzBlockRoundTrip$' -fuzztime 20s ./internal/lz4block
           go test -run '^$' -fuzz '^FuzzDecodeBlockDifferential$' -fuzztime 20s ./internal/lz4block
+          go test -run '^$' -fuzz '^FuzzCompressBlockDifferential$' -fuzztime 20s ./internal/lz4block
           go test -run '^$' -fuzz '^FuzzCompressBlockDst$' -fuzztime 20s ./internal/lz4block
           go test -run '^$' -fuzz '^FuzzCompressorCCompat$' -fuzztime 20s ./internal/lz4block
           go test -run '^$' -fuzz '^FuzzReader$' -fuzztime 20s .

@@ -82,7 +82,7 @@ func (f *Frame) CloseW(dst io.Writer, num int) error {
 	if f.Descriptor.Flags.ContentChecksum() {
 		buf = f.checksum.Sum(buf)
 	}
-	_, err := dst.Write(buf)
+	_, err := WriteAll(dst, buf)
 	return err
 }
 
@@ -201,7 +201,7 @@ func (fd *FrameDescriptor) Write(f *Frame, dst io.Writer) error {
 		buf = append(buf, fd.Checksum)
 	}
 
-	_, err := dst.Write(buf)
+	_, err := WriteAll(dst, buf)
 	return err
 }
 

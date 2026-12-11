@@ -897,3 +897,67 @@ func TestReaderConcurrentResetMidStream(t *testing.T) {
 		t.Fatal("output mismatch after resets")
 	}
 }
+
+// A destination that accepts fewer bytes than WriteTo gives it without an
+// error must fail the Reader, not report a copy that silently lacks them.
+func TestReaderWriteToShortWrite(t *testing.T) {
+	src := bytes.Repeat([]byte("abcdefghij"), 10000)
+	for _, concurrency := range []int{1, 2, 4} {
+		t.Run(fmt.Sprintf("concurrency=%d", concurrency), func(t *testing.T) {
+			testReaderWriteToShortWrite(t, concurrency, src)
+		})
+	}
+}
+
+func testReaderWriteToShortWrite(t *testing.T, concurrency int, src []byte) {
+	frame := writeFrame(t, src, lz4.BlockSizeOption(lz4.Block64Kb))
+	newReader := func() *lz4.Reader {
+		zr := lz4.NewReader(bytes.NewReader(frame))
+		if err := zr.Apply(lz4.ConcurrencyOption(concurrency)); err != nil {
+			t.Fatal(err)
+		}
+		return zr
+	}
+	// Count the writes WriteTo makes to a destination that accepts everything,
+	// so that each one is truncated in turn.
+	cw := &countWriter{}
+	n, err := io.Copy(cw, newReader())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != int64(len(src)) {
+		t.Fatalf("copied %d bytes, want %d", n, len(src))
+	}
+	if cw.writes < 2 {
+		t.Fatalf("got %d writes for %d bytes, want at least 2 blocks", cw.writes, len(src))
+	}
+	for failAt := 1; failAt <= cw.writes; failAt++ {
+		n, err := io.Copy(&shortWriteWriter{failAt: failAt}, newReader())
+		if !errors.Is(err, io.ErrShortWrite) {
+			t.Fatalf("write %d of %d truncated: got %v, want io.ErrShortWrite", failAt, cw.writes, err)
+		}
+		if n >= int64(len(src)) {
+			t.Fatalf("write %d of %d truncated: copied %d bytes of %d", failAt, cw.writes, n, len(src))
+		}
+	}
+}
+
+// A Read that leaves part of a block unconsumed makes WriteTo hand that
+// remainder to the destination first, before it reads a block.
+func TestReaderWriteToShortWritePartialBlock(t *testing.T) {
+	src := bytes.Repeat([]byte("abcdefghij"), 10000)
+	frame := writeFrame(t, src, lz4.BlockSizeOption(lz4.Block64Kb))
+	zr := lz4.NewReader(bytes.NewReader(frame))
+	if _, err := io.ReadFull(zr, make([]byte, 10)); err != nil {
+		t.Fatal(err)
+	}
+	// The first write is the rest of the block, one byte short.
+	want := int64(lz4.Block64Kb) - 10 - 1
+	n, err := zr.WriteTo(&shortWriteWriter{failAt: 1})
+	if !errors.Is(err, io.ErrShortWrite) {
+		t.Fatalf("WriteTo to a truncating destination: got %v, want io.ErrShortWrite", err)
+	}
+	if n != want {
+		t.Errorf("WriteTo returned %d bytes, want %d", n, want)
+	}
+}

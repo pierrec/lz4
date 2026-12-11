@@ -349,11 +349,11 @@ func (b *FrameDataBlock) Write(f *Frame, dst io.Writer) error {
 	f.size += uint64(len(b.src))
 	buf := f.buf[:]
 	binary.LittleEndian.PutUint32(buf, uint32(b.Size))
-	if _, err := dst.Write(buf[:4]); err != nil {
+	if _, err := WriteAll(dst, buf[:4]); err != nil {
 		return err
 	}
 
-	if _, err := dst.Write(b.Data); err != nil {
+	if _, err := WriteAll(dst, b.Data); err != nil {
 		return err
 	}
 
@@ -361,7 +361,7 @@ func (b *FrameDataBlock) Write(f *Frame, dst io.Writer) error {
 		return nil
 	}
 	binary.LittleEndian.PutUint32(buf, b.Checksum)
-	_, err := dst.Write(buf[:4])
+	_, err := WriteAll(dst, buf[:4])
 	return err
 }
 

@@ -1470,3 +1470,113 @@ func TestWriterReadFromWriteError(t *testing.T) {
 	}
 	zw.Reset(io.Discard)
 }
+
+type countWriter struct{ writes int }
+
+func (w *countWriter) Write(p []byte) (int, error) {
+	w.writes++
+	return len(p), nil
+}
+
+// shortWriteWriter accepts every write but one whole, where it takes one byte
+// less and reports no error, like a destination that truncates its output.
+type shortWriteWriter struct {
+	writes int
+	failAt int
+}
+
+func (w *shortWriteWriter) Write(p []byte) (int, error) {
+	w.writes++
+	if w.writes == w.failAt && len(p) > 0 {
+		return len(p) - 1, nil
+	}
+	return len(p), nil
+}
+
+// invalidWriteWriter reports a byte count that the data it was given cannot
+// have, as a broken destination might.
+type invalidWriteWriter struct{ writes int }
+
+func (w *invalidWriteWriter) Write(p []byte) (int, error) {
+	w.writes++
+	if w.writes == 1 {
+		return len(p) + 1, nil
+	}
+	return len(p), nil
+}
+
+// A destination that reports an impossible byte count is an error, and no
+// bytes are counted as written.
+func TestWriteInvalidCount(t *testing.T) {
+	src := bytes.Repeat([]byte("abcdefghij"), 10000)
+	t.Run("writer", func(t *testing.T) {
+		zw := lz4.NewWriter(&invalidWriteWriter{})
+		_, err := zw.Write(src)
+		if err == nil || err.Error() != "invalid write result" {
+			t.Fatalf("Write to a destination that reports an impossible count: got %v, want invalid write result", err)
+		}
+		_ = zw.Close()
+	})
+	t.Run("reader writeTo", func(t *testing.T) {
+		frame := writeFrame(t, src, lz4.BlockSizeOption(lz4.Block64Kb))
+		n, err := lz4.NewReader(bytes.NewReader(frame)).WriteTo(&invalidWriteWriter{})
+		if err == nil || err.Error() != "invalid write result" {
+			t.Fatalf("WriteTo to a destination that reports an impossible count: got %v, want invalid write result", err)
+		}
+		if n != 0 {
+			t.Errorf("WriteTo counted %d bytes, want 0", n)
+		}
+	})
+}
+
+// A destination that accepts fewer bytes than a write gives it without an
+// error must fail the Writer, not produce a frame missing those bytes.
+func TestWriterShortWrite(t *testing.T) {
+	src := bytes.Repeat([]byte("abcdefghij"), 10000)
+	// Legacy frames write through the same code, without the shared descriptor.
+	for _, tc := range []struct {
+		name string
+		opts []lz4.Option
+	}{
+		{"modern", nil},
+		{"legacy", []lz4.Option{lz4.LegacyOption(true)}},
+	} {
+		for _, concurrency := range []int{1, 2, 4} {
+			t.Run(fmt.Sprintf("%s/concurrency=%d", tc.name, concurrency), func(t *testing.T) {
+				testWriterShortWrite(t, concurrency, src, tc.opts...)
+			})
+		}
+	}
+}
+
+func testWriterShortWrite(t *testing.T, concurrency int, src []byte, opts ...lz4.Option) {
+	// Count the writes a destination that accepts everything receives, so that
+	// each one, the end mark included, is truncated in turn.
+	cw := &countWriter{}
+	zw := lz4.NewWriter(cw)
+	applyOpts := append([]lz4.Option{lz4.ConcurrencyOption(concurrency), lz4.BlockSizeOption(lz4.Block64Kb)}, opts...)
+	if err := zw.Apply(applyOpts...); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := zw.Write(src); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for failAt := 1; failAt <= cw.writes; failAt++ {
+		dst := &shortWriteWriter{failAt: failAt}
+		zw := lz4.NewWriter(dst)
+		if err := zw.Apply(applyOpts...); err != nil {
+			t.Fatal(err)
+		}
+		_, werr := zw.Write(src)
+		cerr := zw.Close()
+		if werr == nil {
+			werr = cerr
+		}
+		if !errors.Is(werr, io.ErrShortWrite) {
+			t.Fatalf("write %d of %d truncated: got %v, want io.ErrShortWrite", failAt, cw.writes, werr)
+		}
+	}
+}

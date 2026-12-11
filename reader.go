@@ -296,7 +296,7 @@ func (r *Reader) WriteTo(w io.Writer) (n int64, err error) {
 	if r.idx > 0 {
 		// A previous Read left part of the current block unconsumed.
 		var bn int
-		bn, err = w.Write(r.data[r.idx:])
+		bn, err = lz4stream.WriteAll(w, r.data[r.idx:])
 		n += int64(bn)
 		r.idx = 0
 		if err != nil {
@@ -347,7 +347,7 @@ func (r *Reader) WriteTo(w io.Writer) (n int64, err error) {
 			return
 		}
 		r.handler(bn)
-		bn, err = w.Write(dst)
+		bn, err = lz4stream.WriteAll(w, dst)
 		if !r.isNotConcurrent() {
 			lz4block.Put(dst)
 		}

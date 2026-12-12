@@ -1,6 +1,7 @@
 package lz4block
 
 //go:generate go run -C _gen ./encode -arch amd64,arm64 -out ../encode.s -arm64-promote-stack-slots -arm64-pair-vector-moves
+//go:generate go run -C _gen ./hc -arch amd64,arm64 -out ../hc.s -arm64-promote-stack-slots -arm64-pair-vector-moves
 
 import (
 	"encoding/binary"
@@ -469,6 +470,9 @@ func (t *hcTables[T]) findRunMatch(src []byte, si, sn, maxLen int, depth Compres
 // It returns mLen 0 at sn or above if there is none, and at a position below
 // sn, not added, that has a candidate and starts with 4 equal bytes, unless
 // that is runAt: the caller handles runs.
+//
+// It is the portable version of next, and the reference that the assembly is
+// tested against.
 func (t *hcTables[T]) nextGo(src []byte, from, si, anchor, sn int, depth CompressionLevel, runAt int) (pos, mLen, offset int) {
 	if si >= sn {
 		return si, 0, 0
@@ -626,7 +630,7 @@ func compressBlockHC[T hcPosition](t *hcTables[T], src, dst []byte, depth Compre
 	// found to start a run too short to be handled in bulk.
 	for from, runAt := si, -1; ; {
 		var mLen, offset int
-		si, mLen, offset = t.nextGo(src, from, si, anchor, sn, depth, runAt)
+		si, mLen, offset = t.next(src, from, si, anchor, sn, depth, runAt)
 		if si >= sn {
 			break
 		}

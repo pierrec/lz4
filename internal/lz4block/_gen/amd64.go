@@ -15,7 +15,11 @@ func amd64ReadLenExt(a *asm, loop string) {
 }
 
 // amd64ReloadArgs rebuilds the registers derived from the arguments after
-// a call to runtime·memmove.
+// a call to runtime·memmove. R12 and R13 need not be saturated here: when
+// dst is nil (R8 == 0), only memmove_lit with CX == 0 can run, and
+// finish_lit_copy then either ends or fails copy_match's bounds check
+// before loop is re-entered. Keeping this sequence unchanged also preserves
+// the offsets of the following inline copy loops.
 func amd64ReloadArgs(a *asm) {
 	a.I(`
 	// Recompute the registers derived from the arguments.
@@ -239,16 +243,18 @@ TEXT ·decodeBlock(SB), NOSPLIT, $48-80
 	MOVQ dict_base+48(FP), R14
 	MOVQ dict_len+56(FP), R15
 
-	// shortcut ends
+	XORL CX, CX
+
+	// shortcut ends, saturated at 0 so a nil destination cannot wrap
 	// short output end
-	MOVQ R8, R12
-	SUBQ $32, R12
+	MOVQ    R8, R12
+	SUBQ    $32, R12
+	CMOVQCS CX, R12
 
 	// short input end
-	MOVQ R9, R13
-	SUBQ $17, R13
-
-	XORL CX, CX
+	MOVQ    R9, R13
+	SUBQ    $17, R13
+	CMOVQCS CX, R13
 
 	// Keep the short-sequence loop on a 32-byte boundary; compare
 	// changes here with an alignment-only control as well as the base.

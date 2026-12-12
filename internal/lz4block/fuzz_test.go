@@ -182,6 +182,8 @@ func FuzzDecodeBlockDifferential(f *testing.F) {
 	// The last token's match length is ignored.
 	f.Add([]byte("\x4fabcd\x04\x00\x04\x5fdabcd"), []byte(nil), uint16(32))
 	f.Add([]byte("\x1a1\x05\x00\x50abcde"), []byte("---2345"), uint16(20))
+	// Nil destination with a valid block >= 18 bytes and short first literal.
+	f.Add(appendSeq(appendSeq(nil, []byte("0123456789abcd"), 8, 4), nil, 0, 0), []byte(nil), uint16(0))
 	// Seeds for the decoders' long-copy paths: long overlapping matches at
 	// short, medium and far offsets, a long literal, and dictionary matches
 	// that end in the dictionary or continue into dst.
@@ -207,6 +209,13 @@ func FuzzDecodeBlockDifferential(f *testing.F) {
 		}
 		if gn >= 0 && (gn != wn || !bytes.Equal(got, want)) {
 			t.Fatalf("output mismatch: decodeBlock=%d decodeBlockGo=%d", gn, wn)
+		}
+		if dstLen == 0 {
+			wn := decodeBlockGo(nil, src, dict)
+			gn := decodeBlock(nil, src, dict)
+			if (gn < 0) != (wn < 0) || (gn >= 0 && gn != wn) {
+				t.Fatalf("nil dst: decodeBlock=%d decodeBlockGo=%d", gn, wn)
+			}
 		}
 	})
 }

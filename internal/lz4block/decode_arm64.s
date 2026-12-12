@@ -693,7 +693,7 @@ copyMatchViaMemmove:
 	B    copyMatchDone
 
 end:
-	CBNZ len, corrupt
+	// len may be nonzero: the last token's match length is ignored.
 	SUB  dstorig, dst, tmp1
 	MOVD tmp1, ret+72(FP)
 	RET

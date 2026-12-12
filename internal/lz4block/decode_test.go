@@ -62,6 +62,13 @@ func TestBlockDecode(t *testing.T) {
 
 		return out
 	}
+	// lastSeq emits a literals-only sequence with the unused match length
+	// bits of its token set to mLen.
+	lastSeq := func(lit string, mLen byte) []byte {
+		out := emitSeq(lit, 0, 0)
+		out[0] |= mLen
+		return out
+	}
 	concat := func(in ...[]byte) []byte {
 		var p []byte
 		for _, b := range in {
@@ -137,17 +144,67 @@ func TestBlockDecode(t *testing.T) {
 			[]byte("0000\x01\x00"),
 			[]byte("0000000"),
 		},
+		// The match length in the last token must be ignored (#328).
+		{
+			"last_token_matchlen_no_literals",
+			lastSeq("", 1),
+			[]byte{},
+		},
+		{
+			"last_token_matchlen_1",
+			lastSeq("hello", 1),
+			[]byte("hello"),
+		},
+		{
+			"last_token_matchlen_15",
+			lastSeq("hello", 15),
+			[]byte("hello"),
+		},
+		{
+			"last_token_matchlen_48_literals",
+			lastSeq(strings.Repeat("ABCD", 12), 15),
+			bytes.Repeat([]byte("ABCD"), 12),
+		},
+		{
+			"last_token_matchlen_long_literals",
+			lastSeq(strings.Repeat("ABCD", 100), 15),
+			bytes.Repeat([]byte("ABCD"), 100),
+		},
+		{
+			"last_token_matchlen_after_match",
+			concat(emitSeq("abcd", 4, 23), lastSeq("dabcd", 15)),
+			[]byte(strings.Repeat("abcd", 8)),
+		},
+		{
+			"last_token_matchlen_no_literals_after_match",
+			concat(emitSeq("a", 1, 4), lastSeq("", 15)),
+			[]byte("aaaaa"),
+		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			buf := make([]byte, len(test.exp))
-			n := decodeBlock(buf, test.src, nil)
-			if n != len(test.exp) {
-				t.Errorf("expected %d, got %d", len(test.exp), n)
-			}
-			if !bytes.Equal(buf, test.exp) {
-				t.Fatalf("expected %q got %q", test.exp, buf)
+			src := guardedTail(t, len(test.src))
+			copy(src, test.src)
+			for _, dec := range []struct {
+				name string
+				fn   func(dst, src, dict []byte) int
+			}{{"decodeBlock", decodeBlock}, {"decodeBlockGo", decodeBlockGo}} {
+				// With slack, the decoders may copy more than they need.
+				for _, slack := range []int{0, 64} {
+					got, n := guardedDecode(t, dec.fn, src, nil, len(test.exp)+slack)
+					if n != len(test.exp) {
+						t.Errorf("%s, slack %d: expected %d, got %d", dec.name, slack, len(test.exp), n)
+					}
+					if !bytes.Equal(got, test.exp) {
+						t.Errorf("%s, slack %d: expected %q got %q", dec.name, slack, test.exp, got)
+					}
+				}
+				if test.exp == nil {
+					if n := dec.fn(nil, src, nil); n != 0 {
+						t.Errorf("%s, nil dst: expected 0, got %d", dec.name, n)
+					}
+				}
 			}
 		})
 	}
@@ -185,7 +242,7 @@ func TestDecodeBlockInvalid(t *testing.T) {
 		},
 		{
 			"no_space_for_offset",
-			"\x01", // mLen > 0 but no following offset.
+			"\x01\x00", // Only one of the offset's two bytes.
 			10,
 		},
 		{

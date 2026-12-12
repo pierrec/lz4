@@ -159,6 +159,20 @@ func tileLoop(a *asm, loop, doc string, width int, stride, stores string) {
 	B   %s`, stride, loop)
 }
 
+// copy32 copies 32 bytes from from to dst if len is at most 32 and dst has
+// room for it, and otherwise continues at long. guard is emitted before the
+// copy, to check from.
+func copy32(a *asm, from, guard, long string) {
+	a.F(`
+	CMP   $32, len
+	BHI   %[1]s
+	CMP   dstend32, dst
+	BHS   %[1]s
+%[2]s
+	FLDPQ (%[3]s), (F0, F1)
+	FSTPQ (F0, F1), (dst)`, long, guard, from)
+}
+
 // memmoveCall copies n bytes from from to dst with runtime·memmove, then
 // continues at next.
 type memmoveCall struct {
@@ -319,6 +333,17 @@ readLitlenDone:
 	CMP  srcend, tmp2
 	BHI  shortSrc
 
+	// Up to 32 bytes: one fixed-size copy, whose length does not depend on a
+	// loop branch that is hard to predict for lengths around 16.`)
+	copy32(a, "src", `	SUB src, srcend, tmp3
+	CMP $32, tmp3
+	BLO copyLiteralLong`, "copyLiteralLong")
+	a.I(`
+	MOVD tmp1, dst
+	MOVD tmp2, src
+	B    copyLiteralDone
+
+copyLiteralLong:
 	// Copy literal. Long ones go to memmove, which copies 64 bytes per
 	// iteration.
 	CMP  $256, len
@@ -405,6 +430,16 @@ copyDictDone:
 	SUB  dstorig, dst, offset
 
 copyMatchTry8:
+	// Up to 32 bytes that do not overlap: one fixed-size copy, as for
+	// literals. It is most of the gain on record-oriented data.`)
+	copy32(a, "match", `	CMP $32, offset
+	BLO copyMatchLong`, "copyMatchLong")
+	a.I(`
+	ADD  len, dst
+	MOVD $0, len
+	B    copyMatchDone
+
+copyMatchLong:
 	// Non-overlapping bulk copy: len >= 256 and offset >= len means the
 	// whole match can be served by runtime.memmove (scalar 64B/iter
 	// LDP/STP with source alignment), which outruns the 16B/iter loop

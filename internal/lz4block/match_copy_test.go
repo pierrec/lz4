@@ -172,18 +172,34 @@ func testMatchCopyMatrix(t *testing.T) {
 }
 
 // TestLiteralCopyLengths sweeps every literal length through the inline
-// literal copies (16 and 32 bytes per iteration, and their tails) up to past
-// the memmove threshold. A short trailing match leaves too little dst for the
-// 16-byte overcopy, so the end-of-buffer copy is covered too.
+// literal copies (fixed-size, 16 and 32 bytes per iteration, and their tails)
+// up to past the memmove threshold. The literals are followed by a match, or
+// end the block with room left in dst. Both buffers end at an inaccessible
+// page, so copying past the end of either faults.
 func TestLiteralCopyLengths(t *testing.T) {
+	srcBuf, dstBuf := guardedTail(t, 1<<10), guardedTail(t, 1<<10)
 	for lit := 1; lit <= 300; lit++ {
-		for _, mlen := range []int{minMatch, 40} {
-			src, want := buildSingleMatchBlock(lit, 1, mlen)
-			dst := make([]byte, len(want))
+		for _, c := range []struct{ mlen, slack int }{
+			{minMatch, 0}, {40, 0}, {0, 0}, {0, 16}, {0, 31}, {0, 32}, {0, 33}, {0, 64},
+		} {
+			var block, want []byte
+			if c.mlen > 0 {
+				block, want = buildSingleMatchBlock(lit, 1, c.mlen)
+			} else {
+				want = make([]byte, lit)
+				for i := range want {
+					want[i] = byte(i + 1)
+				}
+				block = appendSeq(nil, want, 0, 0)
+			}
+			src := srcBuf[len(srcBuf)-len(block):]
+			copy(src, block)
+			dst := dstBuf[len(dstBuf)-len(want)-c.slack:]
+			clear(dst)
 			n := decodeBlock(dst, src, nil)
 			if n != len(want) || !bytes.Equal(dst[:n], want) {
-				t.Fatalf("lit=%d mlen=%d: decode returned %d, want %d (match=%v)",
-					lit, mlen, n, len(want), bytes.Equal(dst[:n], want))
+				t.Fatalf("lit=%d mlen=%d slack=%d: decode returned %d, want %d",
+					lit, c.mlen, c.slack, n, len(want))
 			}
 		}
 	}

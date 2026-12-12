@@ -23,6 +23,12 @@ issues in this repository.
   the format requires, instead of rejecting the block when they are not zero.
   Compliant encoders leave them zero (#328).
 
+### Changed
+
+- The arm64 block decoder copies literals and matches of up to 32 bytes at
+  once. Decoding a mix of real files is 4% to 7% faster on Neoverse cores, and
+  one of fixed-size records up to 71%.
+
 ## v4.1.35
 
 ### Added

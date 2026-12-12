@@ -14,6 +14,9 @@ import (
 const (
 	winMask = 1<<16 - 1
 	prime   = 2654435761
+
+	seqs    = 64 // hcSeqs
+	seqSize = 12 // unsafe.Sizeof(hcSeq{})
 )
 
 func main() {
@@ -70,11 +73,11 @@ func hash(w, mul, h reg.GPVirtual) {
 // stack slots, which arm64 promotes to registers.
 func (t table) genNext() {
 	TEXT(fmt.Sprintf("hcNext%d", t.bits), NOSPLIT,
-		fmt.Sprintf("func(src *byte, hash, chain *[65536]uint%d, from, si, anchor, sn, depth, runAt int) (pos, mLen, offset int)", t.bits))
-	Doc(fmt.Sprintf("hcNext%d is nextGo for %d-bit tables.", t.bits, t.bits))
+		fmt.Sprintf("func(src *byte, hash, chain *[65536]uint%d, seqs *[64][3]uint32, from, si, anchor, sn, depth, runAt int) (size, pos int)", t.bits))
+	Doc(fmt.Sprintf("hcNext%d is nextGo for %d-bit tables, but returns the size of the matches found.", t.bits, t.bits))
 
 	hashSlot, siSlot, anchorSlot, snSlot := AllocLocal(8), AllocLocal(8), AllocLocal(8), AllocLocal(8)
-	depthSlot, offsetSlot, maxLenSlot := AllocLocal(8), AllocLocal(8), AllocLocal(8)
+	depthSlot, offsetSlot, maxLenSlot, seqSlot := AllocLocal(8), AllocLocal(8), AllocLocal(8), AllocLocal(8)
 
 	src, hashT, chain, si := GP64(), GP64(), GP64(), GP64()
 	Load(Param("src"), src)
@@ -85,7 +88,7 @@ func (t table) genNext() {
 	for _, p := range []struct {
 		name string
 		slot Mem
-	}{{"anchor", anchorSlot}, {"sn", snSlot}, {"depth", depthSlot}} {
+	}{{"anchor", anchorSlot}, {"sn", snSlot}, {"depth", depthSlot}, {"seqs", seqSlot}} {
 		r := GP64()
 		Load(Param(p.name), r)
 		MOVQ(r, p.slot)
@@ -95,9 +98,11 @@ func (t table) genNext() {
 
 	from := GP64()
 	Load(Param("from"), from)
+	Label("index")
 	CMPQ(from, si)
 	JGE(LabelRef("search"))
 	{
+		MOVQ(hashSlot, hashT)
 		mul := GP64()
 		MOVL(U32(prime), mul.As32())
 		Label("insert")
@@ -202,11 +207,12 @@ func (t table) genNext() {
 	JL(LabelRef("search"))
 
 	Label("end")
-	zero := GP64()
-	XORQ(zero, zero)
+	size, first := GP64(), GP64()
+	Load(Param("seqs"), first)
+	MOVQ(seqSlot, size)
+	SUBQ(first, size)
+	Store(size, Return("size"))
 	Store(si, Return("pos"))
-	Store(zero, Return("mLen"))
-	Store(zero, Return("offset"))
 	RET()
 
 	Label("run")
@@ -244,13 +250,33 @@ func (t table) genNext() {
 	MOVQ(full, offsetSlot)
 
 	Label("found")
-	pos, off := GP64(), GP64()
-	MOVQ(siSlot, pos)
+	seq, off, end := GP64(), GP64(), GP64()
+	MOVQ(seqSlot, seq)
 	MOVQ(offsetSlot, off)
-	Store(pos, Return("pos"))
-	Store(mLen, Return("mLen"))
-	Store(off, Return("offset"))
-	RET()
+	MOVQ(siSlot, from)
+	MOVL(from.As32(), Mem{Base: seq})
+	MOVL(mLen.As32(), Mem{Base: seq, Disp: 4})
+	MOVL(off.As32(), Mem{Base: seq, Disp: 8})
+	ADDQ(U8(seqSize), seq)
+	MOVQ(seq, seqSlot)
+	LEAQ(Mem{Base: from, Index: mLen, Scale: 1}, si)
+	MOVQ(si, anchorSlot)
+	INCQ(from)
+	if t.bits == 32 {
+		Comment("from = max(from, si-65536): the rest is out of the window.")
+		w := GP64()
+		MOVQ(si, w)
+		SUBQ(U32(winMask+1), w)
+		CMPQ(w, from)
+		CMOVQGT(w, from)
+	}
+	Load(Param("seqs"), end)
+	ADDQ(U32(seqs*seqSize), end)
+	CMPQ(seq, end)
+	JEQ(LabelRef("end"))
+	CMPQ(si, snSlot)
+	JL(LabelRef("index"))
+	JMP(LabelRef("end"))
 
 	Label("differ")
 	BSFQ(diff, diff)
@@ -266,4 +292,9 @@ func (t table) genNext() {
 	MOVL(Mem{Base: cur, Index: ml, Scale: 1, Disp: -3}, tail.As32())
 	LEAQ(Mem{Base: src, Index: ml, Scale: 1, Disp: -3}, srcEnd)
 	JMP(LabelRef("reject"))
+
+	// This aligns the function to 64 bytes, so that where the linker puts it
+	// does not move its loops across cache lines. At the end, after a jump,
+	// the padding moves no instructions and never executes.
+	PCALIGN(U8(64))
 }

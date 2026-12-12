@@ -4,24 +4,29 @@
 
 #include "textflag.h"
 
-// func hcNext16(src *byte, hash *[65536]uint16, chain *[65536]uint16, from int, si int, anchor int, sn int, depth int, runAt int) (pos int, mLen int, offset int)
-TEXT ·hcNext16(SB), NOSPLIT, $56-96
+// func hcNext16(src *byte, hash *[65536]uint16, chain *[65536]uint16, seqs *[64][3]uint32, from int, si int, anchor int, sn int, depth int, runAt int) (size int, pos int)
+TEXT ·hcNext16(SB), NOSPLIT, $64-96
 	MOVQ src+0(FP), AX
 	MOVQ hash+8(FP), CX
 	MOVQ chain+16(FP), DX
-	MOVQ si+32(FP), BX
+	MOVQ si+40(FP), BX
 	MOVQ CX, (SP)
-	MOVQ anchor+40(FP), SI
-	MOVQ SI, 16(SP)
-	MOVQ sn+48(FP), SI
-	MOVQ SI, 24(SP)
-	MOVQ depth+56(FP), SI
-	MOVQ SI, 32(SP)
+	MOVQ anchor+48(FP), CX
+	MOVQ CX, 16(SP)
+	MOVQ sn+56(FP), CX
+	MOVQ CX, 24(SP)
+	MOVQ depth+64(FP), CX
+	MOVQ CX, 32(SP)
+	MOVQ seqs+24(FP), CX
+	MOVQ CX, 56(SP)
 	CMPQ BX, 24(SP)
 	JGE  end
-	MOVQ from+24(FP), SI
+	MOVQ from+32(FP), SI
+
+index:
 	CMPQ SI, BX
 	JGE  search
+	MOVQ (SP), CX
 	MOVL $0x9e3779b1, DI
 
 insert:
@@ -66,13 +71,13 @@ add:
 	ANDQ $-8, DI
 	MOVQ DI, 48(SP)
 	MOVQ 32(SP), DI
-	LEAQ (AX)(BX*1), BX
-	MOVQ AX, R8
-	XORQ R9, R9
+	LEAQ (AX)(BX*1), R8
+	MOVQ AX, R9
+	XORQ BX, BX
 
 walk:
 	MOVWQZX (DX)(CX*2), R10
-	CMPL    SI, (R8)(CX*1)
+	CMPL    SI, (R9)(CX*1)
 	JEQ     compare
 
 reject:
@@ -83,7 +88,7 @@ reject:
 	JNZ   walk
 
 walked:
-	TESTQ R9, R9
+	TESTQ BX, BX
 	JNZ   found
 
 miss:
@@ -97,14 +102,15 @@ miss:
 	JL   search
 
 end:
-	XORQ AX, AX
-	MOVQ BX, pos+72(FP)
-	MOVQ AX, mLen+80(FP)
-	MOVQ AX, offset+88(FP)
+	MOVQ seqs+24(FP), CX
+	MOVQ 56(SP), AX
+	SUBQ CX, AX
+	MOVQ AX, size+80(FP)
+	MOVQ BX, pos+88(FP)
 	RET
 
 run:
-	MOVQ runAt+64(FP), R9
+	MOVQ runAt+72(FP), R9
 	CMPQ BX, R9
 	JEQ  add
 	JMP  end
@@ -115,59 +121,77 @@ compare:
 
 compare8:
 	MOVQ (CX)(R11*1), R12
-	XORQ (BX)(R11*1), R12
+	XORQ (R8)(R11*1), R12
 	JNZ  differ
 	ADDQ $0x08, R11
 	CMPQ R11, 48(SP)
 	JB   compare8
 
 	// No other candidate can be longer.
-	MOVQ R11, R9
-	MOVQ BX, AX
-	SUBQ CX, AX
-	MOVQ AX, 40(SP)
+	MOVQ R11, BX
+	MOVQ R8, SI
+	SUBQ CX, SI
+	MOVQ SI, 40(SP)
 
 found:
-	MOVQ 8(SP), AX
-	MOVQ 40(SP), CX
-	MOVQ AX, pos+72(FP)
-	MOVQ R9, mLen+80(FP)
-	MOVQ CX, offset+88(FP)
-	RET
+	MOVQ 56(SP), CX
+	MOVQ 40(SP), DI
+	MOVQ 8(SP), SI
+	MOVL SI, (CX)
+	MOVL BX, 4(CX)
+	MOVL DI, 8(CX)
+	ADDQ $0x0c, CX
+	MOVQ CX, 56(SP)
+	LEAQ (SI)(BX*1), BX
+	MOVQ BX, 16(SP)
+	INCQ SI
+	MOVQ seqs+24(FP), DI
+	ADDQ $0x00000300, DI
+	CMPQ CX, DI
+	JEQ  end
+	CMPQ BX, 24(SP)
+	JL   index
+	JMP  end
 
 differ:
 	BSFQ R12, R12
 	SHRQ $0x03, R12
 	ADDQ R12, R11
-	CMPQ R11, R9
+	CMPQ R11, BX
 	JBE  reject
-	MOVQ R11, R9
-	MOVQ BX, SI
+	MOVQ R11, BX
+	MOVQ R8, SI
 	SUBQ CX, SI
 	MOVQ SI, 40(SP)
-	MOVL -3(BX)(R11*1), SI
-	LEAQ -3(AX)(R11*1), R8
+	MOVL -3(R8)(R11*1), SI
+	LEAQ -3(AX)(R11*1), R9
 	JMP  reject
+	PCALIGN $0x40
 
-// func hcNext32(src *byte, hash *[65536]uint32, chain *[65536]uint32, from int, si int, anchor int, sn int, depth int, runAt int) (pos int, mLen int, offset int)
+// func hcNext32(src *byte, hash *[65536]uint32, chain *[65536]uint32, seqs *[64][3]uint32, from int, si int, anchor int, sn int, depth int, runAt int) (size int, pos int)
 // Requires: CMOV
-TEXT ·hcNext32(SB), NOSPLIT, $56-96
+TEXT ·hcNext32(SB), NOSPLIT, $64-96
 	MOVQ src+0(FP), AX
 	MOVQ hash+8(FP), CX
 	MOVQ chain+16(FP), DX
-	MOVQ si+32(FP), BX
+	MOVQ si+40(FP), BX
 	MOVQ CX, (SP)
-	MOVQ anchor+40(FP), SI
-	MOVQ SI, 16(SP)
-	MOVQ sn+48(FP), SI
-	MOVQ SI, 24(SP)
-	MOVQ depth+56(FP), SI
-	MOVQ SI, 32(SP)
+	MOVQ anchor+48(FP), CX
+	MOVQ CX, 16(SP)
+	MOVQ sn+56(FP), CX
+	MOVQ CX, 24(SP)
+	MOVQ depth+64(FP), CX
+	MOVQ CX, 32(SP)
+	MOVQ seqs+24(FP), CX
+	MOVQ CX, 56(SP)
 	CMPQ BX, 24(SP)
 	JGE  end
-	MOVQ from+24(FP), SI
+	MOVQ from+32(FP), SI
+
+index:
 	CMPQ SI, BX
 	JGE  search
+	MOVQ (SP), CX
 	MOVL $0x9e3779b1, DI
 
 insert:
@@ -222,14 +246,14 @@ add:
 	ANDQ $-8, R8
 	MOVQ R8, 48(SP)
 	MOVQ 32(SP), R8
-	LEAQ (AX)(BX*1), BX
-	MOVQ AX, R9
-	XORQ R10, R10
+	LEAQ (AX)(BX*1), R9
+	MOVQ AX, R10
+	XORQ BX, BX
 
 walk:
 	MOVWQZX CX, R11
 	MOVL    (DX)(R11*4), R11
-	CMPL    SI, (R9)(CX*1)
+	CMPL    SI, (R10)(CX*1)
 	JEQ     compare
 
 reject:
@@ -240,7 +264,7 @@ reject:
 	JA   walk
 
 walked:
-	TESTQ R10, R10
+	TESTQ BX, BX
 	JNZ   found
 
 miss:
@@ -254,14 +278,15 @@ miss:
 	JL   search
 
 end:
-	XORQ AX, AX
-	MOVQ BX, pos+72(FP)
-	MOVQ AX, mLen+80(FP)
-	MOVQ AX, offset+88(FP)
+	MOVQ seqs+24(FP), CX
+	MOVQ 56(SP), AX
+	SUBQ CX, AX
+	MOVQ AX, size+80(FP)
+	MOVQ BX, pos+88(FP)
 	RET
 
 run:
-	MOVQ runAt+64(FP), R9
+	MOVQ runAt+72(FP), R9
 	CMPQ BX, R9
 	JEQ  add
 
@@ -278,36 +303,55 @@ compare:
 
 compare8:
 	MOVQ (CX)(R12*1), R13
-	XORQ (BX)(R12*1), R13
+	XORQ (R9)(R12*1), R13
 	JNZ  differ
 	ADDQ $0x08, R12
 	CMPQ R12, 48(SP)
 	JB   compare8
 
 	// No other candidate can be longer.
-	MOVQ R12, R10
-	MOVQ BX, AX
-	SUBQ CX, AX
-	MOVQ AX, 40(SP)
+	MOVQ R12, BX
+	MOVQ R9, SI
+	SUBQ CX, SI
+	MOVQ SI, 40(SP)
 
 found:
-	MOVQ 8(SP), AX
-	MOVQ 40(SP), CX
-	MOVQ AX, pos+72(FP)
-	MOVQ R10, mLen+80(FP)
-	MOVQ CX, offset+88(FP)
-	RET
+	MOVQ 56(SP), CX
+	MOVQ 40(SP), DI
+	MOVQ 8(SP), SI
+	MOVL SI, (CX)
+	MOVL BX, 4(CX)
+	MOVL DI, 8(CX)
+	ADDQ $0x0c, CX
+	MOVQ CX, 56(SP)
+	LEAQ (SI)(BX*1), BX
+	MOVQ BX, 16(SP)
+	INCQ SI
+
+	// from = max(from, si-65536): the rest is out of the window.
+	MOVQ    BX, DI
+	SUBQ    $0x00010000, DI
+	CMPQ    DI, SI
+	CMOVQGT DI, SI
+	MOVQ    seqs+24(FP), DI
+	ADDQ    $0x00000300, DI
+	CMPQ    CX, DI
+	JEQ     end
+	CMPQ    BX, 24(SP)
+	JL      index
+	JMP     end
 
 differ:
 	BSFQ R13, R13
 	SHRQ $0x03, R13
 	ADDQ R13, R12
-	CMPQ R12, R10
+	CMPQ R12, BX
 	JBE  reject
-	MOVQ R12, R10
-	MOVQ BX, SI
+	MOVQ R12, BX
+	MOVQ R9, SI
 	SUBQ CX, SI
 	MOVQ SI, 40(SP)
-	MOVL -3(BX)(R12*1), SI
-	LEAQ -3(AX)(R12*1), R9
+	MOVL -3(R9)(R12*1), SI
+	LEAQ -3(AX)(R12*1), R10
 	JMP  reject
+	PCALIGN $0x40

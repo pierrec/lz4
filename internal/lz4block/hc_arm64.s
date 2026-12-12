@@ -5,31 +5,34 @@
 
 #include "textflag.h"
 
-// func hcNext16(src *byte, hash *[65536]uint16, chain *[65536]uint16, from int, si int, anchor int, sn int, depth int, runAt int) (pos int, mLen int, offset int)
-TEXT ·hcNext16(SB), NOSPLIT, $56-96
+// func hcNext16(src *byte, hash *[65536]uint16, chain *[65536]uint16, seqs *[64][3]uint32, from int, si int, anchor int, sn int, depth int, runAt int) (size int, pos int)
+TEXT ·hcNext16(SB), NOSPLIT, $64-96
 	MOVD src+0(FP), R0
-	MOVD hash+8(FP), R25
+	MOVD hash+8(FP), R26
 	MOVD chain+16(FP), R2
-	MOVD si+32(FP), R3
-	MOVD anchor+40(FP), R22
-	MOVD sn+48(FP), R20
-	MOVD depth+56(FP), R24
-	CMP  R20, R3
+	MOVD si+40(FP), R3
+	MOVD anchor+48(FP), R23
+	MOVD sn+56(FP), R19
+	MOVD depth+64(FP), R25
+	MOVD seqs+24(FP), R20
+	CMP  R19, R3
 	BGE  end
-	MOVD from+24(FP), R5
-	CMP  R3, R5
+	MOVD from+32(FP), R21
+
+index:
+	CMP  R3, R21
 	BGE  search
 	MOVD $0x9e3779b1, R6
 
 insert:
-	MOVWU (R0)(R5), R7
+	MOVWU (R0)(R21), R7
 	MULW  R6, R7, R7
 	LSRW  $0x10, R7, R7
-	MOVHU (R25)(R7<<1), R8
-	MOVH  R5, (R25)(R7<<1)
-	MOVH  R8, (R2)(R5<<1)
-	ADD   $1, R5, R5
-	CMP   R3, R5
+	MOVHU (R26)(R7<<1), R8
+	MOVH  R21, (R26)(R7<<1)
+	MOVH  R8, (R2)(R21<<1)
+	ADD   $1, R21, R21
+	CMP   R3, R21
 	BLO   insert
 
 search:
@@ -38,7 +41,7 @@ search:
 	MOVWU R5, R6
 	MULW  R1, R6, R6
 	LSRW  $0x10, R6, R6
-	MOVHU (R25)(R6<<1), R1
+	MOVHU (R26)(R6<<1), R1
 
 	// A position with a candidate that starts with 4 equal bytes may start a run.
 	TST   R1, R1
@@ -49,25 +52,25 @@ search:
 	BEQ   run
 
 add:
-	MOVH R3, (R25)(R6<<1)
+	MOVH R3, (R26)(R6<<1)
 	MOVH R1, (R2)(R3<<1)
-	MOVD R3, R19
+	MOVD R3, R21
 	TST  R1, R1
 	BEQ  miss
 
 	// maxLen = (sn - si + 7) &^ 7.
-	MOVD R20, R21
-	SUB  R3, R21, R21
-	ADD  $0x07, R21, R21
-	AND  $-8, R21, R21
-	MOVD R24, R6
-	ADD  R3, R0, R3
-	MOVD R0, R7
-	MOVD $0, R8
+	MOVD R19, R24
+	SUB  R3, R24, R24
+	ADD  $0x07, R24, R24
+	AND  $-8, R24, R24
+	MOVD R25, R6
+	ADD  R3, R0, R7
+	MOVD R0, R8
+	MOVD $0, R3
 
 walk:
 	MOVHU (R2)(R1<<1), R9
-	MOVWU (R7)(R1), R16
+	MOVWU (R8)(R1), R16
 	CMPW  R16, R5
 	BEQ   compare
 
@@ -79,29 +82,29 @@ reject:
 	BNE  walk
 
 walked:
-	TST R8, R8
+	TST R3, R3
 	BNE found
 
 miss:
 	// si += 1 + (si-anchor)>>7.
-	MOVD R19, R3
+	MOVD R21, R3
 	MOVD R3, R1
-	SUB  R22, R1, R1
+	SUB  R23, R1, R1
 	LSR  $0x07, R1, R1
 	ADD  R1, R3, R3
 	ADD  $1, R3, R3
-	CMP  R20, R3
+	CMP  R19, R3
 	BLT  search
 
 end:
-	MOVD $0, R0
-	MOVD R3, pos+72(FP)
-	MOVD R0, mLen+80(FP)
-	MOVD R0, offset+88(FP)
+	MOVD seqs+24(FP), R1
+	SUB  R1, R20, R20
+	MOVD R20, size+80(FP)
+	MOVD R3, pos+88(FP)
 	RET
 
 run:
-	MOVD runAt+64(FP), R8
+	MOVD runAt+72(FP), R8
 	CMP  R8, R3
 	BEQ  add
 	JMP  end
@@ -112,68 +115,82 @@ compare:
 
 compare8:
 	MOVD (R1)(R10), R11
-	MOVD (R3)(R10), R16
+	MOVD (R7)(R10), R16
 	EOR  R16, R11, R11
 	TST  R11, R11
 	BNE  differ
 	ADD  $0x08, R10, R10
-	CMP  R21, R10
+	CMP  R24, R10
 	BLO  compare8
 
 	// No other candidate can be longer.
-	MOVD R10, R8
-	MOVD R3, R23
-	SUB  R1, R23, R23
+	MOVD R10, R3
+	MOVD R7, R22
+	SUB  R1, R22, R22
 
 found:
-	MOVD R19, pos+72(FP)
-	MOVD R8, mLen+80(FP)
-	MOVD R23, offset+88(FP)
-	RET
+	MOVW R21, (R20)
+	MOVW R3, 4(R20)
+	MOVW R22, 8(R20)
+	ADD  $0x0c, R20, R20
+	ADD  R3, R21, R3
+	MOVD R3, R23
+	ADD  $1, R21, R21
+	MOVD seqs+24(FP), R6
+	ADD  $0x00000300, R6, R6
+	CMP  R6, R20
+	BEQ  end
+	CMP  R19, R3
+	BLT  index
+	JMP  end
 
 differ:
 	RBIT  R11, R11
 	CLZ   R11, R11
 	LSR   $0x03, R11, R11
 	ADD   R11, R10, R10
-	CMP   R8, R10
+	CMP   R3, R10
 	BLS   reject
-	MOVD  R10, R8
-	MOVD  R3, R23
-	SUB   R1, R23, R23
-	ADD   R10, R3, R15
+	MOVD  R10, R3
+	MOVD  R7, R22
+	SUB   R1, R22, R22
+	ADD   R10, R7, R15
 	MOVWU -3(R15), R5
-	ADD   R10, R0, R7
-	SUB   $3, R7, R7
+	ADD   R10, R0, R8
+	SUB   $3, R8, R8
 	JMP   reject
+	PCALIGN $0x40
 
-// func hcNext32(src *byte, hash *[65536]uint32, chain *[65536]uint32, from int, si int, anchor int, sn int, depth int, runAt int) (pos int, mLen int, offset int)
+// func hcNext32(src *byte, hash *[65536]uint32, chain *[65536]uint32, seqs *[64][3]uint32, from int, si int, anchor int, sn int, depth int, runAt int) (size int, pos int)
 // Requires: CMOV
-TEXT ·hcNext32(SB), NOSPLIT, $56-96
+TEXT ·hcNext32(SB), NOSPLIT, $64-96
 	MOVD src+0(FP), R0
-	MOVD hash+8(FP), R25
+	MOVD hash+8(FP), R26
 	MOVD chain+16(FP), R2
-	MOVD si+32(FP), R3
-	MOVD anchor+40(FP), R22
-	MOVD sn+48(FP), R20
-	MOVD depth+56(FP), R23
-	CMP  R20, R3
+	MOVD si+40(FP), R3
+	MOVD anchor+48(FP), R23
+	MOVD sn+56(FP), R19
+	MOVD depth+64(FP), R25
+	MOVD seqs+24(FP), R20
+	CMP  R19, R3
 	BGE  end
-	MOVD from+24(FP), R5
-	CMP  R3, R5
+	MOVD from+32(FP), R21
+
+index:
+	CMP  R3, R21
 	BGE  search
 	MOVD $0x9e3779b1, R6
 
 insert:
-	MOVWU (R0)(R5), R7
+	MOVWU (R0)(R21), R7
 	MULW  R6, R7, R7
 	LSRW  $0x10, R7, R7
-	MOVWU (R25)(R7<<2), R8
-	MOVW  R5, (R25)(R7<<2)
-	MOVHU R5, R7
+	MOVWU (R26)(R7<<2), R8
+	MOVW  R21, (R26)(R7<<2)
+	MOVHU R21, R7
 	MOVW  R8, (R2)(R7<<2)
-	ADD   $1, R5, R5
-	CMP   R3, R5
+	ADD   $1, R21, R21
+	CMP   R3, R21
 	BLO   insert
 
 search:
@@ -182,7 +199,7 @@ search:
 	MOVWU R5, R6
 	MULW  R1, R6, R6
 	LSRW  $0x10, R6, R6
-	MOVWU (R25)(R6<<2), R1
+	MOVWU (R26)(R6<<2), R1
 
 	// A position with a candidate that starts with 4 equal bytes may start a run.
 	TST   R1, R1
@@ -193,10 +210,10 @@ search:
 	BEQ   run
 
 add:
-	MOVW  R3, (R25)(R6<<2)
+	MOVW  R3, (R26)(R6<<2)
 	MOVHU R3, R6
 	MOVW  R1, (R2)(R6<<2)
-	MOVD  R3, R19
+	MOVD  R3, R21
 	TST   R1, R1
 	BEQ   miss
 
@@ -209,19 +226,19 @@ add:
 	BLS  miss
 
 	// maxLen = (sn - si + 7) &^ 7.
-	MOVD R20, R21
-	SUB  R3, R21, R21
-	ADD  $0x07, R21, R21
-	AND  $-8, R21, R21
-	MOVD R23, R7
-	ADD  R3, R0, R3
-	MOVD R0, R8
-	MOVD $0, R9
+	MOVD R19, R24
+	SUB  R3, R24, R24
+	ADD  $0x07, R24, R24
+	AND  $-8, R24, R24
+	MOVD R25, R7
+	ADD  R3, R0, R8
+	MOVD R0, R9
+	MOVD $0, R3
 
 walk:
 	MOVHU R1, R10
 	MOVWU (R2)(R10<<2), R10
-	MOVWU (R8)(R1), R16
+	MOVWU (R9)(R1), R16
 	CMPW  R16, R5
 	BEQ   compare
 
@@ -233,29 +250,29 @@ reject:
 	BHI  walk
 
 walked:
-	TST R9, R9
+	TST R3, R3
 	BNE found
 
 miss:
 	// si += 1 + (si-anchor)>>7.
-	MOVD R19, R3
+	MOVD R21, R3
 	MOVD R3, R1
-	SUB  R22, R1, R1
+	SUB  R23, R1, R1
 	LSR  $0x07, R1, R1
 	ADD  R1, R3, R3
 	ADD  $1, R3, R3
-	CMP  R20, R3
+	CMP  R19, R3
 	BLT  search
 
 end:
-	MOVD $0, R0
-	MOVD R3, pos+72(FP)
-	MOVD R0, mLen+80(FP)
-	MOVD R0, offset+88(FP)
+	MOVD seqs+24(FP), R1
+	SUB  R1, R20, R20
+	MOVD R20, size+80(FP)
+	MOVD R3, pos+88(FP)
 	RET
 
 run:
-	MOVD runAt+64(FP), R8
+	MOVD runAt+72(FP), R8
 	CMP  R8, R3
 	BEQ  add
 
@@ -272,37 +289,54 @@ compare:
 
 compare8:
 	MOVD (R1)(R11), R12
-	MOVD (R3)(R11), R16
+	MOVD (R8)(R11), R16
 	EOR  R16, R12, R12
 	TST  R12, R12
 	BNE  differ
 	ADD  $0x08, R11, R11
-	CMP  R21, R11
+	CMP  R24, R11
 	BLO  compare8
 
 	// No other candidate can be longer.
-	MOVD R11, R9
-	MOVD R3, R24
-	SUB  R1, R24, R24
+	MOVD R11, R3
+	MOVD R8, R22
+	SUB  R1, R22, R22
 
 found:
-	MOVD R19, pos+72(FP)
-	MOVD R9, mLen+80(FP)
-	MOVD R24, offset+88(FP)
-	RET
+	MOVW R21, (R20)
+	MOVW R3, 4(R20)
+	MOVW R22, 8(R20)
+	ADD  $0x0c, R20, R20
+	ADD  R3, R21, R3
+	MOVD R3, R23
+	ADD  $1, R21, R21
+
+	// from = max(from, si-65536): the rest is out of the window.
+	MOVD R3, R6
+	SUB  $0x00010000, R6, R6
+	CMP  R21, R6
+	CSEL GT, R6, R21, R21
+	MOVD seqs+24(FP), R6
+	ADD  $0x00000300, R6, R6
+	CMP  R6, R20
+	BEQ  end
+	CMP  R19, R3
+	BLT  index
+	JMP  end
 
 differ:
 	RBIT  R12, R12
 	CLZ   R12, R12
 	LSR   $0x03, R12, R12
 	ADD   R12, R11, R11
-	CMP   R9, R11
+	CMP   R3, R11
 	BLS   reject
-	MOVD  R11, R9
-	MOVD  R3, R24
-	SUB   R1, R24, R24
-	ADD   R11, R3, R15
+	MOVD  R11, R3
+	MOVD  R8, R22
+	SUB   R1, R22, R22
+	ADD   R11, R8, R15
 	MOVWU -3(R15), R5
-	ADD   R11, R0, R8
-	SUB   $3, R8, R8
+	ADD   R11, R0, R9
+	SUB   $3, R9, R9
 	JMP   reject
+	PCALIGN $0x40

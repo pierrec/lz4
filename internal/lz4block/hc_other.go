@@ -2,6 +2,6 @@
 
 package lz4block
 
-func (t *hcTables[T]) next(src []byte, from, si, anchor, sn int, depth CompressionLevel, runAt int) (pos, mLen, offset int) {
-	return t.nextGo(src, from, si, anchor, sn, depth, runAt)
+func (t *hcTables[T]) next(src []byte, seqs *[hcSeqs]hcSeq, from, si, anchor, sn int, depth CompressionLevel, runAt int) (n, pos int) {
+	return t.nextGo(src, seqs, from, si, anchor, sn, depth, runAt)
 }

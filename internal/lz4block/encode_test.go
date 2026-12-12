@@ -197,25 +197,25 @@ func checkHCNext[T hcPosition](t *testing.T, src []byte, start int, depth Compre
 	sn := len(src) - mfLimit
 	from, si, anchor, runAt := 0, start, start, -1
 	for si < sn {
-		pos, mLen, offset := asm.next(src, from, si, anchor, sn, depth, runAt)
-		pos2, mLen2, offset2 := ref.nextGo(src, from, si, anchor, sn, depth, runAt)
-		if pos != pos2 || mLen != mLen2 || offset != offset2 {
-			t.Fatalf("len(src)=%d depth=%d from=%d si=%d anchor=%d runAt=%d: next=(%d,%d,%d), nextGo=(%d,%d,%d)",
-				len(src), depth, from, si, anchor, runAt, pos, mLen, offset, pos2, mLen2, offset2)
+		var seqs, seqs2 [hcSeqs]hcSeq
+		n, pos := asm.next(src, &seqs, from, si, anchor, sn, depth, runAt)
+		n2, pos2 := ref.nextGo(src, &seqs2, from, si, anchor, sn, depth, runAt)
+		if n != n2 || pos != pos2 || seqs != seqs2 {
+			t.Fatalf("len(src)=%d depth=%d from=%d si=%d anchor=%d runAt=%d: next=(%d,%d) %v, nextGo=(%d,%d) %v",
+				len(src), depth, from, si, anchor, runAt, n, pos, seqs[:n], n2, pos2, seqs2[:n2])
 		}
-		if si = pos; si >= sn {
-			break
+		for _, s := range seqs[:n] {
+			p, l, o := int(s.pos), int(s.mLen), int(s.offset)
+			if p < anchor || o < 1 || o >= winSize || o > p || !bytes.Equal(src[p:p+l], src[p-o:p-o+l]) {
+				t.Fatalf("len(src)=%d anchor=%d: bad match %v", len(src), anchor, s)
+			}
+			anchor = p + l
+			from = max(p+1, anchor-winSize)
 		}
-		if mLen == 0 {
+		si = pos
+		if n < len(seqs) && si < sn {
 			from, runAt = si, si
-			continue
 		}
-		if !bytes.Equal(src[si:si+mLen], src[si-offset:si-offset+mLen]) {
-			t.Fatalf("len(src)=%d si=%d: no match of %d bytes at offset %d", len(src), si, mLen, offset)
-		}
-		from = max(si+1, si+mLen-winSize)
-		si += mLen
-		anchor = si
 	}
 	if *asm != *ref {
 		t.Fatalf("len(src)=%d depth=%d: tables differ", len(src), depth)

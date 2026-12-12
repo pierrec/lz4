@@ -2,6 +2,7 @@ package lz4block
 
 import (
 	"bytes"
+	"fmt"
 	"math/rand"
 	"testing"
 )
@@ -184,5 +185,116 @@ func FuzzCompressBlockDifferential(f *testing.F) {
 		if dn != len(src) || !bytes.Equal(dec[:dn], src) {
 			t.Fatalf("round-trip mismatch: got %d want %d", dn, len(src))
 		}
+	})
+}
+
+// checkHCNext compresses src[start:] with next (assembly on amd64 and arm64)
+// and nextGo in step, and checks that they return the same and leave the same
+// tables. The first call adds src[:start], as a dictionary. src must end at an inaccessible page to catch reads past its end.
+func checkHCNext[T hcPosition](t *testing.T, src []byte, start int, depth CompressionLevel) {
+	t.Helper()
+	asm, ref := new(hcTables[T]), new(hcTables[T])
+	sn := len(src) - mfLimit
+	from, si, anchor, runAt := 0, start, start, -1
+	for si < sn {
+		var seqs, seqs2 [hcSeqs]hcSeq
+		n, pos := asm.next(src, &seqs, from, si, anchor, sn, depth, runAt)
+		n2, pos2 := ref.nextGo(src, &seqs2, from, si, anchor, sn, depth, runAt)
+		if n != n2 || pos != pos2 || seqs != seqs2 {
+			t.Fatalf("len(src)=%d depth=%d from=%d si=%d anchor=%d runAt=%d: next=(%d,%d) %v, nextGo=(%d,%d) %v",
+				len(src), depth, from, si, anchor, runAt, n, pos, seqs[:n], n2, pos2, seqs2[:n2])
+		}
+		for _, s := range seqs[:n] {
+			p, l, o := int(s.pos), int(s.mLen), int(s.offset)
+			if p < anchor || o < 1 || o >= winSize || o > p || !bytes.Equal(src[p:p+l], src[p-o:p-o+l]) {
+				t.Fatalf("len(src)=%d anchor=%d: bad match %v", len(src), anchor, s)
+			}
+			anchor = p + l
+			from = max(p+1, anchor-winSize)
+		}
+		si = pos
+		if n < len(seqs) && si < sn {
+			from, runAt = si, si
+		}
+	}
+	if *asm != *ref {
+		t.Fatalf("len(src)=%d depth=%d: tables differ", len(src), depth)
+	}
+}
+
+func TestHCNextDifferential(t *testing.T) {
+	rng := rand.New(rand.NewSource(42))
+	inputs := compressionInputs()
+	// Larger than the window: copies at offsets around its size, short
+	// alphabets with long chains, and runs.
+	far := make([]byte, 3*winSize)
+	rng.Read(far[:winSize+100])
+	for i := winSize + 100; i < len(far); {
+		i += copy(far[i:], far[i-winSize+rng.Intn(8)-4:][:4+rng.Intn(40)])
+	}
+	// The second half is searched with the first as a dictionary. Start it
+	// with runs whose candidates are just out of the window (z) and just in
+	// it (y), and little else that could hash to the same entries.
+	edge := make([]byte, 3*winSize)
+	copy(edge[len(edge)/2-winSize:], "zzzzIJKLMyyyyNOP")
+	copy(edge[len(edge)/2:], "zzzzABCDyyyyEFGH")
+	few := make([]byte, 2*winSize)
+	for i := range few {
+		few[i] = "ab"[rng.Intn(2)]
+	}
+	runs := make([]byte, 0, 2*winSize)
+	for len(runs) < 2*winSize-64 {
+		runs = append(runs, bytes.Repeat([]byte{byte(rng.Intn(3))}, 1+rng.Intn(40))...)
+	}
+	inputs["far"], inputs["edge"], inputs["few"], inputs["runs"] = far, edge, few, runs
+	for name, in := range inputs {
+		src := guardedTail(t, len(in))
+		copy(src, in)
+		for _, depth := range []CompressionLevel{1, 2, 512, winSize} {
+			t.Run(fmt.Sprintf("%s/depth=%d", name, depth), func(t *testing.T) {
+				if len(src) <= winSize {
+					checkHCNext[uint16](t, src, 0, depth)
+				}
+				checkHCNext[int32](t, src, 0, depth)
+				checkHCNext[int32](t, src, len(src)/2, depth)
+			})
+		}
+	}
+}
+
+// FuzzHCNextDifferential fuzzes the HC match finder against nextGo. If gap is
+// not 0, data is followed by filler and itself again, so that its copy is
+// about a window away, for the 32-bit tables.
+func FuzzHCNextDifferential(f *testing.F) {
+	for _, data := range compressionInputs() {
+		if len(data) <= 4096 {
+			f.Add(data, uint8(255), uint8(0))
+			f.Add(data, uint8(1), uint8(128))
+		}
+	}
+	for _, data := range corpusFiles(f, "../../fuzz/corpus", 4<<10) {
+		f.Add(data, uint8(255), uint8(128))
+	}
+	const maxData = 8 << 10
+	guarded := guardedTail(f, winSize+2*maxData)
+	f.Fuzz(func(t *testing.T, data []byte, depth, gap uint8) {
+		data = data[:min(len(data), maxData)]
+		d := CompressionLevel(depth) + 1
+		if gap == 0 {
+			src := guarded[len(guarded)-len(data):]
+			copy(src, data)
+			checkHCNext[uint16](t, src, 0, d)
+			checkHCNext[int32](t, src, 0, d)
+			return
+		}
+		// The copy starts winSize-128 to winSize+127 bytes after data.
+		second := winSize + int(gap) - 128
+		src := guarded[len(guarded)-second-len(data):]
+		copy(src, data)
+		for i := len(data); i < second; i++ {
+			src[i] = byte(i * i >> 8) // few matches
+		}
+		copy(src[second:], data)
+		checkHCNext[int32](t, src, second, d)
 	})
 }

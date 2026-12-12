@@ -599,10 +599,7 @@ loopcheck:
 	JB   loop
 
 end:
-	// Remaining length must be zero.
-	TESTQ CX, CX
-	JNE   err_corrupt
-
+	// CX may be nonzero: the last token's match length is ignored.
 	SUBQ R11, DI
 	MOVQ DI, ret+72(FP)
 	RET

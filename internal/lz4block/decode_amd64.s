@@ -42,16 +42,18 @@ TEXT ·decodeBlock(SB), NOSPLIT, $48-80
 	MOVQ dict_base+48(FP), R14
 	MOVQ dict_len+56(FP), R15
 
-	// shortcut ends
+	XORL CX, CX
+
+	// shortcut ends, saturated at 0 so a nil destination cannot wrap
 	// short output end
-	MOVQ R8, R12
-	SUBQ $32, R12
+	MOVQ    R8, R12
+	SUBQ    $32, R12
+	CMOVQCS CX, R12
 
 	// short input end
-	MOVQ R9, R13
-	SUBQ $17, R13
-
-	XORL CX, CX
+	MOVQ    R9, R13
+	SUBQ    $17, R13
+	CMOVQCS CX, R13
 
 	// Keep the short-sequence loop on a 32-byte boundary; compare
 	// changes here with an alignment-only control as well as the base.

@@ -19,6 +19,9 @@ issues in this repository.
 - `Reader.WriteTo` returns `io.ErrShortWrite` when its destination accepts
   fewer bytes than a write gives it without an error, instead of reporting a
   successful copy of a truncated stream.
+- The block decoders ignore the match length bits of a block's last token, as
+  the format requires, instead of rejecting the block when they are not zero.
+  Compliant encoders leave them zero (#328).
 
 ## v4.1.35
 

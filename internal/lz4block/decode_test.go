@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/pierrec/lz4/v4/internal/lz4errors"
 )
 
 func TestBlockDecode(t *testing.T) {
@@ -357,5 +359,84 @@ func TestDecodeWithDict(t *testing.T) {
 				t.Errorf("expected %q, got %q", c.want, dst[:r])
 			}
 		}
+	}
+}
+
+func TestDecodeBlockNilDst(t *testing.T) {
+	plain := []byte("abcdabcdabcdabcd1234567890abcdefghij")
+	comp := make([]byte, CompressBlockBound(len(plain)))
+	n, err := CompressBlock(plain, comp)
+	if err != nil || n < 18 {
+		t.Fatalf("CompressBlock = (%d, %v), want >= 18 bytes", n, err)
+	}
+	comp = comp[:n]
+
+	dict := []byte("0123456789abcdef")
+
+	tests := []struct {
+		name    string
+		src     []byte
+		dict    []byte
+		wantErr bool
+	}{
+		{
+			name:    "valid_compressed_short_first_lit",
+			src:     comp,
+			wantErr: true,
+		},
+		{
+			name:    "zero_lit_len_with_dict",
+			src:     appendSeq(appendSeq(nil, nil, 8, 8), []byte("0123456789abcdefgh"), 0, 0),
+			dict:    dict,
+			wantErr: true,
+		},
+		{
+			name:    "max_shortcut_lit_len_14",
+			src:     appendSeq(appendSeq(nil, []byte("0123456789abcd"), 8, 4), nil, 0, 0),
+			wantErr: true,
+		},
+		{
+			name:    "empty_block",
+			src:     []byte{0},
+			wantErr: false,
+		},
+		{
+			name:    "empty_block_nonzero_match_nibble",
+			src:     []byte{0x0F},
+			wantErr: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			src := guardedTail(t, len(tc.src))
+			copy(src, tc.src)
+			for _, dstCase := range []struct {
+				name string
+				dst  []byte
+			}{
+				{"nil", nil},
+				{"empty", []byte{}},
+			} {
+				for _, dec := range testDecoders {
+					got := dec.fn(dstCase.dst, src, tc.dict)
+					if tc.wantErr {
+						if got >= 0 {
+							t.Errorf("%s(%s dst) = %d, want < 0", dec.name, dstCase.name, got)
+						}
+					} else if got != 0 {
+						t.Errorf("%s(%s dst) = %d, want 0", dec.name, dstCase.name, got)
+					}
+				}
+				got, err := UncompressBlock(src, dstCase.dst, tc.dict)
+				if tc.wantErr {
+					if err != lz4errors.ErrInvalidSourceShortBuffer || got != 0 {
+						t.Errorf("UncompressBlock(%s dst) = (%d, %v), want (0, %v)", dstCase.name, got, err, lz4errors.ErrInvalidSourceShortBuffer)
+					}
+				} else if err != nil || got != 0 {
+					t.Errorf("UncompressBlock(%s dst) = (%d, %v), want (0, nil)", dstCase.name, got, err)
+				}
+			}
+		})
 	}
 }

@@ -28,6 +28,9 @@ issues in this repository.
 - The arm64 block decoder copies literals and matches of up to 32 bytes at
   once. Decoding a mix of real files is 4% to 7% faster on Neoverse cores, and
   one of fixed-size records up to 71%.
+- One avo program generates both the amd64 and arm64 block decoders, replacing
+  a generator for each. Decoding a mix of real files is 2% to 7% faster than
+  with the decoders above, depending on the CPU.
 
 ## v4.1.35
 

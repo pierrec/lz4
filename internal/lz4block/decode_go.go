@@ -1,7 +1,7 @@
 package lz4block
 
-//go:generate go run -C _gen . -arch amd64 -out ../decode_amd64.s
-//go:generate go run -C _gen . -arch arm64 -out ../decode_arm64.s
+//go:generate go run -C _gen ./decode -arch amd64 -out ../decode.s -arm64-pair-vector-moves
+//go:generate go run -C _gen ./decode -arch arm64 -out ../decode.s -arm64-pair-vector-moves
 
 import (
 	"encoding/binary"

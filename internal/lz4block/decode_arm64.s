@@ -155,6 +155,22 @@ readLitlenDone:
 	CMP  srcend, tmp2
 	BHI  shortSrc
 
+	// Up to 32 bytes: one fixed-size copy, whose length does not depend on a
+	// loop branch that is hard to predict for lengths around 16.
+	CMP   $32, len
+	BHI   copyLiteralLong
+	CMP   dstend32, dst
+	BHS   copyLiteralLong
+	SUB   src, srcend, tmp3
+	CMP   $32, tmp3
+	BLO   copyLiteralLong
+	FLDPQ (src), (F0, F1)
+	FSTPQ (F0, F1), (dst)
+	MOVD  tmp1, dst
+	MOVD  tmp2, src
+	B     copyLiteralDone
+
+copyLiteralLong:
 	// Copy literal. Long ones go to memmove, which copies 64 bytes per
 	// iteration.
 	CMP  $256, len
@@ -261,6 +277,21 @@ copyDictDone:
 	SUB  dstorig, dst, offset
 
 copyMatchTry8:
+	// Up to 32 bytes that do not overlap: one fixed-size copy, as for
+	// literals. It is most of the gain on record-oriented data.
+	CMP   $32, len
+	BHI   copyMatchLong
+	CMP   dstend32, dst
+	BHS   copyMatchLong
+	CMP   $32, offset
+	BLO   copyMatchLong
+	FLDPQ (match), (F0, F1)
+	FSTPQ (F0, F1), (dst)
+	ADD   len, dst
+	MOVD  $0, len
+	B     copyMatchDone
+
+copyMatchLong:
 	// Non-overlapping bulk copy: len >= 256 and offset >= len means the
 	// whole match can be served by runtime.memmove (scalar 64B/iter
 	// LDP/STP with source alignment), which outruns the 16B/iter loop

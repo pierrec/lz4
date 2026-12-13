@@ -4,10 +4,12 @@
 //go:build arm64 && (gc && !noasm && !purego)
 
 #include "textflag.h"
+#include "funcdata.h"
 
 // func decodeBlock(dst []byte, src []byte, dict []byte) int
 // Requires: SSE2
 TEXT ·decodeBlock(SB), NOSPLIT, $104-80
+	NO_LOCAL_POINTERS
 	MOVD dst_base+0(FP), R1
 	MOVD dst_len+8(FP), R2
 	ADD  R1, R2, R2

@@ -3,10 +3,12 @@
 //go:build gc && !noasm && !purego
 
 #include "textflag.h"
+#include "funcdata.h"
 
 // func decodeBlock(dst []byte, src []byte, dict []byte) int
 // Requires: AVX, SSE2
 TEXT ·decodeBlock(SB), NOSPLIT, $104-80
+	NO_LOCAL_POINTERS
 	MOVQ  dst_base+0(FP), CX
 	MOVQ  dst_len+8(FP), DX
 	ADDQ  CX, DX
@@ -676,6 +678,7 @@ litCall:
 	MOVQ SI, 64(SP)
 	MOVQ R8, 72(SP)
 	MOVQ R9, 80(SP)
+	NOP
 	CALL runtime·memmove(SB)
 	MOVQ 24(SP), DI
 	MOVQ 32(SP), AX
@@ -742,6 +745,7 @@ dictCall:
 	MOVQ SI, 64(SP)
 	MOVQ R8, 72(SP)
 	MOVQ R9, 80(SP)
+	NOP
 	CALL runtime·memmove(SB)
 	MOVQ 24(SP), R10
 	MOVQ 32(SP), AX

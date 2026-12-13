@@ -1,7 +1,9 @@
 package lz4block
 
-//go:generate go run -C _gen ./encode -arch amd64,arm64 -out ../encode.s -arm64-promote-stack-slots -arm64-pair-vector-moves
-//go:generate go run -C _gen ./hc -arch amd64,arm64 -out ../hc.s -arm64-promote-stack-slots -arm64-pair-vector-moves
+//go:generate go run -C _gen ./encode -arch amd64 -out ../encode.s -arm64-promote-stack-slots -arm64-pair-vector-moves
+//go:generate go run -C _gen ./encode -arch arm64 -out ../encode.s -arm64-promote-stack-slots -arm64-pair-vector-moves
+//go:generate go run -C _gen ./hc -arch amd64 -out ../hc.s -arm64-promote-stack-slots -arm64-pair-vector-moves
+//go:generate go run -C _gen ./hc -arch arm64 -out ../hc.s -arm64-promote-stack-slots -arm64-pair-vector-moves
 
 import (
 	"encoding/binary"

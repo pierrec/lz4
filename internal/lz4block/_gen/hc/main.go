@@ -279,7 +279,13 @@ func (t table) genNext() {
 	JMP(LabelRef("end"))
 
 	Label("differ")
-	BSFQ(diff, diff)
+	if Target() == "arm64" {
+		// BSFQ also keeps its destination if the source is zero, which takes
+		// two more instructions on arm64. The source is never zero here.
+		ARM64("RBIT %0, %1; CLZ %1, %1", []Op{diff}, []Op{diff})
+	} else {
+		BSFQ(diff, diff)
+	}
 	SHRQ(U8(3), diff)
 	ADDQ(diff, ml)
 	CMPQ(ml, mLen)

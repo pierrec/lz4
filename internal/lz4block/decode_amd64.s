@@ -678,7 +678,6 @@ litCall:
 	MOVQ SI, 64(SP)
 	MOVQ R8, 72(SP)
 	MOVQ R9, 80(SP)
-	NOP
 	CALL runtime·memmove(SB)
 	MOVQ 24(SP), DI
 	MOVQ 32(SP), AX
@@ -745,7 +744,6 @@ dictCall:
 	MOVQ SI, 64(SP)
 	MOVQ R8, 72(SP)
 	MOVQ R9, 80(SP)
-	NOP
 	CALL runtime·memmove(SB)
 	MOVQ 24(SP), R10
 	MOVQ 32(SP), AX

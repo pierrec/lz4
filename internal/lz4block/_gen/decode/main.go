@@ -14,6 +14,7 @@ func main() {
 	// keep what they point to alive, and memmove never grows the stack: only if
 	// it faults can the stack move, and then it does not return here.
 	NoLocalPointers()
+	NoRegisterArguments() // memmove takes them on the stack
 
 	// d and s are the next bytes to write and read. Below dShort and sShort
 	// there is room for any sequence the short path takes.
@@ -177,11 +178,6 @@ func main() {
 		live = append(live, d, dst, dEnd, dShort, s, sEnd, sShort)
 		for i, r := range live {
 			MOVQ(r, saved[i])
-		}
-		if Target() == "amd64" {
-			// avo takes RDI and R15, which the AVX2 loops write, for possible
-			// arguments and would reserve them. NOP has no machine code.
-			AMD64("NOP", nil, []Op{reg.RDI, reg.R15})
 		}
 		CALL(LabelRef("runtime·memmove(SB)"))
 		for i, r := range live {

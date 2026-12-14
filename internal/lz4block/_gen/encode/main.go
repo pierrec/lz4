@@ -242,7 +242,13 @@ func genCompressBlockCore() {
 	JZ(LabelRef("fwd_long"))
 
 	Label("fwd_diff8")
-	BSFQ(diff, diff)
+	if Target() == "arm64" {
+		// BSFQ also keeps its destination if the source is zero, which takes
+		// two more instructions on arm64. The source is never zero here.
+		ARM64("RBIT %0, %1; CLZ %1, %1", []Op{diff}, []Op{diff})
+	} else {
+		BSFQ(diff, diff)
+	}
 	SHRQ(U8(3), diff)
 	ADDQ(diff, si)
 
@@ -552,6 +558,11 @@ func genCompressBlockCore() {
 	MOVB(mLenEmit.As8(), Mem{Base: dstPtr})
 	INCQ(dstPtr)
 	JMP(LabelRef("mlen_done"))
+
+	// This aligns the function to 64 bytes, so that where the linker puts it
+	// does not move its loops across cache lines. At the end, after a jump,
+	// the padding moves no instructions and never executes.
+	PCALIGN(U8(64))
 }
 
 // emitBlockHashInPlace replaces r with blockHash(r) = ((r << 16) * prime6bytes) >> 48.

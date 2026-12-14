@@ -3,7 +3,7 @@ module github.com/pierrec/lz4/v4/internal/lz4block/_gen
 go 1.25.0
 
 require (
-	github.com/honeycombio/avo v0.6.1-0.20261101015103-01944999a5ad
+	github.com/honeycombio/avo v0.7.1
 	github.com/klauspost/asmfmt v1.3.2
 )
 

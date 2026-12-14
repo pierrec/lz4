@@ -6,6 +6,14 @@ issues in this repository.
 
 ## Unreleased
 
+### Changed
+
+- The HC compressor is faster on amd64 and arm64, with the same output: its
+  match finder is now assembly. On a Neoverse N1, `Level1` to `Level9` compress
+  real files 13% faster in 64 KiB blocks and 10% faster in 4 MiB blocks.
+- The `noasm` build tag no longer avoids `unsafe` loads on amd64 and arm64. Use
+  `nounsafe` or `purego` for that.
+
 ### Fixed
 
 - `Writer.ReadFrom` and `CompressingReader` return an error from the source

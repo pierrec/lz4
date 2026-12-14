@@ -481,3 +481,4 @@ mlen_last:
 	MOVB R7, (R9)
 	ADD  $1, R9, R9
 	JMP  mlen_done
+	PCALIGN $0x40

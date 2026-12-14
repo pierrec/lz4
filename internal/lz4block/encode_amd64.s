@@ -479,3 +479,4 @@ mlen_last:
 	MOVB R8, (R10)
 	INCQ R10
 	JMP  mlen_done
+	PCALIGN $0x40

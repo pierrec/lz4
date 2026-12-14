@@ -8,6 +8,8 @@ native Go fuzzers, which these corpora seed:
 - `internal/lz4block/fuzz_test.go`: blocks (`FuzzBlockRoundTrip`,
   `FuzzDecodeBlockDifferential`, `FuzzCompressBlockDst`,
   `FuzzCompressorCCompat`);
+- `internal/lz4block/encode_test.go`: the compressors' assembly
+  (`FuzzCompressBlockDifferential`, `FuzzHCNextDifferential`);
 - `fuzz_test.go`: frames (`FuzzReader`, `FuzzFrameRoundTrip`);
 - `bench/ccompat_test.go`: `FuzzCCompatMatchesC`, which checks that
   `CompressorCCompat` produces the same bytes as the C library's

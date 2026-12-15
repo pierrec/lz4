@@ -563,6 +563,11 @@ func malformedCases(t testing.TB) []malformedCase {
 		{"legacy/partialSize", cat(magicLegacy, []byte{1, 0}), nil, io.ErrUnexpectedEOF},
 		{"legacy/partialBlock", cat(magicLegacy, le32(uint32(len(comp))), comp[:3]), nil, io.ErrUnexpectedEOF},
 		{"legacy/blockTooBig", cat(magicLegacy, le32(uint32(lz4.CompressBlockBound(8<<20)+1))), nil, lz4.ErrOptionInvalidBlockSize},
+		// A legacy frame also ends at the magic number of another frame.
+		{"legacy/thenFrame", cat(magicLegacy, compBlock(comp), valid), hello2, nil},
+		{"legacy/thenSkippable", cat(magicLegacy, compBlock(comp), skippable(5, []byte("x")), valid), hello2, nil},
+		{"legacy/emptyThenFrame", cat(magicLegacy, valid), hello, nil},
+		{"legacy/thenBadFrame", cat(magicLegacy, compBlock(comp), magic, []byte{F}), hello, io.ErrUnexpectedEOF},
 	}
 	for i := range byte(16) {
 		cases = append(cases, malformedCase{fmt.Sprintf("skippable/only%d", i), skippable(i, []byte("skip me")), nil, nil})

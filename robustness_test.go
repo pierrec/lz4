@@ -545,6 +545,8 @@ func malformedCases(t testing.TB) []malformedCase {
 		{"skippable/partialSize", cat(le32(0x184D2A50), []byte{1, 0}), nil, io.ErrUnexpectedEOF},
 		{"skippable/partialData", cat(le32(0x184D2A50), le32(10), []byte("abc")), nil, io.ErrUnexpectedEOF},
 		{"skippable/hugeSize", cat(le32(0x184D2A5F), le32(0xFFFFFFFF), []byte("abc")), nil, io.ErrUnexpectedEOF},
+		{"skippable/magicBelow", cat(le32(0x184D2A4F), le32(1), []byte("x"), valid), nil, lz4.ErrInvalidFrame},
+		{"skippable/magicAbove", cat(le32(0x184D2A60), le32(1), []byte("x"), valid), nil, lz4.ErrInvalidFrame},
 
 		{"concatenated", cat(valid, valid), hello2, nil},
 		{"trailing/zeros", cat(valid, endMark), hello, lz4.ErrInvalidFrame},

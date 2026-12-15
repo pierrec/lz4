@@ -31,6 +31,9 @@ type Frame struct {
 	Checksum   uint32
 	checksum   xxh32.XXHZero
 	size       uint64 // uncompressed bytes read or written so far, checked against Descriptor.ContentSize
+	// Next is the magic number of the frame after a legacy frame, already
+	// read as the legacy frame's end. Reset clears it.
+	Next uint32
 }
 
 // unexpectedEOF is for reads that must not hit the end of the source,
@@ -46,6 +49,7 @@ func unexpectedEOF(err error) error {
 // The Descriptor configuration is not modified.
 func (f *Frame) Reset(num int) {
 	f.Magic = 0
+	f.Next = 0
 	f.Descriptor.Checksum = 0
 	// ContentSize is kept: it is a Writer option, and readers only use it
 	// when the descriptor they parsed has the size flag.
@@ -107,8 +111,10 @@ func (f *Frame) ParseHeaders(src io.Reader) error {
 
 newFrame:
 	var err error
-	if f.Magic, err = f.readUint32(src); err != nil {
-		return err
+	if f.Magic, f.Next = f.Next, 0; f.Magic == 0 {
+		if f.Magic, err = f.readUint32(src); err != nil {
+			return err
+		}
 	}
 	switch m := f.Magic; {
 	case m == frameMagic || m == frameMagicLegacy:

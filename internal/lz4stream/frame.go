@@ -113,7 +113,7 @@ newFrame:
 	switch m := f.Magic; {
 	case m == frameMagic || m == frameMagicLegacy:
 	// All 16 values of frameSkipMagic are valid.
-	case m>>8 == frameSkipMagic>>8:
+	case m>>4 == frameSkipMagic>>4:
 		skip, err := f.readUint32(src)
 		if err != nil {
 			return unexpectedEOF(err)

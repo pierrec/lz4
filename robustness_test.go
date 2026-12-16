@@ -545,6 +545,8 @@ func malformedCases(t testing.TB) []malformedCase {
 		{"skippable/partialSize", cat(le32(0x184D2A50), []byte{1, 0}), nil, io.ErrUnexpectedEOF},
 		{"skippable/partialData", cat(le32(0x184D2A50), le32(10), []byte("abc")), nil, io.ErrUnexpectedEOF},
 		{"skippable/hugeSize", cat(le32(0x184D2A5F), le32(0xFFFFFFFF), []byte("abc")), nil, io.ErrUnexpectedEOF},
+		{"skippable/magicBelow", cat(le32(0x184D2A4F), le32(1), []byte("x"), valid), nil, lz4.ErrInvalidFrame},
+		{"skippable/magicAbove", cat(le32(0x184D2A60), le32(1), []byte("x"), valid), nil, lz4.ErrInvalidFrame},
 
 		{"concatenated", cat(valid, valid), hello2, nil},
 		{"trailing/zeros", cat(valid, endMark), hello, lz4.ErrInvalidFrame},
@@ -561,6 +563,11 @@ func malformedCases(t testing.TB) []malformedCase {
 		{"legacy/partialSize", cat(magicLegacy, []byte{1, 0}), nil, io.ErrUnexpectedEOF},
 		{"legacy/partialBlock", cat(magicLegacy, le32(uint32(len(comp))), comp[:3]), nil, io.ErrUnexpectedEOF},
 		{"legacy/blockTooBig", cat(magicLegacy, le32(uint32(lz4.CompressBlockBound(8<<20)+1))), nil, lz4.ErrOptionInvalidBlockSize},
+		// A legacy frame also ends at the magic number of another frame.
+		{"legacy/thenFrame", cat(magicLegacy, compBlock(comp), valid), hello2, nil},
+		{"legacy/thenSkippable", cat(magicLegacy, compBlock(comp), skippable(5, []byte("x")), valid), hello2, nil},
+		{"legacy/emptyThenFrame", cat(magicLegacy, valid), hello, nil},
+		{"legacy/thenBadFrame", cat(magicLegacy, compBlock(comp), magic, []byte{F}), hello, io.ErrUnexpectedEOF},
 	}
 	for i := range byte(16) {
 		cases = append(cases, malformedCase{fmt.Sprintf("skippable/only%d", i), skippable(i, []byte("skip me")), nil, nil})

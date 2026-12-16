@@ -377,11 +377,11 @@ func (b *FrameDataBlock) Read(f *Frame, src io.Reader, cum uint32) (uint32, erro
 	}
 	var read int // bytes of block data already read
 	if f.isLegacy() {
-		switch x {
-		case frameMagicLegacy:
+		switch {
+		case x == frameMagicLegacy:
 			// Concatenated legacy frame.
 			return b.Read(f, src, cum)
-		case cum:
+		case x == cum:
 			// Only works in non concurrent mode, for concurrent mode
 			// it is handled separately.
 			// Linux kernel format appends the total uncompressed size at
@@ -393,6 +393,10 @@ func (b *FrameDataBlock) Read(f *Frame, src io.Reader, cum uint32) (uint32, erro
 				return x, err
 			}
 			read = 1
+		case x == frameMagic || x>>4 == frameSkipMagic>>4:
+			// The magic number of another frame also ends a legacy frame.
+			f.Next = x
+			return 0, lz4errors.ErrEndOfStream
 		}
 	} else if x == 0 {
 		// Marker for end of stream.

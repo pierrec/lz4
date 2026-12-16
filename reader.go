@@ -154,8 +154,11 @@ func (r *Reader) Read(buf []byte) (n int, err error) {
 					return
 				}
 
-				// Check for a new stream.
+				// Check for a new stream, keeping its magic number if a
+				// legacy frame read it.
+				next := r.frame.Next
 				r.Reset(r.src)
+				r.frame.Next = next
 				if err = r.init(); r.state.next(err) {
 					return
 				}
@@ -331,8 +334,10 @@ func (r *Reader) WriteTo(w io.Writer) (n int64, err error) {
 			if err != nil {
 				return
 			}
-			// Check for a new stream.
+			// Check for a new stream, as in Read.
+			next := r.frame.Next
 			r.Reset(r.src)
+			r.frame.Next = next
 			if err = r.init(); r.state.next(err) {
 				if err == io.EOF {
 					err = nil

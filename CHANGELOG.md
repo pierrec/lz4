@@ -52,6 +52,12 @@ means).
   `ErrInvalidSourceShortBuffer` for a nil destination on amd64 if the block is
   not empty, as elsewhere, instead of crashing with a segmentation fault on most
   blocks (#336, #337).
+- `Reader` ends a legacy frame at the magic number of a standard or skippable
+  frame, as the format requires, and goes on to read that frame. It returned
+  `ErrOptionInvalidBlockSize` (#339).
+- `Reader` and `ValidFrameHeader` skip only the 16 magic numbers that the format
+  reserves for skippable frames, `0x184D2A50` to `0x184D2A5F`, and reject the
+  rest of `0x184D2A00` to `0x184D2AFF` as invalid frames (#339).
 - The block decoders ignore the match length bits of a block's last token, as
   the format requires, instead of rejecting the block when they are not zero.
   Compliant encoders leave them zero (#328, #332).

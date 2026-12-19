@@ -6,7 +6,7 @@
 
 // func compressBlockCore(dst []byte, src []byte, table *[65536]uint16, inUse *[2048]uint32) (di int, anchor int)
 // Requires: CMOV, SSE2
-TEXT ·compressBlockCore(SB), NOSPLIT, $64-80
+TEXT ·compressBlockCore(SB), NOSPLIT, $56-80
 	MOVQ dst_base+0(FP), AX
 	MOVQ dst_len+8(FP), CX
 	MOVQ AX, (SP)
@@ -18,85 +18,70 @@ TEXT ·compressBlockCore(SB), NOSPLIT, $64-80
 	CMPQ CX, $0x00
 	JLE  done_zero
 	MOVQ CX, 16(SP)
-	MOVQ table+48(FP), DX
-	MOVQ inUse+56(FP), BX
-	MOVQ $0x0000cf1bbcdcbf9b, SI
-	XORQ DI, DI
-	MOVQ DI, 24(SP)
+	MOVQ table+48(FP), CX
+	MOVQ inUse+56(FP), DX
+	MOVQ $0x0000cf1bbcdcbf9b, BX
+	XORQ SI, SI
+	MOVQ SI, 24(SP)
+	XORQ R11, R11
 
+	// Every jump to loop has checked that si < sn.
 loop:
-	CMPQ DI, 16(SP)
-	JAE  done
-
 	// Load 8 bytes at src[si] for 3-way hash and match check.
-	MOVQ (AX)(DI*1), CX
-	MOVQ CX, 32(SP)
+	MOVQ (AX)(SI*1), R8
 
 	// h1 = blockHash(match), h2 = blockHash(match >> 8).
-	MOVQ  CX, R8
-	SHLQ  $0x10, R8
-	IMULQ SI, R8
-	SHRQ  $0x30, R8
-	MOVQ  CX, R9
-	SHRQ  $0x08, R9
-	SHLQ  $0x10, R9
-	IMULQ SI, R9
-	SHRQ  $0x30, R9
+	MOVQ  R8, R12
+	SHLQ  $0x10, R12
+	IMULQ BX, R12
+	SHRQ  $0x30, R12
+	MOVQ  R8, DI
+	SHRQ  $0x08, DI
+	SHLQ  $0x10, DI
+	IMULQ BX, DI
+	SHRQ  $0x30, DI
 
-	// Read entry1 = get(h1) and entry2 = get(h2) in parallel before any puts.
-	MOVQ    R8, R10
+	// entry1 = get(h1), put(h1, si).
+	MOVWQZX (CX)(R12*2), R9
+	MOVQ    R12, R10
 	SHRQ    $0x05, R10
-	MOVQ    R8, CX
-	MOVL    $0x00000001, R11
-	SHLL    CL, R11
-	MOVL    (BX)(R10*4), R12
-	MOVWQZX (DX)(R8*2), CX
-	TESTL   R11, R12
-	MOVL    $0x00000000, R13
-	CMOVQEQ R13, CX
-	MOVQ    CX, 48(SP)
-	MOVQ    R9, R13
-	SHRQ    $0x05, R13
-	MOVQ    R9, CX
-	MOVL    $0x00000001, R14
-	SHLL    CL, R14
-	MOVL    (BX)(R13*4), CX
-	MOVWQZX (DX)(R9*2), R15
-	MOVW    DI, (DX)(R8*2)
-	TESTL   R14, CX
-	MOVL    $0x00000000, R8
-	CMOVQEQ R8, R15
-	MOVQ    R15, 56(SP)
+	MOVL    (DX)(R10*4), R13
+	BTSL    R12, R13
+	CMOVQCC R11, R9
+	MOVL    R13, (DX)(R10*4)
 
-	// Update inUse[wordIdx1], inUse[wordIdx2] (coalescing if equal), and table[h2].
-	ORL     R11, R12
-	MOVL    R12, (BX)(R10*4)
-	CMPQ    R10, R13
-	CMOVQEQ R12, CX
-	ORL     R14, CX
-	MOVL    CX, (BX)(R13*4)
-	LEAQ    1(DI), CX
-	MOVW    CX, (DX)(R9*2)
+	// entry2 = get(h2) as it was before put(h1): if h2 is h1, that is entry1. Then put(h2, si+1).
+	MOVWQZX (CX)(DI*2), R10
+	MOVW    SI, (CX)(R12*2)
+	MOVQ    DI, R13
+	SHRQ    $0x05, R13
+	MOVL    (DX)(R13*4), R14
+	BTSL    DI, R14
+	CMOVQCC R11, R10
+	MOVL    R14, (DX)(R13*4)
+	CMPQ    R12, DI
+	CMOVQEQ R9, R10
+	LEAQ    1(SI), R12
+	MOVW    R12, (CX)(DI*2)
 
 	// Check match 1 at si.
-	MOVQ 32(SP), R8
-	MOVQ DI, CX
-	SUBQ 48(SP), CX
-	ANDQ $0x0000ffff, CX
+	MOVQ SI, DI
+	SUBQ R9, DI
+	ANDQ $0x0000ffff, DI
 	JZ   try_match2
-	MOVQ DI, R9
-	SUBQ CX, R9
+	MOVQ SI, R9
+	SUBQ DI, R9
 	CMPL R8, (AX)(R9*1)
 	JE   match_found
 
 try_match2:
 	SHRQ $0x08, R8
-	LEAQ 1(DI), CX
-	SUBQ 56(SP), CX
-	ANDQ $0x0000ffff, CX
+	MOVQ R12, DI
+	SUBQ R10, DI
+	ANDQ $0x0000ffff, DI
 	JZ   try_match3
-	LEAQ 1(DI), R9
-	SUBQ CX, R9
+	MOVQ R12, R9
+	SUBQ DI, R9
 	CMPL R8, (AX)(R9*1)
 	JE   match_found_2
 
@@ -104,148 +89,145 @@ try_match3:
 	SHRQ $0x08, R8
 
 	// h3 = blockHash(match >> 16); combined get(h3) + put(h3, si+2).
-	MOVQ    R8, R9
-	SHLQ    $0x10, R9
-	IMULQ   SI, R9
-	SHRQ    $0x30, R9
-	LEAQ    2(DI), R10
-	MOVQ    R9, R11
-	SHRQ    $0x05, R11
-	MOVQ    R9, CX
-	MOVL    $0x00000001, R12
-	SHLL    CL, R12
-	MOVL    (BX)(R11*4), CX
-	MOVWQZX (DX)(R9*2), R13
-	MOVW    R10, (DX)(R9*2)
-	TESTL   R12, CX
-	MOVL    $0x00000000, R9
-	CMOVQEQ R9, R13
-	ORL     R12, CX
-	MOVL    CX, (BX)(R11*4)
-	MOVQ    R10, CX
-	SUBQ    R13, CX
-	ANDQ    $0x0000ffff, CX
+	MOVQ    R8, DI
+	SHLQ    $0x10, DI
+	IMULQ   BX, DI
+	SHRQ    $0x30, DI
+	LEAQ    2(SI), R9
+	MOVWQZX (CX)(DI*2), R10
+	MOVW    R9, (CX)(DI*2)
+	MOVQ    DI, R12
+	SHRQ    $0x05, R12
+	MOVL    (DX)(R12*4), R13
+	BTSL    DI, R13
+	CMOVQCC R11, R10
+	MOVL    R13, (DX)(R12*4)
+	MOVQ    R9, DI
+	SUBQ    R10, DI
+	ANDQ    $0x0000ffff, DI
 	JZ      no_match
-	MOVQ    R10, R9
-	SUBQ    CX, R9
-	CMPL    R8, (AX)(R9*1)
+	MOVQ    R9, R10
+	SUBQ    DI, R10
+	CMPL    R8, (AX)(R10*1)
 	JE      match_found_3
 
 no_match:
 	// si += 4 + ((si + 2) - anchor) >> 7 (reusing siPlus2).
-	SUBQ 24(SP), R10
-	SHRQ $0x07, R10
-	LEAQ 4(DI)(R10*1), DI
-	JMP  loop
+	SUBQ 24(SP), R9
+	SHRQ $0x07, R9
+	LEAQ 4(SI)(R9*1), SI
+	CMPQ SI, 16(SP)
+	JB   loop
+	JMP  done
 
 match_found_2:
-	INCQ DI
+	INCQ SI
 	JMP  match_found
 
 match_found_3:
-	ADDQ $0x02, DI
+	ADDQ $0x02, SI
 
 match_found:
 	// Extend match backwards while si > anchor && si > offset && src[si-1] == src[si-offset-1].
 	MOVQ $0x00000004, R8
-	MOVQ DI, R9
-	SUBQ CX, R9
+	MOVQ SI, R9
+	SUBQ DI, R9
 
 back_loop:
-	CMPQ    DI, 24(SP)
+	CMPQ    SI, 24(SP)
 	JBE     back_done
 	TESTQ   R9, R9
 	JZ      back_done
-	MOVBQZX -1(AX)(DI*1), R10
-	MOVBQZX -1(AX)(R9*1), R11
-	CMPL    R10, R11
+	MOVBQZX -1(AX)(SI*1), R10
+	MOVBQZX -1(AX)(R9*1), R12
+	CMPL    R10, R12
 	JNE     back_done
-	DECQ    DI
+	DECQ    SI
 	DECQ    R9
 	INCQ    R8
 	JMP     back_loop
 
 back_done:
-	MOVQ DI, R9
+	MOVQ SI, R9
 	SUBQ 24(SP), R9
-	MOVQ R9, 56(SP)
-	LEAQ 4(DI), R9
 	MOVQ R9, 48(SP)
-	ADDQ R8, DI
+	LEAQ 4(SI), R9
+	MOVQ R9, 40(SP)
+	ADDQ R8, SI
 
 	// Extend match forwards: fast 8-byte initial probe; long matches branch out-of-line.
-	MOVQ DI, R8
-	SUBQ CX, R8
+	MOVQ SI, R8
+	SUBQ DI, R8
 	MOVQ 16(SP), R9
 	SUBQ $0x08, R9
-	CMPQ DI, R9
+	CMPQ SI, R9
 	JG   fwd_done
-	MOVQ (AX)(DI*1), R10
+	MOVQ (AX)(SI*1), R10
 	XORQ (AX)(R8*1), R10
 	JZ   fwd_long
 
 fwd_diff8:
 	BSFQ R10, R10
 	SHRQ $0x03, R10
-	ADDQ R10, DI
+	ADDQ R10, SI
 
 fwd_done:
-	MOVQ DI, R8
-	SUBQ 48(SP), R8
-	MOVQ 56(SP), R9
+	MOVQ SI, R8
+	SUBQ 40(SP), R8
+	MOVQ 48(SP), R9
 	MOVQ (SP), R10
-	MOVQ 8(SP), R11
-	CMPQ R10, R11
+	MOVQ 8(SP), R12
+	CMPQ R10, R12
 	JAE  short_buf
-	MOVQ CX, 40(SP)
+	MOVQ DI, 32(SP)
 
 	// tok = min(mLen, 15).
-	MOVQ    R8, CX
-	MOVQ    $0x0000000f, R12
-	CMPQ    CX, $0x0f
-	CMOVQHI R12, CX
+	MOVQ    R8, DI
+	MOVQ    $0x0000000f, R13
+	CMPQ    DI, $0x0f
+	CMOVQHI R13, DI
 
 	// Encode token and literal length.
 	CMPQ R9, $0x0f
 	JAE  lit_len_long
 	SHLQ $0x04, R9
-	ORQ  R9, CX
-	MOVB CL, (R10)
+	ORQ  R9, DI
+	MOVB DI, (R10)
 	INCQ R10
 	SHRQ $0x04, R9
 
 copy_literals:
 	TESTQ R9, R9
 	JZ    copy_lit_done
-	MOVQ  R11, CX
-	SUBQ  R10, CX
-	CMPQ  R9, CX
+	MOVQ  R12, DI
+	SUBQ  R10, DI
+	CMPQ  R9, DI
 	JA    short_buf
 	CMPQ  R9, $0x10
 	JA    copy_lit_big
 
 	// 1 <= lLen <= 16: single 16-byte copy if avail >= 16 and anchor+2 <= sn.
-	CMPQ  CX, $0x10
+	CMPQ  DI, $0x10
 	JB    copy_lit_small_tight
-	MOVQ  24(SP), CX
-	LEAQ  2(CX), R12
-	CMPQ  R12, 16(SP)
+	MOVQ  24(SP), DI
+	LEAQ  2(DI), R13
+	CMPQ  R13, 16(SP)
 	JA    copy_lit_small_tight
-	LEAQ  (AX)(CX*1), CX
-	MOVOU (CX), X0
+	LEAQ  (AX)(DI*1), DI
+	MOVOU (DI), X0
 	MOVOU X0, (R10)
 	ADDQ  R9, R10
 
 copy_lit_done:
-	MOVQ DI, 24(SP)
+	MOVQ SI, 24(SP)
 
 	// Encode 2-byte little-endian offset.
-	MOVQ R11, CX
-	SUBQ R10, CX
-	CMPQ CX, $0x02
+	MOVQ R12, DI
+	SUBQ R10, DI
+	CMPQ DI, $0x02
 	JB   short_buf
-	MOVQ 40(SP), CX
-	MOVW CX, (R10)
+	MOVQ 32(SP), DI
+	MOVW DI, (R10)
 	ADDQ $0x02, R10
 
 	// Encode match length part 2 if mLen >= 15.
@@ -254,23 +236,21 @@ copy_lit_done:
 
 mlen_done:
 	MOVQ R10, (SP)
-	CMPQ DI, 16(SP)
+	CMPQ SI, 16(SP)
 	JAE  done
 
 	// Hash match end-2: put(blockHash(load64(src, si-2)), si-2).
-	MOVQ  -2(AX)(DI*1), CX
-	SHLQ  $0x10, CX
-	IMULQ SI, CX
-	SHRQ  $0x30, CX
-	LEAQ  -2(DI), R8
-	MOVW  R8, (DX)(CX*2)
-	MOVQ  CX, R8
+	MOVQ  -2(AX)(SI*1), DI
+	SHLQ  $0x10, DI
+	IMULQ BX, DI
+	SHRQ  $0x30, DI
+	LEAQ  -2(SI), R8
+	MOVW  R8, (CX)(DI*2)
+	MOVQ  DI, R8
 	SHRQ  $0x05, R8
-	MOVL  $0x00000001, R9
-	SHLL  CL, R9
-	MOVL  (BX)(R8*4), CX
-	ORL   R9, CX
-	MOVL  CX, (BX)(R8*4)
+	MOVL  (DX)(R8*4), R9
+	BTSL  DI, R9
+	MOVL  R9, (DX)(R8*4)
 	JMP   loop
 
 done:
@@ -298,54 +278,54 @@ short_buf:
 	// Out-of-line cold and long paths to keep the hot match loop compact in L1i.
 fwd_long:
 	// Check a second 8-byte chunk before entering the 32-byte unrolled loop.
-	ADDQ $0x08, DI
+	ADDQ $0x08, SI
 	ADDQ $0x08, R8
-	CMPQ DI, R9
+	CMPQ SI, R9
 	JG   fwd_done
-	MOVQ (AX)(DI*1), R10
+	MOVQ (AX)(SI*1), R10
 	XORQ (AX)(R8*1), R10
 	JNZ  fwd_diff8
-	ADDQ $0x08, DI
+	ADDQ $0x08, SI
 	ADDQ $0x08, R8
 	MOVQ 16(SP), R9
 	SUBQ $0x20, R9
-	CMPQ DI, R9
+	CMPQ SI, R9
 	JG   fwd_loop8_setup
-	LEAQ (AX)(DI*1), R11
+	LEAQ (AX)(SI*1), R12
 	LEAQ (AX)(R8*1), R8
 
 fwd_loop32:
-	MOVQ (R11), R10
+	MOVQ (R12), R10
 	XORQ (R8), R10
 	JNZ  fwd_diff8
-	MOVQ 8(R11), R10
+	MOVQ 8(R12), R10
 	XORQ 8(R8), R10
 	JNZ  fwd_diff32_8
-	MOVQ 16(R11), R10
+	MOVQ 16(R12), R10
 	XORQ 16(R8), R10
 	JNZ  fwd_diff32_16
-	MOVQ 24(R11), R10
+	MOVQ 24(R12), R10
 	XORQ 24(R8), R10
 	JNZ  fwd_diff32_24
-	ADDQ $0x20, R11
+	ADDQ $0x20, R12
 	ADDQ $0x20, R8
-	ADDQ $0x20, DI
-	CMPQ DI, R9
+	ADDQ $0x20, SI
+	CMPQ SI, R9
 	JLE  fwd_loop32
-	MOVQ DI, R8
-	SUBQ CX, R8
+	MOVQ SI, R8
+	SUBQ DI, R8
 	JMP  fwd_loop8_setup
 
 fwd_diff32_8:
-	ADDQ $0x08, DI
+	ADDQ $0x08, SI
 	JMP  fwd_diff8
 
 fwd_diff32_16:
-	ADDQ $0x10, DI
+	ADDQ $0x10, SI
 	JMP  fwd_diff8
 
 fwd_diff32_24:
-	ADDQ $0x18, DI
+	ADDQ $0x18, SI
 	JMP  fwd_diff8
 
 fwd_loop8_setup:
@@ -353,49 +333,49 @@ fwd_loop8_setup:
 	SUBQ $0x08, R9
 
 fwd_loop8:
-	CMPQ DI, R9
+	CMPQ SI, R9
 	JG   fwd_done
-	MOVQ (AX)(DI*1), R10
+	MOVQ (AX)(SI*1), R10
 	XORQ (AX)(R8*1), R10
 	JNZ  fwd_diff8
-	ADDQ $0x08, DI
+	ADDQ $0x08, SI
 	ADDQ $0x08, R8
 	JMP  fwd_loop8
 
 lit_len_long:
-	ORQ  $0x000000f0, CX
-	MOVB CL, (R10)
+	ORQ  $0x000000f0, DI
+	MOVB DI, (R10)
 	INCQ R10
-	MOVQ R9, CX
-	SUBQ $0x0f, CX
-	CMPQ CX, $0x000000ff
+	MOVQ R9, DI
+	SUBQ $0x0f, DI
+	CMPQ DI, $0x000000ff
 	JB   lit_len_last
 
 lit_len_loop:
-	CMPQ R10, R11
+	CMPQ R10, R12
 	JAE  short_buf
 	MOVB $0xff, (R10)
 	INCQ R10
-	SUBQ $0x000000ff, CX
-	CMPQ CX, $0x000000ff
+	SUBQ $0x000000ff, DI
+	CMPQ DI, $0x000000ff
 	JAE  lit_len_loop
 
 lit_len_last:
-	CMPQ R10, R11
+	CMPQ R10, R12
 	JAE  short_buf
-	MOVB CL, (R10)
+	MOVB DI, (R10)
 	INCQ R10
 	JMP  copy_literals
 
 copy_lit_big:
-	MOVQ 24(SP), CX
-	LEAQ (AX)(CX*1), CX
+	MOVQ 24(SP), DI
+	LEAQ (AX)(DI*1), DI
 	CMPQ R9, $0x20
 	JA   copy_lit_gt32
 
 	// 17..32 literal bytes: two overlapping 16-byte copies.
-	MOVOU (CX), X0
-	MOVOU -16(CX)(R9*1), X1
+	MOVOU (DI), X0
+	MOVOU -16(DI)(R9*1), X1
 	MOVOU X0, (R10)
 	MOVOU X1, -16(R10)(R9*1)
 	ADDQ  R9, R10
@@ -403,38 +383,38 @@ copy_lit_big:
 
 copy_lit_gt32:
 copy_lit_loop32:
-	MOVOU (CX), X0
-	MOVOU 16(CX), X1
+	MOVOU (DI), X0
+	MOVOU 16(DI), X1
 	MOVOU X0, (R10)
 	MOVOU X1, 16(R10)
-	ADDQ  $0x20, CX
+	ADDQ  $0x20, DI
 	ADDQ  $0x20, R10
 	SUBQ  $0x20, R9
 	CMPQ  R9, $0x20
 	JA    copy_lit_loop32
 	CMPQ  R9, $0x10
 	JBE   copy_lit_tail16
-	MOVOU (CX), X0
+	MOVOU (DI), X0
 	MOVOU X0, (R10)
-	ADDQ  $0x10, CX
+	ADDQ  $0x10, DI
 	ADDQ  $0x10, R10
 	SUBQ  $0x10, R9
 
 copy_lit_tail16:
 	// Overlapping copy of the final 16 bytes (1 <= rem <= 16).
-	MOVOU -16(CX)(R9*1), X0
+	MOVOU -16(DI)(R9*1), X0
 	MOVOU X0, -16(R10)(R9*1)
 	ADDQ  R9, R10
 	JMP   copy_lit_done
 
 copy_lit_small_tight:
-	MOVQ 24(SP), CX
-	LEAQ (AX)(CX*1), CX
+	MOVQ 24(SP), DI
+	LEAQ (AX)(DI*1), DI
 
 copy_lit_byte_loop:
-	MOVBQZX (CX), R12
-	MOVB    R12, (R10)
-	INCQ    CX
+	MOVBQZX (DI), R13
+	MOVB    R13, (R10)
+	INCQ    DI
 	INCQ    R10
 	DECQ    R9
 	JNZ     copy_lit_byte_loop
@@ -448,16 +428,16 @@ mlen_long:
 	// Fast path for very long matches: write 8x 0xFF at a time while mLen >= 2040.
 	CMPQ R8, $0x000007f8
 	JB   mlen_loop
-	MOVQ R11, CX
-	SUBQ R10, CX
+	MOVQ R12, DI
+	SUBQ R10, DI
 	MOVQ $-1, R9
 
 mlen_loop8:
-	CMPQ CX, $0x08
+	CMPQ DI, $0x08
 	JB   short_buf
 	MOVQ R9, (R10)
 	ADDQ $0x08, R10
-	SUBQ $0x08, CX
+	SUBQ $0x08, DI
 	SUBQ $0x000007f8, R8
 	CMPQ R8, $0x000007f8
 	JAE  mlen_loop8
@@ -465,7 +445,7 @@ mlen_loop8:
 	JB   mlen_last
 
 mlen_loop:
-	CMPQ R10, R11
+	CMPQ R10, R12
 	JAE  short_buf
 	MOVB $0xff, (R10)
 	INCQ R10
@@ -474,7 +454,7 @@ mlen_loop:
 	JAE  mlen_loop
 
 mlen_last:
-	CMPQ R10, R11
+	CMPQ R10, R12
 	JAE  short_buf
 	MOVB R8, (R10)
 	INCQ R10

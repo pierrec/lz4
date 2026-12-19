@@ -34,6 +34,9 @@ means).
   runs that repeat every 3, 7, 31 or 64 bytes decode more slowly (#334, #335).
 - The `noasm` build tag no longer avoids `unsafe` loads on amd64 and arm64. Use
   `nounsafe` or `purego` for that (#333).
+- The arm64 block encoder, decoder and HC match finder are generated with avo
+  v0.7.3, which drops 36 register copies from their assembly. Behaviour and
+  output are the same, and the code is not measured to be faster (#343).
 
 ### Fixed
 

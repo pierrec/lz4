@@ -21,6 +21,9 @@ means).
   file that barely compresses, `x-ray` of the Silesia corpus, is 4% to 5%
   slower. `Fast` with a dictionary and the C-compatible levels still use Go
   code (#330).
+- `Fast`'s search loop is shorter. Compared with the loop above, it compresses
+  the Silesia files 6% faster on Granite Rapids, 9% on Zen 4, 2% on a Neoverse
+  N1 and 1.5% on V3. The other figures here do not include it (#341).
 - The match finder of `Level1` to `Level9` is now assembly on amd64 and arm64.
   In 64 KiB blocks they are 8% to 17% faster on Neoverse cores and 12% to 13%
   on Sapphire Rapids and Zen 4; in 4 MiB blocks, 7% to 13%, 30% and 23%. The

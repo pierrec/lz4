@@ -165,6 +165,8 @@ func (zrd *CompressingReader) Read(p []byte) (n int, err error) {
 			zrd.out.data = nil
 			return
 		default:
+			n = zrd.out.dataPos
+			zrd.out.data = nil
 			return
 		}
 	}

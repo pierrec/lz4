@@ -581,20 +581,12 @@ func (b bits) getPut(h, entry reg.GPVirtual) {
 // offset == 0, and branches to hitLabel if uint32(match) == load32(src, pos-offset).
 func emitCheckMatch(match, pos, entry, srcBase, offset reg.GPVirtual, missLabel, hitLabel string) {
 	ref := GP64()
-	sub(pos, entry, offset)
+	MOVQ(pos, offset)
+	SUBQ(entry, offset)
 	ANDQ(U32(0xFFFF), offset)
 	JZ(LabelRef(missLabel))
-	sub(pos, offset, ref)
+	MOVQ(pos, ref)
+	SUBQ(offset, ref)
 	CMPL(match.As32(), Mem{Base: srcBase, Index: ref, Scale: 1})
 	JE(LabelRef(hitLabel))
-}
-
-// sub sets dst to a - b, in one instruction on arm64.
-func sub(a, b, dst reg.GPVirtual) {
-	if Target() == "arm64" {
-		ARM64("SUB %1, %0, %2", []Op{a, b}, []Op{dst})
-		return
-	}
-	MOVQ(a, dst)
-	SUBQ(b, dst)
 }

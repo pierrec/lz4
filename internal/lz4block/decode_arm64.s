@@ -49,14 +49,12 @@ loop:
 	MOVHU 1(R15), R10
 	ADD   R9, R5, R5
 	ADD   $3, R5, R5
-	MOVD  R8, R9
-	AND   $0x0f, R9, R9
+	AND   $0x0f, R8, R9
 	CMP   $0x0f, R9
 	BEQ   matchLen
 	CMP   $0x08, R10
 	BLO   matchLen
-	MOVD  R0, R11
-	SUBS  R10, R11, R11
+	SUBS  R10, R0, R11
 	BLO   matchLen
 	CMP   R1, R11
 	BLO   matchLen
@@ -107,12 +105,10 @@ literalsChecked:
 	JMP   match
 
 literalsLong:
-	MOVD R2, R12
-	SUB  R0, R12, R12
+	SUB  R0, R2, R12
 	CMP  R12, R9
 	BHI  corrupt
-	MOVD R6, R13
-	SUB  R5, R13, R13
+	SUB  R5, R6, R13
 	CMP  R13, R9
 	BHI  corrupt
 	CMP  $0x00000100, R9
@@ -183,12 +179,10 @@ lit1:
 
 lit0:
 match:
-	MOVD  R8, R9
-	AND   $0x0f, R9, R9
+	AND   $0x0f, R8, R9
 	CMP   R6, R5
 	BEQ   done
-	MOVD  R6, R12
-	SUB   R5, R12, R12
+	SUB   R5, R6, R12
 	CMP   $0x02, R12
 	BLO   corrupt
 	MOVHU (R5), R10
@@ -219,28 +213,23 @@ matchCheck:
 	BLO   matchLong
 	CMP   R3, R0
 	BHS   matchLong
-	MOVD  R0, R11
-	SUB   R1, R11, R11
+	SUB   R1, R0, R11
 	CMP   R10, R11
 	BLO   matchLong
-	MOVD  R0, R11
-	SUB   R10, R11, R11
+	SUB   R10, R0, R11
 	FLDPQ (R11), (F0, F1)
 	FSTPQ (F0, F1), (R0)
 	ADD   R9, R0, R0
 	JMP   next
 
 matchLong:
-	MOVD R2, R12
-	SUB  R0, R12, R12
-	CMP  R12, R9
-	BHI  corrupt
-	MOVD R0, R11
-	SUB  R1, R11, R11
-	CMP  R10, R11
-	BLO  dict
-	MOVD R0, R11
-	SUB  R10, R11, R11
+	SUB R0, R2, R12
+	CMP R12, R9
+	BHI corrupt
+	SUB R1, R0, R11
+	CMP R10, R11
+	BLO dict
+	SUB R10, R0, R11
 
 copyMatch:
 	// Medium matches that do not overlap closely.
@@ -357,10 +346,9 @@ multiple:
 	JMP multiple
 
 multipleDone:
-	MOVD R0, R11
-	SUB  R8, R11, R11
-	CMP  R13, R0
-	BHS  wildDone
+	SUB R8, R0, R11
+	CMP R13, R0
+	BHS wildDone
 
 double:
 	MOVD R8, R9
@@ -391,8 +379,7 @@ double16:
 	BHS   wildDone
 	CMP   $0x20, R8
 	BLO   double16
-	MOVD  R13, R12
-	SUB   R0, R12, R12
+	SUB   R0, R13, R12
 	CMP   $0x80, R12
 	BLO   farLoop
 
@@ -454,8 +441,7 @@ tileCheck48:
 	JMP tileEnd
 
 far:
-	MOVD R13, R12
-	SUB  R0, R12, R12
+	SUB R0, R13, R12
 
 	// Double short distances twice, so that loads stay clear of recent stores.
 	CMP   $0x40, R8
@@ -478,8 +464,7 @@ far:
 	FSTPQ (F0, F1), 96(R0)
 	ADD   R8, R0, R0
 	ADD   R8, R8, R8
-	MOVD  R13, R12
-	SUB   R0, R12, R12
+	SUB   R0, R13, R12
 
 farLong:
 	CMP $0x00000400, R12
@@ -500,15 +485,13 @@ farStart:
 	MOVD  R8, R12
 
 farMultiple:
-	ADD  R12, R8, R8
-	CMP  $0x00000200, R8
-	BLO  farMultiple
-	MOVD R0, R11
-	SUB  R8, R11, R11
+	ADD R12, R8, R8
+	CMP $0x00000200, R8
+	BLO farMultiple
+	SUB R8, R0, R11
 
 farSetup64:
-	MOVD R13, R12
-	SUB  R0, R12, R12
+	SUB R0, R13, R12
 
 farLoop64:
 	FLDPQ (R11), (F0, F1)
@@ -543,8 +526,7 @@ tailMultiple:
 	JMP tailMultiple
 
 tailCopy:
-	MOVD  R0, R11
-	SUB   R10, R11, R11
+	SUB   R10, R0, R11
 	FLDPQ (R11), (F0, F1)
 	FSTPQ (F0, F1), (R0)
 	ADD   $0x20, R0, R0
@@ -648,8 +630,7 @@ litCall:
 
 dict:
 	// The first off-m bytes of the match are the last ones of dict, then it continues at dst.
-	MOVD R10, R8
-	SUB  R11, R8, R8
+	SUB  R11, R10, R8
 	MOVD dict_len+56(FP), R12
 	CMP  R12, R8
 	BHI  corrupt
@@ -659,8 +640,7 @@ dict:
 	MOVD $0, R10
 	CMP  R8, R9
 	BLS  dictCopy
-	MOVD R9, R10
-	SUB  R8, R10, R10
+	SUB  R8, R9, R10
 	MOVD R8, R9
 
 dictCopy:
@@ -758,9 +738,7 @@ dictDone:
 	TST  R9, R9
 	BEQ  next
 	MOVD R1, R11
-	MOVD R0, R10
-	SUB  R1, R10, R10
-	MOVD R2, R12
-	SUB  R0, R12, R12
+	SUB  R1, R0, R10
+	SUB  R0, R2, R12
 	JMP  copyMatch
 	PCALIGN $0x40

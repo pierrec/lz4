@@ -127,8 +127,7 @@ match_found_3:
 match_found:
 	// Extend match backwards while si > anchor && si > offset && src[si-1] == src[si-offset-1].
 	MOVD $0x00000004, R7
-	MOVD R5, R8
-	SUB  R22, R8, R8
+	SUB  R22, R5, R8
 
 back_loop:
 	CMP   R19, R5
@@ -147,14 +146,12 @@ back_loop:
 	JMP   back_loop
 
 back_done:
-	MOVD R5, R24
-	SUB  R19, R24, R24
-	ADD  $4, R5, R23
-	ADD  R7, R5, R5
+	SUB R19, R5, R24
+	ADD $4, R5, R23
+	ADD R7, R5, R5
 
 	// Extend match forwards: fast 8-byte initial probe; long matches branch out-of-line.
-	MOVD R5, R7
-	SUB  R22, R7, R7
+	SUB  R22, R5, R7
 	MOVD R20, R8
 	SUB  $0x08, R8, R8
 	CMP  R8, R5
@@ -172,8 +169,7 @@ fwd_diff8:
 	ADD  R9, R5, R5
 
 fwd_done:
-	MOVD R5, R7
-	SUB  R23, R7, R7
+	SUB  R23, R5, R7
 	MOVD R21, R9
 	CMP  R25, R9
 	BHS  short_buf
@@ -316,8 +312,7 @@ fwd_loop32:
 	ADD  $0x20, R5, R5
 	CMP  R8, R5
 	BLE  fwd_loop32
-	MOVD R5, R7
-	SUB  R22, R7, R7
+	SUB  R22, R5, R7
 	JMP  fwd_loop8_setup
 
 fwd_diff32_8:

@@ -1,7 +1,6 @@
 package lz4
 
 import (
-	"errors"
 	"io"
 
 	"github.com/pierrec/lz4/v4/internal/lz4block"
@@ -20,6 +19,7 @@ const (
 
 type CompressingReader struct {
 	state      crState
+	err        error
 	src        io.ReadCloser             // source reader
 	level      lz4block.CompressionLevel // how hard to try
 	frame      *lz4stream.Frame          // frame being built
@@ -93,9 +93,13 @@ func (zrd *CompressingReader) Read(p []byte) (n int, err error) {
 	defer func() {
 		if err != nil {
 			zrd.state = crStateDone
+			zrd.err = err
 		}
 	}()
 
+	if zrd.state == crStateDone {
+		return 0, zrd.err
+	}
 	if !zrd.out.reset(p) {
 		return len(p), nil
 	}
@@ -107,8 +111,6 @@ func (zrd *CompressingReader) Read(p []byte) (n int, err error) {
 			return
 		}
 		zrd.state = crStateReading
-	case crStateDone:
-		return 0, errors.New("This reader is done")
 	case crStateFlushing:
 		if zrd.out.dataPos > 0 {
 			n = zrd.out.dataPos
@@ -176,6 +178,7 @@ func (zrd *CompressingReader) Read(p []byte) (n int, err error) {
 func (zrd *CompressingReader) Reset(src io.ReadCloser) {
 	zrd.frame.Reset(1)
 	zrd.state = crStateInitial
+	zrd.err = nil
 	zrd.src = src
 	zrd.out.clear()
 }

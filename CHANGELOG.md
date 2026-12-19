@@ -41,6 +41,11 @@ means).
   `io.ErrUnexpectedEOF`, as a truncated gzip, flate or lz4 stream does, gave a
   valid frame that silently lacked the rest of its data, including through
   `io.Copy`; an error returned with a full block was dropped (#327).
+- `CompressingReader.Read` keeps returning the error that ended the stream,
+  `io.EOF` after a complete read, instead of `"This reader is done"`. When the
+  source fails, it also returns the compressed bytes it had already written
+  into the caller's buffer, which it dropped before, so the output up to the
+  failure can be decoded (#340).
 - `Writer` returns `io.ErrShortWrite` when its destination accepts fewer bytes
   than a write gives it without an error, instead of writing a truncated frame
   as if it had succeeded. `Reader.WriteTo` does too, instead of reporting a

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"testing"
+	"testing/iotest"
 
 	"github.com/pierrec/lz4/v4"
 )
@@ -74,15 +75,46 @@ func TestCompressingReader(t *testing.T) {
 func TestCompressingReaderSourceUnexpectedEOF(t *testing.T) {
 	for _, size := range []int{128, int(lz4.Block64Kb)} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
-			source := unexpectedEOFReader{bytes.NewReader(make([]byte, size))}
-			reader := lz4.NewCompressingReader(io.NopCloser(source))
+			src := make([]byte, size)
+			reader := lz4.NewCompressingReader(io.NopCloser(unexpectedEOFReader{bytes.NewReader(src)}))
 			if err := reader.Apply(lz4.BlockSizeOption(lz4.Block64Kb)); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := io.ReadAll(reader); err != io.ErrUnexpectedEOF {
 				t.Fatalf("ReadAll: got %v, want %v", err, io.ErrUnexpectedEOF)
 			}
+			if n, err := reader.Read(make([]byte, 16)); n != 0 || err != io.ErrUnexpectedEOF {
+				t.Fatalf("subsequent Read = (%d, %v), want (0, %v)", n, err, io.ErrUnexpectedEOF)
+			}
+
+			reader.Reset(io.NopCloser(bytes.NewReader(src)))
+			got, err := io.ReadAll(reader)
+			if err != nil {
+				t.Fatalf("ReadAll after Reset: %v", err)
+			}
+			roundtrip, err := io.ReadAll(lz4.NewReader(bytes.NewReader(got)))
+			if err != nil {
+				t.Fatalf("decompress after Reset: %v", err)
+			}
+			if !bytes.Equal(roundtrip, src) {
+				t.Fatal("decompressed output after Reset does not match")
+			}
 		})
+	}
+}
+
+func TestCompressingReaderPostEOF(t *testing.T) {
+	src := bytes.Repeat([]byte("lz4 reader post-EOF check\n"), 8)
+	cr := lz4.NewCompressingReader(io.NopCloser(bytes.NewReader(src)))
+	want, err := io.ReadAll(cr)
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	if n, err := cr.Read(make([]byte, 1)); n != 0 || err != io.EOF {
+		t.Fatalf("Read after EOF = (%d, %v), want (0, io.EOF)", n, err)
+	}
+	if err := iotest.TestReader(lz4.NewCompressingReader(io.NopCloser(bytes.NewReader(src))), want); err != nil {
+		t.Fatalf("iotest.TestReader: %v", err)
 	}
 }
 

@@ -28,26 +28,24 @@ func main() {
 // fast block compression algorithm as compressBlockCoreGo in block.go and
 // producing bit-for-bit identical output.
 //
-// All instructions stay within the subset supported by honeycombio/avo's
-// experimental arm64 lowering printer so one generator serves both amd64 and
-// arm64. Keeping infrequently-updated loop state (dstPtr, dstEnd, sn, anchor,
-// match/offset, entry1/mBase, entry2/lLen) in 7 8-byte stack slots frees
-// enough amd64 GP registers to keep h1/h2 hash lookups and inUse updates
-// parallel without recomputing bit masks or reloading inUse, while arm64
-// promotes all 7 slots to R19-R25 via -arm64-promote-stack-slots.
+// One generator serves both amd64 and arm64, through honeycombio/avo's
+// experimental arm64 lowering printer; where the two differ, Target chooses.
+// State that the search loop does not update (dstPtr, dstEnd, sn, anchor,
+// offset, mBase, lLen) is in 7 8-byte stack slots, which leaves amd64 the
+// registers for the search loop to use no memory but src and the tables.
+// arm64 promotes the slots to R19-R25 via -arm64-promote-stack-slots.
 func genCompressBlockCore() {
 	TEXT("compressBlockCore", NOSPLIT, "func(dst, src []byte, table *[65536]uint16, inUse *[2048]uint32) (di, anchor int)")
 	Doc("compressBlockCore is the fast block compression main loop.")
 
-	// 8 8-byte stack slots (64-byte frame on amd64; all 8 promoted to R19-R26 on arm64).
+	// 7 8-byte stack slots (56-byte frame on amd64; all promoted to R19-R25 on arm64).
 	dstPtrSlot := AllocLocal(8) // current dst pointer (loaded during match emit)
 	dstEndSlot := AllocLocal(8) // &dst[0] + len(dst)
 	snSlot := AllocLocal(8)     // len(src) - mfLimit
 	anchorSlot := AllocLocal(8) // current literal anchor index
-	matchSlot := AllocLocal(8)  // 8-byte match window (search loop)
 	offSlot := AllocLocal(8)    // matched offset (match emit)
-	slot1 := AllocLocal(8)      // entry1 (search loop) / mBase (match extend)
-	slot2 := AllocLocal(8)      // entry2 (search loop) / lLen (match emit)
+	slot1 := AllocLocal(8)      // mBase (match extend)
+	slot2 := AllocLocal(8)      // lLen (match emit)
 
 	dstInit := GP64()
 	dstLen := GP64()
@@ -88,14 +86,21 @@ func genCompressBlockCore() {
 	dstEnd := GP64()
 	tok := GP64()
 
+	// Constants for the hash table lookups.
+	zero := GP64()
+	XORQ(zero, zero)
+	var one reg.GPVirtual
+	if Target() == "arm64" {
+		one = GP64()
+		MOVL(U32(1), one.As32())
+	}
+
+	Comment("Every jump to loop has checked that si < sn.")
 	Label("loop")
-	CMPQ(si, snSlot)
-	JAE(LabelRef("done"))
 
 	Comment("Load 8 bytes at src[si] for 3-way hash and match check.")
 	match := GP64()
 	MOVQ(Mem{Base: srcBase, Index: si, Scale: 1}, match)
-	MOVQ(match, matchSlot)
 
 	Comment("h1 = blockHash(match), h2 = blockHash(match >> 8).")
 	h1 := GP64()
@@ -107,87 +112,54 @@ func genCompressBlockCore() {
 	SHRQ(U8(8), h2)
 	emitBlockHashInPlace(h2, prime)
 
-	Comment("Read entry1 = get(h1) and entry2 = get(h2) in parallel before any puts.")
-	wordIdx1 := GP64()
-	mask1 := GP64()
-	inUse1 := GP64()
-	entry1 := GP64()
-	zero1 := GP64()
-	emitBitMask(h1, wordIdx1, mask1)
-	MOVL(Mem{Base: inUse, Index: wordIdx1, Scale: 4}, inUse1.As32())
+	Comment("entry1 = get(h1), put(h1, si).")
+	b := bits{inUse: inUse, zero: zero, one: one}
+	entry1, entry2 := GP64(), GP64()
 	MOVWQZX(Mem{Base: table, Index: h1, Scale: 2}, entry1)
-	TESTL(mask1.As32(), inUse1.As32())
-	MOVL(U32(0), zero1.As32())
-	CMOVQEQ(zero1, entry1)
-	MOVQ(entry1, slot1)
+	b.getPut(h1, entry1)
 
-	wordIdx2 := GP64()
-	mask2 := GP64()
-	inUse2 := GP64()
-	entry2 := GP64()
-	zero2 := GP64()
-	emitBitMask(h2, wordIdx2, mask2)
-	MOVL(Mem{Base: inUse, Index: wordIdx2, Scale: 4}, inUse2.As32())
+	Comment("entry2 = get(h2) as it was before put(h1): if h2 is h1, that is entry1. Then put(h2, si+1).")
 	MOVWQZX(Mem{Base: table, Index: h2, Scale: 2}, entry2)
-	MOVW(si.As16(), Mem{Base: table, Index: h1, Scale: 2}) // h1 dies before zero2
-	TESTL(mask2.As32(), inUse2.As32())
-	MOVL(U32(0), zero2.As32())
-	CMOVQEQ(zero2, entry2)
-	MOVQ(entry2, slot2)
-
-	Comment("Update inUse[wordIdx1], inUse[wordIdx2] (coalescing if equal), and table[h2].")
-	ORL(mask1.As32(), inUse1.As32())
-	MOVL(inUse1.As32(), Mem{Base: inUse, Index: wordIdx1, Scale: 4})
-	CMPQ(wordIdx1, wordIdx2)
-	CMOVQEQ(inUse1, inUse2)
-	ORL(mask2.As32(), inUse2.As32())
-	MOVL(inUse2.As32(), Mem{Base: inUse, Index: wordIdx2, Scale: 4})
+	MOVW(si.As16(), Mem{Base: table, Index: h1, Scale: 2})
+	b.getPut(h2, entry2)
+	CMPQ(h1, h2)
+	CMOVQEQ(entry1, entry2)
 	siPlus1 := GP64()
 	LEAQ(Mem{Base: si, Disp: 1}, siPlus1)
 	MOVW(siPlus1.As16(), Mem{Base: table, Index: h2, Scale: 2})
 
 	Comment("Check match 1 at si.")
-	matchCheck := GP64()
-	MOVQ(matchSlot, matchCheck)
-	emitCheckMatch(matchCheck, si, 0, slot1, srcBase, offset, "try_match2", "match_found")
+	emitCheckMatch(match, si, entry1, srcBase, offset, "try_match2", "match_found")
 
 	Label("try_match2")
-	SHRQ(U8(8), matchCheck)
-	emitCheckMatch(matchCheck, si, 1, slot2, srcBase, offset, "try_match3", "match_found_2")
+	SHRQ(U8(8), match)
+	emitCheckMatch(match, siPlus1, entry2, srcBase, offset, "try_match3", "match_found_2")
 
 	Label("try_match3")
-	SHRQ(U8(8), matchCheck)
+	SHRQ(U8(8), match)
 
 	Comment("h3 = blockHash(match >> 16); combined get(h3) + put(h3, si+2).")
 	h3 := GP64()
-	MOVQ(matchCheck, h3)
+	MOVQ(match, h3)
 	emitBlockHashInPlace(h3, prime)
 
 	siPlus2 := GP64()
 	LEAQ(Mem{Base: si, Disp: 2}, siPlus2)
-	wordIdx3 := GP64()
-	mask3 := GP64()
-	inUse3 := GP64()
 	entry3 := GP64()
-	zero3 := GP64()
-	emitBitMask(h3, wordIdx3, mask3)
-	MOVL(Mem{Base: inUse, Index: wordIdx3, Scale: 4}, inUse3.As32())
 	MOVWQZX(Mem{Base: table, Index: h3, Scale: 2}, entry3)
 	MOVW(siPlus2.As16(), Mem{Base: table, Index: h3, Scale: 2})
-	TESTL(mask3.As32(), inUse3.As32())
-	MOVL(U32(0), zero3.As32())
-	CMOVQEQ(zero3, entry3)
-	ORL(mask3.As32(), inUse3.As32())
-	MOVL(inUse3.As32(), Mem{Base: inUse, Index: wordIdx3, Scale: 4})
+	b.getPut(h3, entry3)
 
-	emitCheckMatch(matchCheck, siPlus2, 0, entry3, srcBase, offset, "no_match", "match_found_3")
+	emitCheckMatch(match, siPlus2, entry3, srcBase, offset, "no_match", "match_found_3")
 
 	Label("no_match")
 	Comment("si += 4 + ((si + 2) - anchor) >> 7 (reusing siPlus2).")
 	SUBQ(anchorSlot, siPlus2)
 	SHRQ(U8(7), siPlus2)
 	LEAQ(Mem{Base: si, Index: siPlus2, Scale: 1, Disp: 4}, si)
-	JMP(LabelRef("loop"))
+	CMPQ(si, snSlot)
+	JB(LabelRef("loop"))
+	JMP(LabelRef("done"))
 
 	Label("match_found_2")
 	INCQ(si)
@@ -336,7 +308,8 @@ func genCompressBlockCore() {
 	emitBlockHashInPlace(hEnd, prime)
 	siMinus2 := GP64()
 	LEAQ(Mem{Base: si, Disp: -2}, siMinus2)
-	emitPutHashEntry(hEnd, siMinus2, table, inUse)
+	MOVW(siMinus2.As16(), Mem{Base: table, Index: hEnd, Scale: 2})
+	b.getPut(hEnd, nil)
 	JMP(LabelRef("loop"))
 
 	Label("done")
@@ -572,47 +545,56 @@ func emitBlockHashInPlace(r, prime reg.GPVirtual) {
 	SHRQ(U8(48), r)
 }
 
-// emitBitMask computes wordIdx = h >> 5 and mask = uint32(1) << (h & 31).
-// Uses 64-bit MOVQ+SHRQ (valid because h is a 16-bit hash) so honeycombio/avo's
-// shiftFolds collapses it into a single LSR instruction on arm64.
-func emitBitMask(h, wordIdx, mask reg.GPVirtual) {
+// bits reads and updates inUse, the bitmap of the hash table entries that are
+// set. amd64 tests and sets a bit of a word in one instruction; arm64 has
+// none for that, but shifts by a register cheaply, so it uses a mask there.
+type bits struct {
+	inUse, zero, one reg.GPVirtual
+}
+
+// getPut sets the bit for h in inUse. If entry is not nil, it first zeroes
+// entry unless the bit was set.
+func (b bits) getPut(h, entry reg.GPVirtual) {
+	wordIdx, word := GP64(), GP64()
 	MOVQ(h, wordIdx)
 	SHRQ(U8(5), wordIdx)
-	MOVQ(h, reg.RCX)
-	MOVL(U32(1), mask.As32())
-	SHLL(reg.CL, mask.As32())
-}
-
-// emitPutHashEntry stores table[h] = uint16(pos) and sets inUse[h>>5] |= 1 << (h & 31).
-func emitPutHashEntry(h, pos, table, inUse reg.GPVirtual) {
-	wordIdx := GP64()
-	mask := GP64()
-	inUseWord := GP64()
-	MOVW(pos.As16(), Mem{Base: table, Index: h, Scale: 2})
-	emitBitMask(h, wordIdx, mask)
-	MOVL(Mem{Base: inUse, Index: wordIdx, Scale: 4}, inUseWord.As32())
-	ORL(mask.As32(), inUseWord.As32())
-	MOVL(inUseWord.As32(), Mem{Base: inUse, Index: wordIdx, Scale: 4})
-}
-
-// emitCheckMatch computes offset = uint16((si+disp) - entry), branches to missLabel if
-// offset == 0, and branches to hitLabel if uint32(match) == load32(src, (si+disp)-offset).
-func emitCheckMatch(match, si reg.GPVirtual, disp int, entry Op, srcBase, offset reg.GPVirtual, missLabel, hitLabel string) {
-	ref := GP64()
-	if disp == 0 {
-		MOVQ(si, offset)
+	MOVL(Mem{Base: b.inUse, Index: wordIdx, Scale: 4}, word.As32())
+	if Target() == "amd64" {
+		// The bit index is taken modulo 32.
+		BTSL(h.As32(), word.As32())
+		if entry != nil {
+			CMOVQCC(b.zero, entry)
+		}
 	} else {
-		LEAQ(Mem{Base: si, Disp: disp}, offset)
+		mask := GP64()
+		ARM64("LSLW %0, %1, %2", []Op{h, b.one}, []Op{mask})
+		if entry != nil {
+			TESTL(mask.As32(), word.As32())
+			CMOVQEQ(b.zero, entry)
+		}
+		ORL(mask.As32(), word.As32())
 	}
-	SUBQ(entry, offset)
+	MOVL(word.As32(), Mem{Base: b.inUse, Index: wordIdx, Scale: 4})
+}
+
+// emitCheckMatch computes offset = uint16(pos - entry), branches to missLabel if
+// offset == 0, and branches to hitLabel if uint32(match) == load32(src, pos-offset).
+func emitCheckMatch(match, pos, entry, srcBase, offset reg.GPVirtual, missLabel, hitLabel string) {
+	ref := GP64()
+	sub(pos, entry, offset)
 	ANDQ(U32(0xFFFF), offset)
 	JZ(LabelRef(missLabel))
-	if disp == 0 {
-		MOVQ(si, ref)
-	} else {
-		LEAQ(Mem{Base: si, Disp: disp}, ref)
-	}
-	SUBQ(offset, ref)
+	sub(pos, offset, ref)
 	CMPL(match.As32(), Mem{Base: srcBase, Index: ref, Scale: 1})
 	JE(LabelRef(hitLabel))
+}
+
+// sub sets dst to a - b, in one instruction on arm64.
+func sub(a, b, dst reg.GPVirtual) {
+	if Target() == "arm64" {
+		ARM64("SUB %1, %0, %2", []Op{a, b}, []Op{dst})
+		return
+	}
+	MOVQ(a, dst)
+	SUBQ(b, dst)
 }

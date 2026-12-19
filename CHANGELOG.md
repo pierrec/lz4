@@ -13,6 +13,9 @@ issues in this repository.
   real files 13% faster in 64 KiB blocks and 10% faster in 4 MiB blocks.
 - The `noasm` build tag no longer avoids `unsafe` loads on amd64 and arm64. Use
   `nounsafe` or `purego` for that.
+- The arm64 block encoder, decoder and HC match finder are generated with avo
+  v0.7.3, which drops 36 register copies from their assembly. Behaviour and
+  output are the same, and the code is not measured to be faster (#343).
 
 ### Fixed
 

@@ -103,6 +103,46 @@ func TestCompressingReaderSourceUnexpectedEOF(t *testing.T) {
 	}
 }
 
+func TestCompressingReaderSourceErrorPreservesWritten(t *testing.T) {
+	// Disable the content checksum trailer so appending the 4-byte LZ4 frame
+	// end mark terminates the delivered prefix cleanly for decoding.
+	frameEndMark := []byte{0, 0, 0, 0}
+	src := bytes.Repeat([]byte("lz4-block-data\n"), 4500) // > Block64Kb
+
+	for _, bufSize := range []int{32, 128 << 10} {
+		t.Run(fmt.Sprintf("buf=%d", bufSize), func(t *testing.T) {
+			reader := lz4.NewCompressingReader(io.NopCloser(unexpectedEOFReader{bytes.NewReader(src)}))
+			if err := reader.Apply(lz4.BlockSizeOption(lz4.Block64Kb), lz4.ChecksumOption(false)); err != nil {
+				t.Fatal(err)
+			}
+
+			buf := make([]byte, bufSize)
+			var prefix []byte
+			for {
+				n, err := reader.Read(buf)
+				prefix = append(prefix, buf[:n]...)
+				if err == io.ErrUnexpectedEOF {
+					break
+				}
+				if err != nil {
+					t.Fatalf("Read: got %v, want %v", err, io.ErrUnexpectedEOF)
+				}
+			}
+
+			decoded, err := io.ReadAll(lz4.NewReader(bytes.NewReader(append(prefix, frameEndMark...))))
+			if err != nil {
+				t.Fatalf("decompress prefix: %v", err)
+			}
+			if !bytes.Equal(decoded, src[:lz4.Block64Kb]) {
+				t.Fatalf("decoded prefix length = %d, want %d", len(decoded), lz4.Block64Kb)
+			}
+			if n, err := reader.Read(buf); n != 0 || err != io.ErrUnexpectedEOF {
+				t.Fatalf("subsequent Read = (%d, %v), want (0, %v)", n, err, io.ErrUnexpectedEOF)
+			}
+		})
+	}
+}
+
 func TestCompressingReaderPostEOF(t *testing.T) {
 	src := bytes.Repeat([]byte("lz4 reader post-EOF check\n"), 8)
 	cr := lz4.NewCompressingReader(io.NopCloser(bytes.NewReader(src)))

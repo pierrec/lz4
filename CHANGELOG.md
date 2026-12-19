@@ -11,19 +11,17 @@ on amd64 and arm64, and the decoders are rewritten. Each is generated for both
 architectures from one [avo](https://github.com/honeycombio/avo) program.
 The API and the compressed output do not change. On a Neoverse N1, compared
 with v4.1.35 on 18 real files in blocks of 64 KiB and 4 MiB, `Fast` compresses
-36% faster, `Level1` and `Level9` 15%, and decoding is 10% faster (geometric
+37% faster, `Level1` and `Level9` 15%, and decoding is 10% faster (geometric
 means).
 
 ### Changed
 
 - The `Fast` compressor's main loop is now assembly on amd64 and arm64. On a
-  Neoverse N1 it is 29% faster in 64 KiB blocks and 43% in 4 MiB blocks; one
-  file that barely compresses, `x-ray` of the Silesia corpus, is 4% to 5%
-  slower. `Fast` with a dictionary and the C-compatible levels still use Go
-  code (#330).
-- `Fast`'s search loop is shorter. Compared with the loop above, it compresses
-  the Silesia files 6% faster on Granite Rapids, 9% on Zen 4, 2% on a Neoverse
-  N1 and 1.5% on V3. The other figures here do not include it (#341).
+  Neoverse N1 it is 29% faster in 64 KiB blocks and 46% in 4 MiB blocks; one
+  file that barely compresses, `x-ray` of the Silesia corpus, is 2% slower in
+  4 MiB blocks. The second of its two changes was also measured on amd64,
+  where it alone is worth 6% on Granite Rapids and 9% on Zen 4. `Fast` with a
+  dictionary and the C-compatible levels still use Go code (#330, #341).
 - The match finder of `Level1` to `Level9` is now assembly on amd64 and arm64.
   In 64 KiB blocks they are 8% to 17% faster on Neoverse cores and 12% to 13%
   on Sapphire Rapids and Zen 4; in 4 MiB blocks, 7% to 13%, 30% and 23%. The

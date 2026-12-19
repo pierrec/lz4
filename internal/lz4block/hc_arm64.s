@@ -88,8 +88,7 @@ walked:
 miss:
 	// si += 1 + (si-anchor)>>7.
 	MOVD R21, R3
-	MOVD R3, R1
-	SUB  R23, R1, R1
+	SUB  R23, R3, R1
 	LSR  $0x07, R1, R1
 	ADD  R1, R3, R3
 	ADD  $1, R3, R3
@@ -125,8 +124,7 @@ compare8:
 
 	// No other candidate can be longer.
 	MOVD R10, R3
-	MOVD R7, R22
-	SUB  R1, R22, R22
+	SUB  R1, R7, R22
 
 found:
 	MOVW R21, (R20)
@@ -152,8 +150,7 @@ differ:
 	CMP   R3, R10
 	BLS   reject
 	MOVD  R10, R3
-	MOVD  R7, R22
-	SUB   R1, R22, R22
+	SUB   R1, R7, R22
 	ADD   R10, R7, R15
 	MOVWU -3(R15), R5
 	ADD   R10, R0, R8
@@ -219,8 +216,7 @@ add:
 
 	// Candidates must be above low = max(si-65536, 0).
 	MOVD $0, R7
-	MOVD R3, R6
-	SUBS $0x00010000, R6, R6
+	SUBS $0x00010000, R3, R6
 	CSEL LT, R7, R6, R6
 	CMP  R6, R1
 	BLS  miss
@@ -256,8 +252,7 @@ walked:
 miss:
 	// si += 1 + (si-anchor)>>7.
 	MOVD R21, R3
-	MOVD R3, R1
-	SUB  R23, R1, R1
+	SUB  R23, R3, R1
 	LSR  $0x07, R1, R1
 	ADD  R1, R3, R3
 	ADD  $1, R3, R3
@@ -277,11 +272,10 @@ run:
 	BEQ  add
 
 	// Out of the window, so not a candidate.
-	MOVD R3, R8
-	SUB  R1, R8, R8
-	CMP  $0x00010000, R8
-	BGE  add
-	JMP  end
+	SUB R1, R3, R8
+	CMP $0x00010000, R8
+	BGE add
+	JMP end
 
 compare:
 	ADD  R0, R1, R1
@@ -299,8 +293,7 @@ compare8:
 
 	// No other candidate can be longer.
 	MOVD R11, R3
-	MOVD R8, R22
-	SUB  R1, R22, R22
+	SUB  R1, R8, R22
 
 found:
 	MOVW R21, (R20)
@@ -312,8 +305,7 @@ found:
 	ADD  $1, R21, R21
 
 	// from = max(from, si-65536): the rest is out of the window.
-	MOVD R3, R6
-	SUB  $0x00010000, R6, R6
+	SUB  $0x00010000, R3, R6
 	CMP  R21, R6
 	CSEL GT, R6, R21, R21
 	MOVD seqs+24(FP), R6
@@ -332,8 +324,7 @@ differ:
 	CMP   R3, R11
 	BLS   reject
 	MOVD  R11, R3
-	MOVD  R8, R22
-	SUB   R1, R22, R22
+	SUB   R1, R8, R22
 	ADD   R11, R8, R15
 	MOVWU -3(R15), R5
 	ADD   R11, R0, R9

@@ -545,6 +545,54 @@ func TestReader_WriteToConcurrentRecyclesBlocks(t *testing.T) {
 	}
 }
 
+// A linked frame is read without concurrency, but those after it, in the same
+// source or after Reset, are read with it again.
+func TestReaderConcurrentAfterLinkedFrame(t *testing.T) {
+	linked := mustLoadFile("testdata/Mark.Twain-Tom.Sawyer_linked.txt.lz4")
+	raw, err := io.ReadAll(lz4.NewReader(bytes.NewReader(linked)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const blocks = 4
+	frame := writeFrame(t, make([]byte, blocks*lz4.Block64Kb), lz4.BlockSizeOption(lz4.Block64Kb))
+	for _, reset := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reset=%v", reset), func(t *testing.T) {
+			// The gate is at the end of frame, which only a Reader that reads
+			// ahead gets to while its first block is being read.
+			src := &gatedSource{r: bytes.NewReader(append(bytes.Clone(linked), frame...)), gate: make(chan struct{})}
+			src.gateAt = src.r.Size() - 8 // the end mark and the checksum
+			zr := lz4.NewReader(src)
+			if reset {
+				zr.Reset(bytes.NewReader(linked))
+			}
+			if err := zr.Apply(lz4.ConcurrencyOption(4)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.ReadFull(zr, make([]byte, len(raw))); err != nil {
+				t.Fatal(err)
+			}
+			if reset {
+				src.r = bytes.NewReader(frame)
+				src.gateAt = src.r.Size() - 8
+				zr.Reset(src)
+			}
+			if _, err := io.ReadFull(zr, make([]byte, 1)); err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; !src.waiting.Load(); i++ {
+				if i == 500 {
+					t.Fatal("no read-ahead")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			close(src.gate)
+			if n, err := io.Copy(io.Discard, zr); n != int64(blocks*lz4.Block64Kb)-1 || err != nil {
+				t.Fatalf("read %d, %v", n, err)
+			}
+		})
+	}
+}
+
 // gatedSource blocks reads at gateAt until gate is closed.
 type gatedSource struct {
 	r       *bytes.Reader

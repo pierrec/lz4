@@ -436,6 +436,24 @@ func TestReader_WriteTo(t *testing.T) {
 	}
 }
 
+// A Read that returns the last of the data can also return io.EOF, which is
+// not an error for an io.Copy of the rest.
+func TestReader_WriteToAfterReadEOF(t *testing.T) {
+	frame := writeFrame(t, []byte("hello"))
+	for _, concurrency := range []int{1, 4} {
+		zr := lz4.NewReader(bytes.NewReader(frame))
+		if err := zr.Apply(lz4.ConcurrencyOption(concurrency)); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := zr.Read(make([]byte, 512)); n != 5 || err != io.EOF {
+			t.Fatalf("concurrency %d: Read = %d, %v; want 5, EOF", concurrency, n, err)
+		}
+		if n, err := io.Copy(io.Discard, zr); n != 0 || err != nil {
+			t.Fatalf("concurrency %d: Copy after EOF = %d, %v; want 0, nil", concurrency, n, err)
+		}
+	}
+}
+
 func TestReader_ReadAfterLegacyWriteTo(t *testing.T) {
 	const payload = "legacy frame"
 	frame := writeFrame(t, []byte(payload), lz4.LegacyOption(true))

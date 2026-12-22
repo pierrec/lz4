@@ -274,6 +274,11 @@ func (r *Reader) WriteTo(w io.Writer) (n int64, err error) {
 	switch r.state.state {
 	case readState:
 	case closedState, errorState:
+		if r.state.err == io.EOF {
+			// Read reached the end of the stream, which WriteTo does not
+			// report as an error.
+			return 0, nil
+		}
 		return 0, r.state.err
 	case newState:
 		if err = r.init(); r.state.next(err) {

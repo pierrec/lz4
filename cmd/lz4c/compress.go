@@ -118,6 +118,9 @@ func Compress(fs *flag.FlagSet) cmdflag.Handler {
 					if err != nil {
 						return fidx, err
 					}
+					if err := zw.Close(); err != nil {
+						return fidx, err
+					}
 					output := counter.n
 					elapsed := time.Since(start)
 					ms := elapsed.Round(time.Millisecond)

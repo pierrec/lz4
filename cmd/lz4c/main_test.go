@@ -418,6 +418,23 @@ func TestCLI_RejectInputAsOutput(t *testing.T) {
 	}
 }
 
+// The size and time that -bench reports include all blocks, also the last.
+func TestCLI_CompressBench(t *testing.T) {
+	input := bytes.Repeat([]byte("hello lz4 "), 20_000)
+	name := filepath.Join(t.TempDir(), "input")
+	if err := os.WriteFile(name, input, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, compressed, stderr := runCLI(t, input, "compress", "-size", "64K")
+	if code != 0 {
+		t.Fatalf("compress: exit status %d: %s", code, stderr)
+	}
+	code, out, stderr := runCLI(t, nil, "compress", "-size", "64K", "-bench", "1", name)
+	if want := fmt.Sprintf(" %d -> %d [", len(input), len(compressed)); code != 0 || !strings.Contains(out, want) {
+		t.Fatalf("exit status %d, output %q%s; want %q", code, out, stderr, want)
+	}
+}
+
 func TestCLI_StreamChecksum(t *testing.T) {
 	_, _, help := runCLI(t, nil, "compress", "-h")
 	if !strings.Contains(help, "-sc\n    \tenable stream checksum") {

@@ -184,6 +184,35 @@ func BenchmarkCompressRand(b *testing.B)   { benchmarkCompress(b, random) }
 
 // Benchmark to check reallocations upon Reset().
 // See issue https://github.com/pierrec/lz4/issues/52.
+// Small frames are what dictionaries are for, so what a Reader does for each
+// frame matters as much as decoding it.
+func BenchmarkReaderResetDict(b *testing.B) {
+	dict := mustLoadFile("testdata/Mark.Twain-Tom.Sawyer.txt.lz4")[:64<<10]
+	var buf bytes.Buffer
+	zw := lz4.NewWriter(&buf)
+	if err := zw.Apply(lz4.DictionaryOption(dict), lz4.BlockSizeOption(lz4.Block64Kb)); err != nil {
+		b.Fatal(err)
+	}
+	_, _ = zw.Write(dict[1000:1500])
+	_ = zw.Close()
+
+	zr := lz4.NewReader(nil)
+	if err := zr.Apply(lz4.DictionaryOption(dict)); err != nil {
+		b.Fatal(err)
+	}
+	src := bytes.NewReader(nil)
+	out := make([]byte, 512)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for n := 0; n < b.N; n++ {
+		src.Reset(buf.Bytes())
+		zr.Reset(src)
+		if n, err := zr.Read(out); n != 500 || err != io.EOF {
+			b.Fatal(n, err)
+		}
+	}
+}
+
 func BenchmarkWriterReset(b *testing.B) {
 	b.ReportAllocs()
 

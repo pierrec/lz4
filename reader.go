@@ -36,6 +36,7 @@ type Reader struct {
 	state      _State
 	src        io.Reader        // source reader
 	num        int              // concurrency level
+	frameNum   int              // num for the current frame: 1 if its blocks are linked
 	frame      *lz4stream.Frame // frame being read
 	data       []byte           // block buffer allocated in non-concurrent mode
 	reads      chan []byte      // pending data
@@ -78,7 +79,7 @@ func (r *Reader) Size() int {
 }
 
 func (r *Reader) isNotConcurrent() bool {
-	return r.num == 1
+	return r.frameNum == 1
 }
 
 func (r *Reader) init() error {
@@ -95,12 +96,14 @@ func (r *Reader) init() error {
 			return fmt.Errorf("%w: dictionary ID %#x; expected %#x", lz4errors.ErrInvalidFrameDescriptor, fd.DictID, r.dictID)
 		}
 	}
+	r.frameNum = r.num
 	if !r.frame.Descriptor.Flags.BlockIndependence() {
 		// We can't decompress dependent blocks concurrently.
 		// Instead of throwing an error to the user, silently drop concurrency
-		r.num = 1
+		// for this frame.
+		r.frameNum = 1
 	}
-	data, err := r.frame.InitR(r.src, r.num, r.presetDict)
+	data, err := r.frame.InitR(r.src, r.frameNum, r.presetDict)
 	if err != nil {
 		return err
 	}
@@ -171,7 +174,7 @@ func (r *Reader) Read(buf []byte) (n int, err error) {
 				lz4block.Put(r.data)
 				r.data = nil
 				// reset frame to release the buffer held by Block
-				r.frame.Reset(r.num)
+				r.frame.Reset(r.frameNum)
 				return
 			default:
 				return
@@ -256,7 +259,7 @@ func slideWindow(window, block []byte) []byte {
 func (r *Reader) Reset(reader io.Reader) {
 	lz4block.Put(r.data)
 	r.data = nil
-	r.frame.Reset(r.num)
+	r.frame.Reset(r.frameNum)
 	r.state.reset()
 	r.src = reader
 	r.reads = nil
@@ -274,6 +277,11 @@ func (r *Reader) WriteTo(w io.Writer) (n int64, err error) {
 	switch r.state.state {
 	case readState:
 	case closedState, errorState:
+		if r.state.err == io.EOF {
+			// Read reached the end of the stream, which WriteTo does not
+			// report as an error.
+			return 0, nil
+		}
 		return 0, r.state.err
 	case newState:
 		if err = r.init(); r.state.next(err) {

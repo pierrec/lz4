@@ -149,7 +149,7 @@ readMatchlenDone:
 
 	RSB dst, offset, match
 	CMP dstorig, match
-	BGE copyMatch4
+	BHS copyMatch4
 
 	// match < dstorig means the match starts in the dictionary,
 	// at len(dict) - offset + (dst - dstorig).

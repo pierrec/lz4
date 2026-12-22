@@ -184,6 +184,17 @@ func BenchmarkCompressRand(b *testing.B)   { benchmarkCompress(b, random) }
 
 // Benchmark to check reallocations upon Reset().
 // See issue https://github.com/pierrec/lz4/issues/52.
+func BenchmarkCompressingReader(b *testing.B) {
+	src := mustLoadFile("testdata/gettysburg.txt.gz")
+	b.ReportAllocs()
+	for n := 0; n < b.N; n++ {
+		zr := lz4.NewCompressingReader(io.NopCloser(bytes.NewReader(src)))
+		if _, err := io.Copy(io.Discard, zr); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 // Small frames are what dictionaries are for, so what a Reader does for each
 // frame matters as much as decoding it.
 func BenchmarkReaderResetDict(b *testing.B) {

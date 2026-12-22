@@ -158,6 +158,7 @@ func (zrd *CompressingReader) Read(p []byte) (n int, err error) {
 			if err != nil {
 				return
 			}
+			zrd.freeInput()
 			zrd.state = crStateFlushing
 
 			n = zrd.out.dataPos
@@ -179,10 +180,18 @@ func (zrd *CompressingReader) Read(p []byte) (n int, err error) {
 // instances.
 func (zrd *CompressingReader) Reset(src io.ReadCloser) {
 	zrd.frame.Reset(1)
+	zrd.freeInput()
 	zrd.state = crStateInitial
 	zrd.err = nil
 	zrd.src = src
 	zrd.out.clear()
+}
+
+// freeInput returns the input buffer to the pool. The frame must be closed or
+// reset, as its block can refer to the buffer.
+func (zrd *CompressingReader) freeInput() {
+	lz4block.Put(zrd.in)
+	zrd.in = nil
 }
 
 type ovWriter struct {

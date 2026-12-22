@@ -28,6 +28,25 @@ jobs:
           go test ./... -v -race
           go test ./... -v -tags noasm
           go test ./... -v -race -tags noasm
+  arm:
+    # 32-bit arm has its own hand-written assembly. Some arm64 runners can
+    # execute it natively; the others need qemu.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - name: test
+        env:
+          GOARCH: arm
+        run: |
+          if ! setarch armv7l true; then
+            sudo apt-get install -y -qq qemu-user-static
+            exec="-exec qemu-arm-static"
+          fi
+          go test $exec ./...
+          go test $exec -tags noasm ./...
   lz4c:
     # cmd/lz4c is a separate module, so ./... in the test job skips it. It
     # needs only the newest Go, unlike the library.

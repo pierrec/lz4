@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -445,6 +446,71 @@ func testWriterFlushError(t *testing.T, concurrency, failAt int, once bool) {
 	}
 	if err := zw.Close(); err != io.ErrClosedPipe {
 		t.Fatalf("Close: got %v, want %v", err, io.ErrClosedPipe)
+	}
+}
+
+// Reset without Close also waits for the blocks being compressed.
+func TestWriterConcurrentResetWithoutClose(t *testing.T) {
+	for range 20 {
+		var dst bytes.Buffer
+		zw := lz4.NewWriter(&dst)
+		if err := zw.Apply(lz4.ConcurrencyOption(4), lz4.LegacyOption(true)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := zw.Write([]byte("hello")); err != nil {
+			t.Fatal(err)
+		}
+		if err := zw.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		zw.Reset(io.Discard)
+		// A race, if the Writer is still using it.
+		if got, err := io.ReadAll(lz4.NewReader(&dst)); string(got) != "hello" || err != nil {
+			t.Fatalf("got %q, %v; want hello", got, err)
+		}
+	}
+}
+
+// Close waits for the blocks being compressed even if the source failed, so
+// that the caller can then reuse the destination, and leaves no goroutine.
+func TestWriterConcurrentCloseAfterError(t *testing.T) {
+	for _, headerFails := range []bool{false, true} {
+		t.Run(fmt.Sprintf("headerFails=%v", headerFails), func(t *testing.T) {
+			before := runtime.NumGoroutine()
+			for range 20 {
+				var dst bytes.Buffer
+				var w io.Writer = &dst
+				want := io.ErrUnexpectedEOF
+				if headerFails {
+					w, want = &flushErrorWriter{failAt: 1}, io.ErrClosedPipe
+				}
+				zw := lz4.NewWriter(w)
+				if err := zw.Apply(lz4.ConcurrencyOption(4), lz4.BlockSizeOption(lz4.Block64Kb)); err != nil {
+					t.Fatal(err)
+				}
+				source := unexpectedEOFReader{bytes.NewReader(make([]byte, 4*lz4.Block64Kb))}
+				if _, err := zw.ReadFrom(source); err != want {
+					t.Fatalf("ReadFrom: got %v, want %v", err, want)
+				}
+				for range 2 {
+					if err := zw.Close(); !errors.Is(err, want) {
+						t.Fatalf("Close: got %v, want %v", err, want)
+					}
+				}
+				// A race, if the Writer is still using it.
+				dst.Reset()
+				time.Sleep(time.Millisecond)
+				if dst.Len() > 0 {
+					t.Fatalf("%d bytes written after Close", dst.Len())
+				}
+			}
+			for i := 0; runtime.NumGoroutine() > before; i++ {
+				if i == 100 {
+					t.Fatalf("%d goroutines; %d before", runtime.NumGoroutine(), before)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
 	}
 }
 

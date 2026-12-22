@@ -228,6 +228,11 @@ func (w *Writer) Close() error {
 		return nil
 	}
 	if err := w.Flush(); err != nil {
+		if w.frame != nil { // nil in a zero-value Writer
+			// Stop the goroutine that writes blocks, after those it has:
+			// the caller may reuse the destination once Close returns.
+			w.frame.Reset(w.num)
+		}
 		return err
 	}
 	err := w.frame.CloseW(w.src, w.num)

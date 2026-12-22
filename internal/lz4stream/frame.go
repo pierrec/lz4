@@ -48,12 +48,13 @@ func unexpectedEOF(err error) error {
 // Reset allows reusing the Frame.
 // The Descriptor configuration is not modified.
 func (f *Frame) Reset(num int) {
+	// First, as it waits for goroutines that use the frame.
+	_ = f.Blocks.close(f, num)
 	f.Magic = 0
 	f.Next = 0
 	f.Descriptor.Checksum = 0
 	// ContentSize is kept: it is a Writer option, and readers only use it
 	// when the descriptor they parsed has the size flag.
-	_ = f.Blocks.close(f, num)
 	f.Checksum = 0
 }
 

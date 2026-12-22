@@ -673,7 +673,7 @@ func main() {
 		}
 	}
 
-	// Align the function; see compressBlockCore.
+	// Align the function; see compressBlockChunk.
 	PCALIGN(U8(64))
 	Generate()
 }

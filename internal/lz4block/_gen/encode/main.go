@@ -19,26 +19,26 @@ const (
 func main() {
 	ConstraintExpr("gc,!noasm,!nounsafe,!purego")
 
-	genCompressBlockCore()
+	genCompressBlockChunk()
 
 	Generate()
 }
 
-// genCompressBlockCore emits compressBlockCore, implementing the exact same
+// genCompressBlockChunk emits compressBlockChunk, implementing the exact same
 // fast block compression algorithm as compressBlockCoreGo in block.go and
 // producing bit-for-bit identical output.
 //
 // One generator serves both amd64 and arm64, through honeycombio/avo's
 // experimental arm64 lowering printer; where the two differ, Target chooses.
 // State that the search loop does not update (dstPtr, dstEnd, sn, anchor,
-// offset, mBase, lLen) is in 7 8-byte stack slots, which leaves amd64 the
+// offset, mBase, lLen, stop) is in 8 8-byte stack slots, which leaves amd64 the
 // registers for the search loop to use no memory but src and the tables.
-// arm64 promotes the slots to R19-R25 via -arm64-promote-stack-slots.
-func genCompressBlockCore() {
-	TEXT("compressBlockCore", NOSPLIT, "func(dst, src []byte, table *[65536]uint16, inUse *[2048]uint32) (di, anchor int)")
-	Doc("compressBlockCore is the fast block compression main loop.")
+// arm64 promotes the slots to R19-R26 via -arm64-promote-stack-slots.
+func genCompressBlockChunk() {
+	TEXT("compressBlockChunk", NOSPLIT, "func(dst, src []byte, table *[65536]uint16, inUse *[2048]uint32, si, stop, di, anchor int) (nextSi, nextDi, nextAnchor int)")
+	Doc("compressBlockChunk is the fast block compression main loop, from si until it reaches stop.")
 
-	// 7 8-byte stack slots (56-byte frame on amd64; all promoted to R19-R25 on arm64).
+	// 8 8-byte stack slots (64-byte frame on amd64; all promoted to R19-R26 on arm64).
 	dstPtrSlot := AllocLocal(8) // current dst pointer (loaded during match emit)
 	dstEndSlot := AllocLocal(8) // &dst[0] + len(dst)
 	snSlot := AllocLocal(8)     // len(src) - mfLimit
@@ -46,22 +46,24 @@ func genCompressBlockCore() {
 	offSlot := AllocLocal(8)    // matched offset (match emit)
 	slot1 := AllocLocal(8)      // mBase (match extend)
 	slot2 := AllocLocal(8)      // lLen (match emit)
+	stopSlot := AllocLocal(8)   // position at which to return, at most sn
 
 	dstInit := GP64()
 	dstLen := GP64()
 	Load(Param("dst").Base(), dstInit)
 	Load(Param("dst").Len(), dstLen)
-	MOVQ(dstInit, dstPtrSlot)
 	ADDQ(dstInit, dstLen)
 	MOVQ(dstLen, dstEndSlot)
+	diInit := GP64()
+	Load(Param("di"), diInit)
+	ADDQ(diInit, dstInit)
+	MOVQ(dstInit, dstPtrSlot)
 
 	srcBase := GP64()
 	snInit := GP64()
 	Load(Param("src").Base(), srcBase)
 	Load(Param("src").Len(), snInit)
 	SUBQ(U8(mfLimit), snInit)
-	CMPQ(snInit, U8(0))
-	JLE(LabelRef("done_zero"))
 	MOVQ(snInit, snSlot)
 
 	table := GP64()
@@ -72,8 +74,12 @@ func genCompressBlockCore() {
 	MOVQ(U64(prime6bytes), prime)
 
 	si := GP64()
-	XORQ(si, si)
-	MOVQ(si, anchorSlot)
+	initTmp := GP64()
+	Load(Param("stop"), initTmp)
+	MOVQ(initTmp, stopSlot)
+	Load(Param("anchor"), initTmp)
+	MOVQ(initTmp, anchorSlot)
+	Load(Param("si"), si)
 
 	// Shared registers across match-check / match-extend / emit labels.
 	offset := GP64()
@@ -157,7 +163,7 @@ func genCompressBlockCore() {
 	SUBQ(anchorSlot, siPlus2)
 	SHRQ(U8(7), siPlus2)
 	LEAQ(Mem{Base: si, Index: siPlus2, Scale: 1, Disp: 4}, si)
-	CMPQ(si, snSlot)
+	CMPQ(si, stopSlot)
 	JB(LabelRef("loop"))
 	JMP(LabelRef("done"))
 
@@ -299,7 +305,7 @@ func genCompressBlockCore() {
 
 	Label("mlen_done")
 	MOVQ(dstPtr, dstPtrSlot)
-	CMPQ(si, snSlot)
+	CMPQ(si, stopSlot)
 	JAE(LabelRef("done"))
 
 	Comment("Hash match end-2: put(blockHash(load64(src, si-2)), si-2).")
@@ -320,15 +326,9 @@ func genCompressBlockCore() {
 	Load(Param("dst").Base(), dstOrig)
 	SUBQ(dstOrig, dstFin)
 	MOVQ(anchorSlot, anchorFin)
-	Store(dstFin, Return("di"))
-	Store(anchorFin, Return("anchor"))
-	RET()
-
-	Label("done_zero")
-	zeroRet := GP64()
-	XORQ(zeroRet, zeroRet)
-	Store(zeroRet, Return("di"))
-	Store(zeroRet, Return("anchor"))
+	Store(si, Return("nextSi"))
+	Store(dstFin, Return("nextDi"))
+	Store(anchorFin, Return("nextAnchor"))
 	RET()
 
 	Label("short_buf")
@@ -336,8 +336,9 @@ func genCompressBlockCore() {
 	zeroRet2 := GP64()
 	MOVQ(I32(-1), negOne)
 	XORQ(zeroRet2, zeroRet2)
-	Store(negOne, Return("di"))
-	Store(zeroRet2, Return("anchor"))
+	Store(zeroRet2, Return("nextSi"))
+	Store(negOne, Return("nextDi"))
+	Store(zeroRet2, Return("nextAnchor"))
 	RET()
 
 	Comment("Out-of-line cold and long paths to keep the hot match loop compact in L1i.")

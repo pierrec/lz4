@@ -43,8 +43,8 @@ type Reader struct {
 	idx        int              // size of pending data
 	handler    func(int)
 	cum        uint32
-	dict       []byte // what the next block can refer to; see slideWindow
-	presetDict []byte
+	dict       []byte // what the next linked block can refer to; see slideWindow
+	presetDict []byte // at most winSize bytes, never modified
 	dictID     uint32 // from DictionaryIDOption, or 0
 }
 
@@ -102,6 +102,9 @@ func (r *Reader) init() error {
 		// Instead of throwing an error to the user, silently drop concurrency
 		// for this frame.
 		r.frameNum = 1
+		// The window starts as a copy of the preset dictionary: reading
+		// linked blocks overwrites r.dict, and reuses its buffer.
+		r.dict = append(r.dict[:0], r.presetDict...)
 	}
 	data, err := r.frame.InitR(r.src, r.frameNum, r.presetDict)
 	if err != nil {
@@ -217,11 +220,16 @@ func (r *Reader) read(buf []byte) (int, error) {
 		// more than the frame's block size is rejected as it is otherwise.
 		dst = buf[:len(dst)]
 	}
-	dst, err = block.Uncompress(r.frame, dst, r.dict, true)
+	linked := !r.frame.Descriptor.Flags.BlockIndependence()
+	dict := r.presetDict
+	if linked {
+		dict = r.dict
+	}
+	dst, err = block.Uncompress(r.frame, dst, dict, true)
 	if err != nil {
 		return 0, err
 	}
-	if !r.frame.Descriptor.Flags.BlockIndependence() {
+	if linked {
 		r.dict = slideWindow(r.dict, dst)
 	}
 	r.cum += uint32(len(dst))
@@ -263,13 +271,6 @@ func (r *Reader) Reset(reader io.Reader) {
 	r.state.reset()
 	r.src = reader
 	r.reads = nil
-	r.resetDict()
-}
-
-// resetDict starts the window as a copy of the preset dictionary: reading
-// linked blocks overwrites r.dict, and reuses its buffer.
-func (r *Reader) resetDict() {
-	r.dict = append(r.dict[:0], r.presetDict...)
 }
 
 // WriteTo efficiently uncompresses the data from the Reader underlying source to w.

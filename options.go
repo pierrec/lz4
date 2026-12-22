@@ -362,8 +362,7 @@ func DictionaryOption(dict []byte) Option {
 			}
 			return nil
 		case *Reader:
-			rw.presetDict = dict
-			rw.resetDict()
+			rw.presetDict = dict[max(0, len(dict)-winSize):]
 			return nil
 		case *CompressingReader:
 			if len(dict) > 0 && !CompressionLevel(rw.level).dictOK() {

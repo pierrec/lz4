@@ -95,6 +95,12 @@ func (w *Writer) init() error {
 	return w.frame.Descriptor.Write(w.frame, w.src)
 }
 
+// Write compresses buf into the Writer destination. Data that does not fill a
+// block stays buffered until the next Write, ReadFrom, Flush or Close.
+//
+// With a concurrency level above one, blocks are written after Write returns.
+// If the destination fails, the next Write, ReadFrom, Flush or Close returns the
+// error, and so do all later ones until Reset.
 func (w *Writer) Write(buf []byte) (n int, err error) {
 	if w.state.state == closedState {
 		return 0, lz4errors.ErrWriterClosed
@@ -110,6 +116,9 @@ func (w *Writer) Write(buf []byte) (n int, err error) {
 		}
 	default:
 		return 0, w.state.fail()
+	}
+	if err = w.frame.Blocks.ErrorW(); err != nil {
+		return
 	}
 
 	zn := len(w.data)
@@ -152,6 +161,9 @@ func (w *Writer) write(data []byte, safe bool) error {
 		block := w.frame.Blocks.Block
 		err := block.CompressWithDict(w.frame, data, w.level, w.compressor, w.dict).Write(w.frame, w.src)
 		w.handler(len(block.Data))
+		return err
+	}
+	if err := w.frame.Blocks.ErrorW(); err != nil {
 		return err
 	}
 	c := make(chan *lz4stream.FrameDataBlock)
@@ -207,6 +219,9 @@ func (w *Writer) Flush() (err error) {
 		return w.state.fail()
 	}
 	defer w.state.check(&err)
+	if err = w.frame.Blocks.ErrorW(); err != nil {
+		return
+	}
 
 	if w.idx > 0 {
 		if err = w.write(w.data[:w.idx], true); err != nil {
@@ -275,6 +290,9 @@ func (w *Writer) ReadFrom(r io.Reader) (n int64, err error) {
 		return 0, w.state.fail()
 	}
 	defer w.state.check(&err)
+	if err = w.frame.Blocks.ErrorW(); err != nil {
+		return
+	}
 
 	size := w.frame.BlockSizeIndex()
 	for {

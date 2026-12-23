@@ -4,6 +4,69 @@ Notable changes to `github.com/pierrec/lz4/v4`, newest first. Entries before
 v4.1.34 were reconstructed from the git history; numbers are pull requests or
 issues in this repository.
 
+## v4.1.36
+
+A maintenance release for those not ready for v4.2: the fixes made in v4.2.0 and
+since, without its rewritten compressors and decoders.
+
+### Changed
+
+- `Reader` copies its dictionary only for frames with linked blocks, rather than
+  twice for every frame, and keeps only the last 64 KiB of it, all that a match
+  can refer to. Reading a 500-byte frame with a 64 KiB dictionary takes 0.46 µs
+  instead of 3.74 µs on a Neoverse N1 (#347).
+- `CompressingReader` returns its input buffer, 4 MiB by default, to the pool at
+  the end of the stream or on `Reset`, instead of leaving it to the garbage
+  collector (#347).
+
+### Fixed
+
+- `Writer.ReadFrom` and `CompressingReader` return an error from the source
+  rather than ending the frame. A source that failed with
+  `io.ErrUnexpectedEOF`, as a truncated gzip, flate or lz4 stream does, gave a
+  valid frame that silently lacked the rest of its data, including through
+  `io.Copy`; an error returned with a full block was dropped (#327).
+- `CompressingReader.Read` keeps returning the error that ended the stream,
+  `io.EOF` after a complete read, instead of `"This reader is done"`. When the
+  source fails, it also returns the compressed bytes it had already written
+  into the caller's buffer, which it dropped before, so the output up to the
+  failure can be decoded (#340).
+- `Writer` returns `io.ErrShortWrite` when its destination accepts fewer bytes
+  than a write gives it without an error, instead of writing a truncated frame
+  as if it had succeeded. `Reader.WriteTo` does too, instead of reporting a
+  successful copy of a truncated stream (#331).
+- `Reader.Read` returns `io.EOF` after `WriteTo`, which `io.Copy` uses, has
+  read all of a legacy frame. It returned 0 bytes and no error forever, so a
+  caller that read until the end never finished (#329).
+- `UncompressBlock` and `UncompressBlockWithDict` return
+  `ErrInvalidSourceShortBuffer` for a nil destination on amd64 if the block is
+  not empty, as elsewhere, instead of crashing with a segmentation fault on most
+  blocks (#336, #337).
+- `Reader` ends a legacy frame at the magic number of a standard or skippable
+  frame, as the format requires, and goes on to read that frame. It returned
+  `ErrOptionInvalidBlockSize` (#339).
+- `Reader` and `ValidFrameHeader` skip only the 16 magic numbers that the format
+  reserves for skippable frames, `0x184D2A50` to `0x184D2A5F`, and reject the
+  rest of `0x184D2A00` to `0x184D2AFF` as invalid frames (#339).
+- The block decoders ignore the match length bits of a block's last token, as
+  the format requires, instead of rejecting the block when they are not zero.
+  Compliant encoders leave them zero (#328, #332).
+- `Writer` with concurrency returns an error from its destination on the next
+  `Write`, `ReadFrom` or `Flush` after the failure, and on all later ones until
+  `Reset`. They went on accepting data, and only `Close` returned the error
+  (#355).
+- `Writer.Close` waits for the blocks being compressed concurrently after an
+  error, and so does `Reset` without `Close`. A goroutine could go on writing to
+  the destination after `Close` returned, and was never stopped (#345).
+- `Reader.WriteTo`, which `io.Copy` uses, returns no error after `Read` has
+  reached the end of the stream. It returned `io.EOF` (#345).
+- `Reader` keeps the concurrency from `ConcurrencyOption` after a frame with
+  linked blocks. It read every later frame without concurrency, even after
+  `Reset` (#345).
+- The arm block decoder handles destinations that span the address
+  `0x80000000`. It compared addresses as signed numbers, so it could return
+  wrong data without an error, or crash (#346).
+
 ## v4.1.35
 
 ### Added

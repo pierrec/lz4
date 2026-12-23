@@ -51,6 +51,10 @@ since, without its rewritten compressors and decoders.
 - The block decoders ignore the match length bits of a block's last token, as
   the format requires, instead of rejecting the block when they are not zero.
   Compliant encoders leave them zero (#328, #332).
+- `Writer` with concurrency returns an error from its destination on the next
+  `Write`, `ReadFrom` or `Flush` after the failure, and on all later ones until
+  `Reset`. They went on accepting data, and only `Close` returned the error
+  (#355).
 - `Writer.Close` waits for the blocks being compressed concurrently after an
   error, and so does `Reset` without `Close`. A goroutine could go on writing to
   the destination after `Close` returned, and was never stopped (#345).

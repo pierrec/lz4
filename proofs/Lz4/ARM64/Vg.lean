@@ -21,7 +21,7 @@ def bitmask (n : Nat) (i : Nat → Nat → Nat → Instr) : Option (List Instr) 
 def movI (d : Reg) (n : Nat) : Option (List Instr) :=
   if n = 0 then some [.movZr d] else if n = 18446744073709551615 then some [.movn .x d 0 0]
   else if n = 2654435761 then some [.movz .x d 31153 0, .movk .x d 40503 1]
-  else if n = 227718039650203 then some [.movz .x d 49051 0, .movk .x d 48348 1, .movk .x d 53019 2]
+  else if n = 14923729446515703808 then some [.movz .x d 49051 1, .movk .x d 48348 2, .movk .x d 53019 3]
   else bitmask n (.movBitmask d)
 /-- `#n`, or `#m, LSL #12`. -/
 def imm (n : Nat) (i j : Nat → Instr) : Option (List Instr) :=

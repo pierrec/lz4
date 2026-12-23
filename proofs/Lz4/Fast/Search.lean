@@ -118,7 +118,7 @@ theorem try3 (c : Ctx W src M) (L : LoopK arch W src M (Post W src M) enc a p) (
   have h8' : s.r8 / 2 ^ 8 = le s.m (W.slo + s.si + 2) 6 := by rw [h8]; exact le_shift s.m (W.slo + s.si + 1) (k := 1) (n := 6)
   zc
   all_goals
-    uz; z1; rw [h8']; z1; z1; z1; z1
+    uz; z1; rw [h8']; z1; z1; z1
     generalize hh : mul64 _ _ / 2 ^ 48 = h3
     have hl : h3 < 65536 := hh ▸ hash_lt _ _
     zs
@@ -172,10 +172,9 @@ theorem loop1 (c : Ctx W src M) (L : LoopK arch W src M (Post W src M) enc a p) 
   zc
   all_goals
     uz; z1; z1; z1; z1
-    z1
     generalize hh : mul64 _ _ / 2 ^ 48 = k1
     have l1 : k1 < 65536 := hh ▸ hash_lt _ _
-    z1; z1; z1; z1; z1
+    z1; z1; z1; z1
     generalize hh2 : mul64 _ _ / 2 ^ 48 = k2
     have l2 : k2 < 65536 := hh2 ▸ hash_lt _ _
     zs

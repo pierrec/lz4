@@ -20,7 +20,7 @@ TEXT ·compressBlockChunk(SB), NOSPLIT, $64-120
 	MOVQ CX, 16(SP)
 	MOVQ table+48(FP), CX
 	MOVQ inUse+56(FP), DX
-	MOVQ $0x0000cf1bbcdcbf9b, BX
+	MOVQ $0xcf1bbcdcbf9b0000, BX
 	MOVQ stop+72(FP), SI
 	MOVQ SI, 56(SP)
 	MOVQ anchor+88(FP), SI
@@ -35,12 +35,10 @@ loop:
 
 	// h1 = blockHash(match), h2 = blockHash(match >> 8).
 	MOVQ  R8, R12
-	SHLQ  $0x10, R12
 	IMULQ BX, R12
 	SHRQ  $0x30, R12
 	MOVQ  R8, DI
 	SHRQ  $0x08, DI
-	SHLQ  $0x10, DI
 	IMULQ BX, DI
 	SHRQ  $0x30, DI
 
@@ -93,7 +91,6 @@ try_match3:
 
 	// h3 = blockHash(match >> 16); combined get(h3) + put(h3, si+2).
 	MOVQ    R8, DI
-	SHLQ    $0x10, DI
 	IMULQ   BX, DI
 	SHRQ    $0x30, DI
 	LEAQ    2(SI), R9
@@ -244,7 +241,6 @@ mlen_done:
 
 	// Hash match end-2: put(blockHash(load64(src, si-2)), si-2).
 	MOVQ  -2(AX)(SI*1), DI
-	SHLQ  $0x10, DI
 	IMULQ BX, DI
 	SHRQ  $0x30, DI
 	LEAQ  -2(SI), R8

@@ -71,7 +71,7 @@ func genCompressBlockChunk() {
 	prime := GP64()
 	Load(Param("table"), table)
 	Load(Param("inUse"), inUse)
-	MOVQ(U64(prime6bytes), prime)
+	MOVQ(U64(prime6bytes<<16&(1<<64-1)), prime)
 
 	si := GP64()
 	initTmp := GP64()
@@ -540,8 +540,9 @@ func genCompressBlockChunk() {
 }
 
 // emitBlockHashInPlace replaces r with blockHash(r) = ((r << 16) * prime6bytes) >> 48.
+// prime holds prime6bytes << 16, which gives the same product modulo 2^64
+// without the shift.
 func emitBlockHashInPlace(r, prime reg.GPVirtual) {
-	SHLQ(U8(16), r)
 	IMULQ(prime, r)
 	SHRQ(U8(48), r)
 }

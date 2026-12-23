@@ -18,7 +18,7 @@ TEXT ·compressBlockChunk(SB), NOSPLIT, $64-120
 	SUB  $0x0e, R20, R20
 	MOVD table+48(FP), R1
 	MOVD inUse+56(FP), R2
-	MOVD $0x0000cf1bbcdcbf9b, R3
+	MOVD $0xcf1bbcdcbf9b0000, R3
 	MOVD stop+72(FP), R23
 	MOVD anchor+88(FP), R19
 	MOVD si+64(FP), R5
@@ -31,13 +31,12 @@ loop:
 	MOVD (R0)(R5), R7
 
 	// h1 = blockHash(match), h2 = blockHash(match >> 8).
-	LSL $0x10, R7, R12
-	MUL R3, R12, R12
-	LSR $0x30, R12, R12
-	LSR $0x08, R7, R6
-	LSL $0x10, R6, R6
-	MUL R3, R6, R6
-	LSR $0x30, R6, R6
+	MOVD R7, R12
+	MUL  R3, R12, R12
+	LSR  $0x30, R12, R12
+	LSR  $0x08, R7, R6
+	MUL  R3, R6, R6
+	LSR  $0x30, R6, R6
 
 	// entry1 = get(h1), put(h1, si).
 	MOVHU (R1)(R12<<1), R8
@@ -87,7 +86,7 @@ try_match3:
 	LSR $0x08, R7, R7
 
 	// h3 = blockHash(match >> 16); combined get(h3) + put(h3, si+2).
-	LSL   $0x10, R7, R6
+	MOVD  R7, R6
 	MUL   R3, R6, R6
 	LSR   $0x30, R6, R6
 	ADD   $2, R5, R8
@@ -234,7 +233,6 @@ mlen_done:
 	// Hash match end-2: put(blockHash(load64(src, si-2)), si-2).
 	ADD   R5, R0, R15
 	MOVD  -2(R15), R6
-	LSL   $0x10, R6, R6
 	MUL   R3, R6, R6
 	LSR   $0x30, R6, R6
 	SUB   $2, R5, R7

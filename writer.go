@@ -203,7 +203,10 @@ func (w *Writer) write(data []byte, safe bool) error {
 	return nil
 }
 
-// Flush any buffered data to the underlying writer immediately.
+// Flush writes any buffered data to the underlying writer as a block.
+//
+// With a concurrency level above one, it does not wait for the block to be
+// written; a later call returns any error in writing it.
 func (w *Writer) Flush() (err error) {
 	switch w.state.state {
 	case writeState:

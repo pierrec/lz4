@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/pierrec/lz4/v4"
@@ -436,8 +437,7 @@ func TestReader_WriteTo(t *testing.T) {
 	}
 }
 
-// A Read that returns the last of the data can also return io.EOF, which is
-// not an error for an io.Copy of the rest.
+// io.EOF from Read is not an error for an io.Copy after it.
 func TestReader_WriteToAfterReadEOF(t *testing.T) {
 	frame := writeFrame(t, []byte("hello"))
 	for _, concurrency := range []int{1, 4} {
@@ -445,11 +445,48 @@ func TestReader_WriteToAfterReadEOF(t *testing.T) {
 		if err := zr.Apply(lz4.ConcurrencyOption(concurrency)); err != nil {
 			t.Fatal(err)
 		}
-		if n, err := zr.Read(make([]byte, 512)); n != 5 || err != io.EOF {
-			t.Fatalf("concurrency %d: Read = %d, %v; want 5, EOF", concurrency, n, err)
+		if data, err := io.ReadAll(zr); string(data) != "hello" || err != nil {
+			t.Fatalf("concurrency %d: ReadAll = %q, %v; want hello", concurrency, data, err)
 		}
 		if n, err := io.Copy(io.Discard, zr); n != 0 || err != nil {
 			t.Fatalf("concurrency %d: Copy after EOF = %d, %v; want 0, nil", concurrency, n, err)
+		}
+	}
+}
+
+// Read returns what the source has, without reading on to fill its buffer: a
+// source that stays open after a Flush would block it.
+func TestReader_ReadAfterFlush(t *testing.T) {
+	var src bytes.Buffer
+	zw := lz4.NewWriter(&src)
+	if err := zw.Apply(lz4.ConcurrencyOption(1)); err != nil {
+		t.Fatal(err)
+	}
+	messages := []string{"hello", "world!"}
+	for _, m := range messages {
+		if _, err := zw.Write([]byte(m)); err != nil {
+			t.Fatal(err)
+		}
+		if err := zw.Flush(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readOn := errors.New("read past the flushed data")
+	for _, concurrency := range []int{1, 4} {
+		for _, size := range []int{512, 8 << 20} { // through a buffer, and directly
+			zr := lz4.NewReader(io.MultiReader(bytes.NewReader(src.Bytes()), iotest.ErrReader(readOn)))
+			if err := zr.Apply(lz4.ConcurrencyOption(concurrency)); err != nil {
+				t.Fatal(err)
+			}
+			buf := make([]byte, size)
+			for _, m := range messages {
+				if n, err := zr.Read(buf); string(buf[:n]) != m || err != nil {
+					t.Fatalf("concurrency %d, size %d: Read = %q, %v; want %q", concurrency, size, buf[:n], err, m)
+				}
+			}
+			if n, err := zr.Read(buf); n != 0 || !errors.Is(err, readOn) {
+				t.Fatalf("concurrency %d, size %d: last Read = %d, %v; want 0, %v", concurrency, size, n, err, readOn)
+			}
 		}
 	}
 }

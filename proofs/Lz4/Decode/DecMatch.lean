@@ -87,6 +87,13 @@ theorem spec_cm {m : Nat → Byte} {lo : Nat} {out : List Byte} (hb : ∀ i, i <
     · next c => rw [cm_lt n out (by omega)]; exact hb i (by omega)
 end
 
+/-- The end of each way through the main loop, which goes to the sequence whose token is loaded. -/
+def nx : Arch → List Ln
+  | .amd64 => .i (.mov .r14 (.r .di)) :: .i (.shr .r14 .r14 4) :: rest
+  | .arm64 => .i (.shr .r14 .di 4) :: rest
+where rest := [.i (.cmp .di (.i 240)), .jcc .ae .L_lit15, .i (.cmp .ax (.r .bx)), .jcc .ae .L_slow, .i (.cmp .si (.r .r9)),
+  .jcc .b .L_short, .jmp .L_slow]
+
 /-- What each part of a sequence is given: how the spec goes on after it (`P`), and that the code does the same. -/
 structure Cont (arch : Arch) (W : World) (M : Nat → Byte) (dict : List Byte) (N : Nat)
     (P : Option (List Byte × List Byte) → St → Prop) : Prop where
@@ -96,8 +103,9 @@ structure Cont (arch : Arch) (W : World) (M : Nat → Byte) (dict : List Byte) (
   dict : ∀ i, i < dict.length → M (W.klo + i) = dict.getD i 0
   next : ∀ r out (s : St), r.length < N → Dyn W M out s → Src W M s.si r →
     At arch W (P (some (r, out))) .L_next s
-  loop : ∀ r out (s : St), r ≠ [] → r.length < N → Dyn W M out s → Src W M s.si r →
-    At arch W (P (some (r, out))) .L_loop s
+  /-- In the main loop: the next token is loaded. -/
+  nx : ∀ t r out (s : St) a, r.length + 1 < N → Dyn W M out s → Src W M a (t :: r) → s.si = a + 3 → s.di = t.toNat →
+    Runs (machine W.env) (code arch) (P (some (t :: r, out))) (nx arch) s
   done : ∀ out (s : St), Dyn W M out s → At arch W (P (some ([], out))) .L_done s
 
 variable {dict : List Byte} {N : Nat} {P : Option (List Byte × List Byte) → St → Prop}
@@ -147,33 +155,11 @@ theorem matchExtLoop (ok : Bufs W) {out} {s : St} {X : Type} {P : Option X → S
       · rw [lengthExt_end h2, Option.bind_some]
         exact .jmp (hF _ _ _ _ _ _ _ hs.tail (show r.length < N by omega) (by omega)))
 
-/-- What `dict` does, for `matchLong`. -/
+/-- What `dict` does, for `matchCheck`. -/
 def DictOk (arch : Arch) (W : World) (M : Nat → Byte) (dict : List Byte) (N : Nat) (P : Option (List Byte × List Byte) → St → Prop) : Prop :=
   ∀ (s : St) out r n off, Dyn W M out s → Src W M s.si r → r.length < N → s.r14 = n + 4 → s.r10 = off →
     off < 65536 → s.r11 = out.length → out.length < off → s.ax + (n + 4) ≤ W.hi →
     At arch W (P (afterLen dict (W.hi - W.lo) n off r out)) .L_dict s
-
-theorem matchLong (k : Cont arch W M dict N P) (hd : DictOk arch W M dict N P) {s : St} {out r n off} (h : Dyn W M out s)
-    (hs : Src W M s.si r) (hr : r.length < N) (h14 : s.r14 = n + 4) (hn : n < 144115188075855872) (h10 : s.r10 = off)
-    (h0 : 0 < off) (ho : off < 65536) :
-    At arch W (P (afterLen dict (W.hi - W.lo) n off r out)) .L_matchLong s := by
-  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
-  have := k.bufs.dhi; have := k.bufs.low
-  cases arch <;> (
-  uz; zs; zj h1
-  · rw [afterLen, ite_eq_left (by omega), k.none_]; exact corrupt keep
-  zs; zj h2
-  · exact hd _ _ _ _ _ (dy h) hs hr h14 h10 ho (by dsimp only; omega) (by omega) (by dsimp only; omega)
-  · zs
-    refine .jmp (copyMatch_in (D := s.ax) (off := off) (n := n + 4) _ ⟨h0, by omega, by omega, by omega, by omega, by omega⟩
-      rfl ?_ h14 h10 ?_ fun t hax hm hsame => ?_)
-    · dsimp only; omega
-    · dsimp only; omega
-    · rw [afterLen, ite_eq_right (by omega)]
-      refine k.next _ _ _ hr (h.matched h0 (by omega) (by omega) hsame.cx hsame.dx hsame.bx hsame.r8 hsame.r9 hax hm
-        fun a ha => hsame.m a (by omega)) ?_
-      show Src W M t.si r
-      rw [hsame.si]; exact hs)
 
 theorem matchCheck (k : Cont arch W M dict N P) (hd : DictOk arch W M dict N P) {s : St} {out r n off} (h : Dyn W M out s)
     (hs : Src W M s.si r) (hr : r.length < N) (h14 : s.r14 = n) (hn : n < 144115188075855872) (h10 : s.r10 = off)
@@ -183,20 +169,17 @@ theorem matchCheck (k : Cont arch W M dict N P) (hd : DictOk arch W M dict N P) 
   have := k.bufs.dhi; have := k.bufs.low
   cases arch <;> (
   uz; zs; zj h1
-  · exact matchLong k hd (dy h) hs hr (by dsimp only; omega) hn h10 h0 ho
+  · rw [afterLen, ite_eq_left (by omega), k.none_]; exact corrupt keep
   zs; zj h2
-  · exact matchLong k hd (dy h) hs hr (by dsimp only; omega) hn h10 h0 ho
-  zs; zj h3
-  · exact matchLong k hd (dy h) hs hr (by dsimp only; omega) hn h10 h0 ho
-  zs; zj h4
-  · exact matchLong k hd (dy h) hs hr (by dsimp only; omega) hn h10 h0 ho
-  zs
-  rw [afterLen, ite_eq_right (by omega)]
-  have o0 := h0
-  have hA : Agree s.m s.ax off s.m s.ax := by
-    intro i hi; unfold spec; rw [dite_eq_right (by omega)]
-  refine .jmp (k.next _ _ _ hr (h.matched (n := n + 4) h0 (by omega) (by omega) rfl rfl rfl rfl rfl ?_ ?_ ?_) hs)
-  · dsimp only; omega
-  · bytes Mul.one
-  · intro a ha; dsimp only [put]; rw [ite_eq_right (by omega), ite_eq_right (by omega)])
+  · exact hd _ _ _ _ _ (dy h) hs hr (by dsimp only; omega) h10 ho (by dsimp only; omega) (by omega) (by dsimp only; omega)
+  · zs
+    refine .jmp (copyMatch_in (D := s.ax) (off := off) (n := n + 4) _ ⟨h0, by omega, by omega, by omega, by omega, by omega⟩
+      rfl ?_ (by dsimp only; omega) h10 ?_ fun t hax hm hsame => ?_)
+    · dsimp only; omega
+    · dsimp only; omega
+    · rw [afterLen, ite_eq_right (by omega)]
+      refine k.next _ _ _ hr (h.matched h0 (by omega) (by omega) hsame.cx hsame.dx hsame.bx hsame.r8 hsame.r9 hax hm
+        fun a ha => hsame.m a (by omega)) ?_
+      show Src W M t.si r
+      rw [hsame.si]; exact hs)
 end Lz4.Decode.Dec

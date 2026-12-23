@@ -29,7 +29,7 @@ structure Dyn (W : World) (M : Nat → Byte) (out : List Byte) (s : St) : Prop w
   dx : s.dx = W.hi
   r8 : s.r8 = W.shi
   bx : s.bx = 0 ∨ s.bx + 32 = W.hi
-  r9 : s.r9 = 0 ∨ s.r9 + 17 = W.shi
+  r9 : s.r9 = 0 ∨ s.r9 + 15 = W.shi
   ax : s.ax = W.lo + out.length
   hi : s.ax ≤ W.hi
   keep : ∀ a, ¬ (W.lo ≤ a ∧ a < W.hi) → s.m a = M a

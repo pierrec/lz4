@@ -4,8 +4,9 @@ namespace Lz4.Decode
 
 /-- amd64 alone has `farTail` and the last three. -/
 inductive Lab
-  | L_entry | L_dstShort | L_srcShort | L_loop | L_litExt | L_litExtLoop | L_literals | L_literalsChecked | L_literalsLong | L_litLoop | L_lit
-  | L_lit8 | L_lit4 | L_lit2 | L_lit1 | L_lit0 | L_match | L_matchLen | L_matchExtLoop | L_matchCheck | L_matchLong | L_copyMatch | L_matchLoop
+  | L_entry | L_dstShort | L_srcShort | L_loop | L_slow | L_short | L_offset | L_close | L_closeSlow
+  | L_lit15 | L_ext | L_ext65 | L_extLoop | L_extSlow | L_litExt | L_litExtLoop | L_literalsChecked | L_literalsLong | L_litLoop | L_lit
+  | L_lit8 | L_lit4 | L_lit2 | L_lit1 | L_lit0 | L_match | L_matchSlow | L_matchLen | L_matchExtLoop | L_matchCheck | L_copyMatch | L_matchLoop
   | L_matchOther | L_wild | L_splat2 | L_splat4 | L_splat8 | L_splat | L_noSplat | L_multiple | L_multipleDone | L_double | L_doubleLoop | L_double16
   | L_tileStep | L_tile | L_tileLoop | L_tileCheck | L_tileEnd | L_tileLoop48 | L_tileCheck48 | L_far | L_farLong | L_farStart | L_farMultiple
   | L_farSetup64 | L_farLoop64 | L_farTail | L_farLoop | L_wildDone | L_tailMultiple | L_tailCopy | L_exact | L_bytes | L_exact16 | L_exact168

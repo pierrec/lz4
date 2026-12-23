@@ -16,12 +16,14 @@ func main() {
 	NoLocalPointers()
 	NoRegisterArguments() // memmove takes them on the stack
 
-	// d and s are the next bytes to write and read. Below dShort and sShort
-	// there is room for any sequence the short path takes.
+	// d and s are the next bytes to write and read. In the main loop s is 3
+	// further on, and below dShort and sShort there is room for any sequence
+	// that it takes and for reading the next token.
 	args := AllocLocal(24) // of memmove, read from 0(SP)
 	d, dst, dEnd, dShort := GP64(), GP64(), GP64(), GP64()
 	s, sEnd, sShort := GP64(), GP64(), GP64()
 	token, n, off, m, t := GP64(), GP64(), GP64(), GP64(), GP64()
+	mLen := GP64() // the match length in the token before token
 	Load(Param("dst").Base(), dst)
 	Load(Param("dst").Len(), dEnd)
 	ADDQ(dst, dEnd)
@@ -39,46 +41,96 @@ func main() {
 		Label(l)
 	}
 	clampSub(dEnd, dShort, 32, "dstShort")
-	clampSub(sEnd, sShort, 17, "srcShort")
+	clampSub(sEnd, sShort, 15, "srcShort")
+
+	// The main loop is written for the two things that bound its speed. One is
+	// the chain of dependencies from each token to the next: it loads a token
+	// from s+n before it adds n to s, so that a turn of the chain is one load and
+	// one shift. The other is mispredicted branches: a copy has a fixed size where
+	// it can, and tests that rarely fail are not merged with one that often does,
+	// which would then take longer to resolve.
+	//
+	// next goes on to the sequence whose token is loaded, with s 3 after it.
+	next := func() {
+		MOVQ(token, n)
+		SHRQ(U8(4), n)
+		CMPQ(token, U32(0xF0))
+		JAE(LabelRef("lit15"))
+		CMPQ(d, dShort)
+		JAE(LabelRef("slow"))
+		CMPQ(s, sShort)
+		JB(LabelRef("short"))
+		JMP(LabelRef("slow"))
+	}
+	// copy18 copies the match of a short sequence from m, at least 8 back, and
+	// goes on to the next sequence. In this order, offsets from 8 up can reuse
+	// earlier stores.
+	copy18 := func() {
+		MOVQ(Mem{Base: m}, t)
+		MOVQ(t, Mem{Base: d})
+		MOVQ(Mem{Base: m, Disp: 8}, t)
+		MOVQ(t, Mem{Base: d, Disp: 8})
+		MOVWQZX(Mem{Base: m, Disp: 16}, t)
+		MOVW(t.As16(), Mem{Base: d, Disp: 16})
+		LEAQ(Mem{Base: d, Index: mLen, Scale: 1, Disp: 4}, d)
+		ADDQ(U8(3), s)
+		next()
+	}
 
 	Label("loop")
 	MOVBQZX(Mem{Base: s}, token)
-	MOVQ(token, n)
-	SHRQ(U8(4), n)
-	CMPQ(token, U32(0xF0))
-	JAE(LabelRef("litExt"))
-	CMPQ(d, dShort)
-	JAE(LabelRef("literals"))
-	CMPQ(s, sShort)
-	JAE(LabelRef("literals"))
+	ADDQ(U8(3), s)
+	next()
 
-	Comment("Short path: 16 bytes for at most 14 literals, then 18 for the match.")
+	Label("slow")
+	SUBQ(U8(2), s)
+	JMP(LabelRef("literalsChecked"))
+
+	Label("short")
+	Comment("At most 14 literals.")
 	x := XMM()
-	MOVOU(Mem{Base: s, Disp: 1}, x)
+	MOVOU(Mem{Base: s, Disp: -2}, x)
 	MOVOU(x, Mem{Base: d})
+	MOVQ(token, mLen)
+	ANDQ(U8(15), mLen)
+	MOVBQZX(Mem{Base: s, Index: n, Scale: 1}, token)
+	ADDQ(n, s)
 	ADDQ(n, d)
-	MOVWQZX(Mem{Base: s, Index: n, Scale: 1, Disp: 1}, off)
-	LEAQ(Mem{Base: s, Index: n, Scale: 1, Disp: 3}, s)
-	MOVQ(token, n)
-	ANDQ(U8(15), n)
-	CMPQ(n, U8(15))
-	JEQ(LabelRef("matchLen"))
+	Label("offset")
+	Comment("s is after the offset, and token is the next one if no more match length comes first.")
+	MOVWQZX(Mem{Base: s, Disp: -2}, off)
+	CMPQ(mLen, U8(15))
+	JEQ(LabelRef("ext"))
 	CMPQ(off, U8(8))
-	JB(LabelRef("matchLen"))
+	JB(LabelRef("close"))
 	MOVQ(d, m)
 	SUBQ(off, m)
-	JCS(LabelRef("matchLen"))
+	JCS(LabelRef("close"))
 	CMPQ(m, dst)
-	JB(LabelRef("matchLen"))
-	Comment("In this order, so that offsets from 8 up can reuse earlier stores.")
-	MOVQ(Mem{Base: m}, t)
-	MOVQ(t, Mem{Base: d})
-	MOVQ(Mem{Base: m, Disp: 8}, t)
-	MOVQ(t, Mem{Base: d, Disp: 8})
-	MOVWQZX(Mem{Base: m, Disp: 16}, t)
-	MOVW(t.As16(), Mem{Base: d, Disp: 16})
-	LEAQ(Mem{Base: d, Index: n, Scale: 1, Disp: 4}, d)
-	JMP(LabelRef("loop"))
+	JB(LabelRef("close"))
+	copy18()
+
+	Label("close")
+	Comment("Short matches whose 18 bytes are all in dict.")
+	MOVQ(d, t)
+	SUBQ(dst, t)
+	CMPQ(off, t)
+	JBE(LabelRef("closeSlow"))
+	back := GP64()
+	MOVQ(off, back)
+	SUBQ(t, back)
+	CMPQ(back, U8(18))
+	JB(LabelRef("closeSlow"))
+	Load(Param("dict").Len(), t)
+	CMPQ(back, t)
+	JA(LabelRef("closeSlow"))
+	Load(Param("dict").Base(), m)
+	ADDQ(t, m)
+	SUBQ(back, m)
+	copy18()
+	Label("closeSlow")
+	MOVQ(mLen, n)
+	JMP(LabelRef("matchLen"))
 
 	// extLen adds the length bytes at s to n.
 	extLen := func(l string) {
@@ -128,13 +180,19 @@ func main() {
 			MOVOU(y, Mem{Base: d, Disp: i + 16})
 		}
 	}
-	// copy64 copies to d from from, 64 bytes at a time, while that does not
-	// pass end. It uses t.
-	copy64 := func(l string, from, end reg.GPVirtual) {
+	// copy48 copies 48 bytes to d from off(s).
+	copy48 := func(off int) {
+		x, y, z := XMM(), XMM(), XMM()
+		MOVOU(Mem{Base: s, Disp: off}, x)
+		MOVOU(Mem{Base: s, Disp: off + 16}, y)
+		MOVOU(Mem{Base: s, Disp: off + 32}, z)
+		MOVOU(x, Mem{Base: d})
+		MOVOU(y, Mem{Base: d, Disp: 16})
+		MOVOU(z, Mem{Base: d, Disp: 32})
+	}
+	// step64 copies 64 bytes to d from from, at least 64 apart, and moves both on.
+	step64 := func(from reg.GPVirtual) {
 		x := []reg.VecVirtual{XMM(), XMM(), XMM(), XMM()}
-		MOVQ(end, t)
-		SUBQ(d, t)
-		Label(l)
 		for i, x := range x {
 			MOVOU(Mem{Base: from, Disp: 16 * i}, x)
 		}
@@ -143,6 +201,14 @@ func main() {
 		}
 		ADDQ(U8(64), from)
 		ADDQ(U8(64), d)
+	}
+	// copy64 copies to d from from, 64 bytes at a time, while that does not
+	// pass end. It uses t.
+	copy64 := func(l string, from, end reg.GPVirtual) {
+		MOVQ(end, t)
+		SUBQ(d, t)
+		Label(l)
+		step64(from)
 		SUBQ(U8(64), t)
 		CMPQ(t, U8(64))
 		JAE(LabelRef(l))
@@ -218,13 +284,82 @@ func main() {
 		Label(l + "0")
 	}
 
-	Label("litExt")
-	INCQ(s)
-	extLen("litExtLoop")
-	JMP(LabelRef("literalsChecked"))
+	Label("lit15")
+	Comment("Up to 48 literals, with room to copy 48 bytes and for a match, and a token after them.")
+	LEAQ(Mem{Base: d, Disp: 48}, t)
+	CMPQ(t, dShort)
+	JAE(LabelRef("litExt"))
+	LEAQ(Mem{Base: s, Disp: 50}, t)
+	CMPQ(t, sEnd)
+	JAE(LabelRef("litExt"))
+	MOVBQZX(Mem{Base: s, Disp: -2}, t)
+	CMPQ(t, U8(48-15))
+	JA(LabelRef("litExt"))
+	MOVQ(token, mLen)
+	ANDQ(U8(15), mLen)
+	copy48(-1)
+	Comment("One more than the literals, for the length byte.")
+	LEAQ(Mem{Base: t, Disp: 16}, n)
+	MOVBQZX(Mem{Base: s, Index: n, Scale: 1}, token)
+	ADDQ(n, s)
+	LEAQ(Mem{Base: d, Index: n, Scale: 1, Disp: -1}, d)
+	JMP(LabelRef("offset"))
 
-	Label("literals")
-	INCQ(s)
+	Label("ext")
+	Comment("Matches of 19 to 64 bytes, copied as 64.")
+	MOVBQZX(Mem{Base: s}, n)
+	MOVBQZX(Mem{Base: s, Disp: 1}, token)
+	CMPQ(n, U8(64-19))
+	JA(LabelRef("ext65"))
+	CMPQ(off, U8(32))
+	JB(LabelRef("extSlow"))
+	MOVQ(d, t)
+	SUBQ(dst, t)
+	CMPQ(t, off)
+	JB(LabelRef("extSlow"))
+	LEAQ(Mem{Base: d, Disp: 32}, t)
+	CMPQ(t, dShort)
+	JAE(LabelRef("extSlow"))
+	MOVQ(d, m)
+	SUBQ(off, m)
+	copyFixed(64)
+	LEAQ(Mem{Base: d, Index: n, Scale: 1, Disp: 19}, d)
+	ADDQ(U8(4), s)
+	next()
+
+	Label("ext65")
+	Comment("Up to 273 bytes from at least 64 back, 64 at a time.")
+	CMPQ(n, U32(255))
+	JEQ(LabelRef("extSlow"))
+	CMPQ(off, U8(64))
+	JB(LabelRef("extSlow"))
+	MOVQ(d, t)
+	SUBQ(dst, t)
+	CMPQ(t, off)
+	JB(LabelRef("extSlow"))
+	MOVQ(dEnd, t)
+	SUBQ(d, t)
+	CMPQ(t, U32(273+64))
+	JB(LabelRef("extSlow"))
+	MOVQ(d, m)
+	SUBQ(off, m)
+	LEAQ(Mem{Base: d, Index: n, Scale: 1, Disp: 19}, n)
+	Label("extLoop")
+	step64(m)
+	CMPQ(d, n)
+	JB(LabelRef("extLoop"))
+	MOVQ(n, d)
+	ADDQ(U8(4), s)
+	next()
+
+	Label("extSlow")
+	MOVQ(U32(15), n)
+	JMP(LabelRef("matchLen"))
+
+	Label("litExt")
+	SUBQ(U8(2), s)
+	extLen("litExtLoop")
+
 	Label("literalsChecked")
 	end := GP64()
 	Comment("Up to 48 literals, with room to copy 48 bytes.")
@@ -236,15 +371,7 @@ func main() {
 	LEAQ(Mem{Base: s, Disp: 48}, t)
 	CMPQ(t, sEnd)
 	JA(LabelRef("literalsLong"))
-	{
-		x, y, z := XMM(), XMM(), XMM()
-		MOVOU(Mem{Base: s}, x)
-		MOVOU(Mem{Base: s, Disp: 16}, y)
-		MOVOU(Mem{Base: s, Disp: 32}, z)
-		MOVOU(x, Mem{Base: d})
-		MOVOU(y, Mem{Base: d, Disp: 16})
-		MOVOU(z, Mem{Base: d, Disp: 32})
-	}
+	copy48(0)
 	ADDQ(n, s)
 	ADDQ(n, d)
 	JMP(LabelRef("match"))
@@ -271,6 +398,18 @@ func main() {
 	copyExact("lit", s)
 
 	Label("match")
+	Comment("Back to the main loop if there is room for a short match, and a token after the offset.")
+	CMPQ(d, dShort)
+	JAE(LabelRef("matchSlow"))
+	LEAQ(Mem{Base: s, Disp: 3}, t)
+	CMPQ(t, sEnd)
+	JAE(LabelRef("matchSlow"))
+	MOVQ(token, mLen)
+	ANDQ(U8(15), mLen)
+	MOVBQZX(Mem{Base: s, Disp: 2}, token)
+	ADDQ(U8(2), s)
+	JMP(LabelRef("offset"))
+	Label("matchSlow")
 	MOVQ(token, n)
 	ANDQ(U8(15), n)
 	CMPQ(s, sEnd)
@@ -290,23 +429,6 @@ func main() {
 	extLen("matchExtLoop")
 	Label("matchCheck")
 	ADDQ(U8(4), n)
-	Comment("Up to 32 bytes from at least 32 back, with room to copy 32.")
-	CMPQ(n, U8(32))
-	JA(LabelRef("matchLong"))
-	CMPQ(off, U8(32))
-	JB(LabelRef("matchLong"))
-	CMPQ(d, dShort)
-	JAE(LabelRef("matchLong"))
-	MOVQ(d, m)
-	SUBQ(dst, m)
-	CMPQ(m, off)
-	JB(LabelRef("matchLong"))
-	MOVQ(d, m)
-	SUBQ(off, m)
-	copyOnce(m)
-	ADDQ(n, d)
-	JMP(LabelRef("next"))
-	Label("matchLong")
 	MOVQ(dEnd, t)
 	SUBQ(d, t)
 	CMPQ(n, t)

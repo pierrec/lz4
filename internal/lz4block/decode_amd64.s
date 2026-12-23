@@ -25,52 +25,218 @@ TEXT ·decodeBlock(SB), NOSPLIT, $104-80
 
 dstShort:
 	XORQ R9, R9
-	CMPQ R8, $0x00000011
+	CMPQ R8, $0x0000000f
 	JB   srcShort
-	LEAQ -17(R8), R9
+	LEAQ -15(R8), R9
 
 srcShort:
 loop:
 	MOVBQZX (SI), DI
+	ADDQ    $0x03, SI
 	MOVQ    DI, R14
 	SHRQ    $0x04, R14
 	CMPQ    DI, $0x000000f0
-	JAE     litExt
+	JAE     lit15
 	CMPQ    AX, BX
-	JAE     literals
+	JAE     slow
 	CMPQ    SI, R9
-	JAE     literals
+	JB      short
 
-	// Short path: 16 bytes for at most 14 literals, then 18 for the match.
-	MOVOU   1(SI), X0
+slow:
+	SUBQ $0x02, SI
+	JMP  literalsChecked
+
+short:
+	// At most 14 literals.
+	MOVOU   -2(SI), X0
 	MOVOU   X0, (AX)
+	MOVQ    DI, R13
+	ANDQ    $0x0f, R13
+	MOVBQZX (SI)(R14*1), DI
+	ADDQ    R14, SI
 	ADDQ    R14, AX
-	MOVWQZX 1(SI)(R14*1), R10
-	LEAQ    3(SI)(R14*1), SI
-	MOVQ    DI, R14
-	ANDQ    $0x0f, R14
-	CMPQ    R14, $0x0f
-	JEQ     matchLen
+
+offset:
+	// s is after the offset, and token is the next one if no more match length comes first.
+	MOVWQZX -2(SI), R10
+	CMPQ    R13, $0x0f
+	JEQ     ext
 	CMPQ    R10, $0x08
-	JB      matchLen
+	JB      close
 	MOVQ    AX, R11
 	SUBQ    R10, R11
-	JCS     matchLen
+	JCS     close
 	CMPQ    R11, CX
-	JB      matchLen
-
-	// In this order, so that offsets from 8 up can reuse earlier stores.
+	JB      close
 	MOVQ    (R11), R12
 	MOVQ    R12, (AX)
 	MOVQ    8(R11), R12
 	MOVQ    R12, 8(AX)
 	MOVWQZX 16(R11), R12
 	MOVW    R12, 16(AX)
-	LEAQ    4(AX)(R14*1), AX
-	JMP     loop
+	LEAQ    4(AX)(R13*1), AX
+	ADDQ    $0x03, SI
+	MOVQ    DI, R14
+	SHRQ    $0x04, R14
+	CMPQ    DI, $0x000000f0
+	JAE     lit15
+	CMPQ    AX, BX
+	JAE     slow
+	CMPQ    SI, R9
+	JB      short
+	JMP     slow
+
+close:
+	// Short matches whose 18 bytes are all in dict.
+	MOVQ    AX, R12
+	SUBQ    CX, R12
+	CMPQ    R10, R12
+	JBE     closeSlow
+	MOVQ    R10, R14
+	SUBQ    R12, R14
+	CMPQ    R14, $0x12
+	JB      closeSlow
+	MOVQ    dict_len+56(FP), R12
+	CMPQ    R14, R12
+	JA      closeSlow
+	MOVQ    dict_base+48(FP), R11
+	ADDQ    R12, R11
+	SUBQ    R14, R11
+	MOVQ    (R11), R12
+	MOVQ    R12, (AX)
+	MOVQ    8(R11), R12
+	MOVQ    R12, 8(AX)
+	MOVWQZX 16(R11), R12
+	MOVW    R12, 16(AX)
+	LEAQ    4(AX)(R13*1), AX
+	ADDQ    $0x03, SI
+	MOVQ    DI, R14
+	SHRQ    $0x04, R14
+	CMPQ    DI, $0x000000f0
+	JAE     lit15
+	CMPQ    AX, BX
+	JAE     slow
+	CMPQ    SI, R9
+	JB      short
+	JMP     slow
+
+closeSlow:
+	MOVQ R13, R14
+	JMP  matchLen
+
+lit15:
+	// Up to 48 literals, with room to copy 48 bytes and for a match, and a token after them.
+	LEAQ    48(AX), R12
+	CMPQ    R12, BX
+	JAE     litExt
+	LEAQ    50(SI), R12
+	CMPQ    R12, R8
+	JAE     litExt
+	MOVBQZX -2(SI), R12
+	CMPQ    R12, $0x21
+	JA      litExt
+	MOVQ    DI, R13
+	ANDQ    $0x0f, R13
+	MOVOU   -1(SI), X0
+	MOVOU   15(SI), X1
+	MOVOU   31(SI), X2
+	MOVOU   X0, (AX)
+	MOVOU   X1, 16(AX)
+	MOVOU   X2, 32(AX)
+
+	// One more than the literals, for the length byte.
+	LEAQ    16(R12), R14
+	MOVBQZX (SI)(R14*1), DI
+	ADDQ    R14, SI
+	LEAQ    -1(AX)(R14*1), AX
+	JMP     offset
+
+ext:
+	// Matches of 19 to 64 bytes, copied as 64.
+	MOVBQZX (SI), R14
+	MOVBQZX 1(SI), DI
+	CMPQ    R14, $0x2d
+	JA      ext65
+	CMPQ    R10, $0x20
+	JB      extSlow
+	MOVQ    AX, R12
+	SUBQ    CX, R12
+	CMPQ    R12, R10
+	JB      extSlow
+	LEAQ    32(AX), R12
+	CMPQ    R12, BX
+	JAE     extSlow
+	MOVQ    AX, R11
+	SUBQ    R10, R11
+	MOVOU   (R11), X0
+	MOVOU   16(R11), X1
+	MOVOU   X0, (AX)
+	MOVOU   X1, 16(AX)
+	MOVOU   32(R11), X0
+	MOVOU   48(R11), X1
+	MOVOU   X0, 32(AX)
+	MOVOU   X1, 48(AX)
+	LEAQ    19(AX)(R14*1), AX
+	ADDQ    $0x04, SI
+	MOVQ    DI, R14
+	SHRQ    $0x04, R14
+	CMPQ    DI, $0x000000f0
+	JAE     lit15
+	CMPQ    AX, BX
+	JAE     slow
+	CMPQ    SI, R9
+	JB      short
+	JMP     slow
+
+ext65:
+	// Up to 273 bytes from at least 64 back, 64 at a time.
+	CMPQ R14, $0x000000ff
+	JEQ  extSlow
+	CMPQ R10, $0x40
+	JB   extSlow
+	MOVQ AX, R12
+	SUBQ CX, R12
+	CMPQ R12, R10
+	JB   extSlow
+	MOVQ DX, R12
+	SUBQ AX, R12
+	CMPQ R12, $0x00000151
+	JB   extSlow
+	MOVQ AX, R11
+	SUBQ R10, R11
+	LEAQ 19(AX)(R14*1), R14
+
+extLoop:
+	MOVOU (R11), X0
+	MOVOU 16(R11), X1
+	MOVOU 32(R11), X2
+	MOVOU 48(R11), X3
+	MOVOU X0, (AX)
+	MOVOU X1, 16(AX)
+	MOVOU X2, 32(AX)
+	MOVOU X3, 48(AX)
+	ADDQ  $0x40, R11
+	ADDQ  $0x40, AX
+	CMPQ  AX, R14
+	JB    extLoop
+	MOVQ  R14, AX
+	ADDQ  $0x04, SI
+	MOVQ  DI, R14
+	SHRQ  $0x04, R14
+	CMPQ  DI, $0x000000f0
+	JAE   lit15
+	CMPQ  AX, BX
+	JAE   slow
+	CMPQ  SI, R9
+	JB    short
+	JMP   slow
+
+extSlow:
+	MOVQ $0x0000000f, R14
+	JMP  matchLen
 
 litExt:
-	INCQ    SI
+	SUBQ    $0x02, SI
 	PCALIGN $0x20
 
 litExtLoop:
@@ -81,10 +247,6 @@ litExtLoop:
 	ADDQ    R12, R14
 	CMPQ    R12, $0x000000ff
 	JEQ     litExtLoop
-	JMP     literalsChecked
-
-literals:
-	INCQ SI
 
 literalsChecked:
 	// Up to 48 literals, with room to copy 48 bytes.
@@ -185,6 +347,19 @@ lit1:
 
 lit0:
 match:
+	// Back to the main loop if there is room for a short match, and a token after the offset.
+	CMPQ    AX, BX
+	JAE     matchSlow
+	LEAQ    3(SI), R12
+	CMPQ    R12, R8
+	JAE     matchSlow
+	MOVQ    DI, R13
+	ANDQ    $0x0f, R13
+	MOVBQZX 2(SI), DI
+	ADDQ    $0x02, SI
+	JMP     offset
+
+matchSlow:
 	MOVQ    DI, R14
 	ANDQ    $0x0f, R14
 	CMPQ    SI, R8
@@ -214,28 +389,6 @@ matchExtLoop:
 
 matchCheck:
 	ADDQ $0x04, R14
-
-	// Up to 32 bytes from at least 32 back, with room to copy 32.
-	CMPQ  R14, $0x20
-	JA    matchLong
-	CMPQ  R10, $0x20
-	JB    matchLong
-	CMPQ  AX, BX
-	JAE   matchLong
-	MOVQ  AX, R11
-	SUBQ  CX, R11
-	CMPQ  R11, R10
-	JB    matchLong
-	MOVQ  AX, R11
-	SUBQ  R10, R11
-	MOVOU (R11), X0
-	MOVOU 16(R11), X1
-	MOVOU X0, (AX)
-	MOVOU X1, 16(AX)
-	ADDQ  R14, AX
-	JMP   next
-
-matchLong:
 	MOVQ DX, R12
 	SUBQ AX, R12
 	CMPQ R14, R12

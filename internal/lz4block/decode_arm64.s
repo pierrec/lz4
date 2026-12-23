@@ -26,52 +26,199 @@ TEXT ·decodeBlock(SB), NOSPLIT, $104-80
 
 dstShort:
 	MOVD $0, R7
-	CMP  $0x00000011, R6
+	CMP  $0x0000000f, R6
 	BLO  srcShort
-	SUB  $17, R6, R7
+	SUB  $15, R6, R7
 
 srcShort:
 loop:
 	MOVBU (R5), R8
+	ADD   $0x03, R5, R5
 	LSR   $0x04, R8, R9
 	CMP   $0x000000f0, R8
-	BHS   litExt
+	BHS   lit15
 	CMP   R3, R0
-	BHS   literals
+	BHS   slow
 	CMP   R7, R5
-	BHS   literals
+	BLO   short
 
-	// Short path: 16 bytes for at most 14 literals, then 18 for the match.
-	FMOVQ 1(R5), F0
+slow:
+	SUB $0x02, R5, R5
+	JMP literalsChecked
+
+short:
+	// At most 14 literals.
+	FMOVQ -2(R5), F0
 	FMOVQ F0, (R0)
-	ADD   R9, R0, R0
-	ADD   R9, R5, R15
-	MOVHU 1(R15), R10
+	AND   $0x0f, R8, R13
+	MOVBU (R5)(R9), R8
 	ADD   R9, R5, R5
-	ADD   $3, R5, R5
-	AND   $0x0f, R8, R9
-	CMP   $0x0f, R9
-	BEQ   matchLen
-	CMP   $0x08, R10
-	BLO   matchLen
-	SUBS  R10, R0, R11
-	BLO   matchLen
-	CMP   R1, R11
-	BLO   matchLen
+	ADD   R9, R0, R0
 
-	// In this order, so that offsets from 8 up can reuse earlier stores.
+offset:
+	// s is after the offset, and token is the next one if no more match length comes first.
+	MOVHU -2(R5), R10
+	CMP   $0x0f, R13
+	BEQ   ext
+	CMP   $0x08, R10
+	BLO   close
+	SUBS  R10, R0, R11
+	BLO   close
+	CMP   R1, R11
+	BLO   close
 	MOVD  (R11), R12
 	MOVD  R12, (R0)
 	MOVD  8(R11), R12
 	MOVD  R12, 8(R0)
 	MOVHU 16(R11), R12
 	MOVH  R12, 16(R0)
-	ADD   R9, R0, R0
+	ADD   R13, R0, R0
 	ADD   $4, R0, R0
-	JMP   loop
+	ADD   $0x03, R5, R5
+	LSR   $0x04, R8, R9
+	CMP   $0x000000f0, R8
+	BHS   lit15
+	CMP   R3, R0
+	BHS   slow
+	CMP   R7, R5
+	BLO   short
+	JMP   slow
+
+close:
+	// Short matches whose 18 bytes are all in dict.
+	SUB   R1, R0, R12
+	CMP   R12, R10
+	BLS   closeSlow
+	SUB   R12, R10, R9
+	CMP   $0x12, R9
+	BLO   closeSlow
+	MOVD  dict_len+56(FP), R12
+	CMP   R12, R9
+	BHI   closeSlow
+	MOVD  dict_base+48(FP), R11
+	ADD   R12, R11, R11
+	SUB   R9, R11, R11
+	MOVD  (R11), R12
+	MOVD  R12, (R0)
+	MOVD  8(R11), R12
+	MOVD  R12, 8(R0)
+	MOVHU 16(R11), R12
+	MOVH  R12, 16(R0)
+	ADD   R13, R0, R0
+	ADD   $4, R0, R0
+	ADD   $0x03, R5, R5
+	LSR   $0x04, R8, R9
+	CMP   $0x000000f0, R8
+	BHS   lit15
+	CMP   R3, R0
+	BHS   slow
+	CMP   R7, R5
+	BLO   short
+	JMP   slow
+
+closeSlow:
+	MOVD R13, R9
+	JMP  matchLen
+
+lit15:
+	// Up to 48 literals, with room to copy 48 bytes and for a match, and a token after them.
+	ADD   $48, R0, R12
+	CMP   R3, R12
+	BHS   litExt
+	ADD   $50, R5, R12
+	CMP   R6, R12
+	BHS   litExt
+	MOVBU -2(R5), R12
+	CMP   $0x21, R12
+	BHI   litExt
+	AND   $0x0f, R8, R13
+	FMOVQ -1(R5), F0
+	FMOVQ 15(R5), F1
+	FMOVQ 31(R5), F2
+	FSTPQ (F0, F1), (R0)
+	FMOVQ F2, 32(R0)
+
+	// One more than the literals, for the length byte.
+	ADD   $16, R12, R9
+	MOVBU (R5)(R9), R8
+	ADD   R9, R5, R5
+	ADD   R9, R0, R0
+	SUB   $1, R0, R0
+	JMP   offset
+
+ext:
+	// Matches of 19 to 64 bytes, copied as 64.
+	MOVBU (R5), R9
+	MOVBU 1(R5), R8
+	CMP   $0x2d, R9
+	BHI   ext65
+	CMP   $0x20, R10
+	BLO   extSlow
+	SUB   R1, R0, R12
+	CMP   R10, R12
+	BLO   extSlow
+	ADD   $32, R0, R12
+	CMP   R3, R12
+	BHS   extSlow
+	SUB   R10, R0, R11
+	FLDPQ (R11), (F0, F1)
+	FSTPQ (F0, F1), (R0)
+	FLDPQ 32(R11), (F0, F1)
+	FSTPQ (F0, F1), 32(R0)
+	ADD   R9, R0, R0
+	ADD   $19, R0, R0
+	ADD   $0x04, R5, R5
+	LSR   $0x04, R8, R9
+	CMP   $0x000000f0, R8
+	BHS   lit15
+	CMP   R3, R0
+	BHS   slow
+	CMP   R7, R5
+	BLO   short
+	JMP   slow
+
+ext65:
+	// Up to 273 bytes from at least 64 back, 64 at a time.
+	CMP $0x000000ff, R9
+	BEQ extSlow
+	CMP $0x40, R10
+	BLO extSlow
+	SUB R1, R0, R12
+	CMP R10, R12
+	BLO extSlow
+	SUB R0, R2, R12
+	CMP $0x00000151, R12
+	BLO extSlow
+	SUB R10, R0, R11
+	ADD R9, R0, R9
+	ADD $19, R9, R9
+
+extLoop:
+	FLDPQ (R11), (F0, F1)
+	FLDPQ 32(R11), (F2, F3)
+	FSTPQ (F0, F1), (R0)
+	FSTPQ (F2, F3), 32(R0)
+	ADD   $0x40, R11, R11
+	ADD   $0x40, R0, R0
+	CMP   R9, R0
+	BLO   extLoop
+	MOVD  R9, R0
+	ADD   $0x04, R5, R5
+	LSR   $0x04, R8, R9
+	CMP   $0x000000f0, R8
+	BHS   lit15
+	CMP   R3, R0
+	BHS   slow
+	CMP   R7, R5
+	BLO   short
+	JMP   slow
+
+extSlow:
+	MOVD $0x0000000f, R9
+	JMP  matchLen
 
 litExt:
-	ADD $1, R5, R5
+	SUB $0x02, R5, R5
 
 litExtLoop:
 	CMP   R6, R5
@@ -81,10 +228,6 @@ litExtLoop:
 	ADD   R12, R9, R9
 	CMP   $0x000000ff, R12
 	BEQ   litExtLoop
-	JMP   literalsChecked
-
-literals:
-	ADD $1, R5, R5
 
 literalsChecked:
 	// Up to 48 literals, with room to copy 48 bytes.
@@ -179,6 +322,18 @@ lit1:
 
 lit0:
 match:
+	// Back to the main loop if there is room for a short match, and a token after the offset.
+	CMP   R3, R0
+	BHS   matchSlow
+	ADD   $3, R5, R12
+	CMP   R6, R12
+	BHS   matchSlow
+	AND   $0x0f, R8, R13
+	MOVBU 2(R5), R8
+	ADD   $0x02, R5, R5
+	JMP   offset
+
+matchSlow:
 	AND   $0x0f, R8, R9
 	CMP   R6, R5
 	BEQ   done
@@ -205,24 +360,6 @@ matchExtLoop:
 
 matchCheck:
 	ADD $0x04, R9, R9
-
-	// Up to 32 bytes from at least 32 back, with room to copy 32.
-	CMP   $0x20, R9
-	BHI   matchLong
-	CMP   $0x20, R10
-	BLO   matchLong
-	CMP   R3, R0
-	BHS   matchLong
-	SUB   R1, R0, R11
-	CMP   R10, R11
-	BLO   matchLong
-	SUB   R10, R0, R11
-	FLDPQ (R11), (F0, F1)
-	FSTPQ (F0, F1), (R0)
-	ADD   R9, R0, R0
-	JMP   next
-
-matchLong:
 	SUB R0, R2, R12
 	CMP R12, R9
 	BHI corrupt

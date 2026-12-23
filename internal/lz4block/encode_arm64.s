@@ -5,22 +5,23 @@
 
 #include "textflag.h"
 
-// func compressBlockCore(dst []byte, src []byte, table *[65536]uint16, inUse *[2048]uint32) (di int, anchor int)
+// func compressBlockChunk(dst []byte, src []byte, table *[65536]uint16, inUse *[2048]uint32, si int, stop int, di int, anchor int) (nextSi int, nextDi int, nextAnchor int)
 // Requires: CMOV, SSE2
-TEXT ·compressBlockCore(SB), NOSPLIT, $56-80
+TEXT ·compressBlockChunk(SB), NOSPLIT, $64-120
 	MOVD dst_base+0(FP), R21
-	MOVD dst_len+8(FP), R25
-	ADD  R21, R25, R25
+	MOVD dst_len+8(FP), R26
+	ADD  R21, R26, R26
+	MOVD di+80(FP), R1
+	ADD  R1, R21, R21
 	MOVD src_base+24(FP), R0
 	MOVD src_len+32(FP), R20
 	SUB  $0x0e, R20, R20
-	CMP  $0x00, R20
-	BLE  done_zero
 	MOVD table+48(FP), R1
 	MOVD inUse+56(FP), R2
 	MOVD $0x0000cf1bbcdcbf9b, R3
-	MOVD $0, R5
-	MOVD R5, R19
+	MOVD stop+72(FP), R23
+	MOVD anchor+88(FP), R19
+	MOVD si+64(FP), R5
 	MOVD $0, R10
 	MOVD $0x00000001, R11
 
@@ -113,7 +114,7 @@ no_match:
 	LSR $0x07, R8, R8
 	ADD R8, R5, R5
 	ADD $4, R5, R5
-	CMP R20, R5
+	CMP R23, R5
 	BLO loop
 	JMP done
 
@@ -146,8 +147,8 @@ back_loop:
 	JMP   back_loop
 
 back_done:
-	SUB R19, R5, R24
-	ADD $4, R5, R23
+	SUB R19, R5, R25
+	ADD $4, R5, R24
 	ADD R7, R5, R5
 
 	// Extend match forwards: fast 8-byte initial probe; long matches branch out-of-line.
@@ -169,9 +170,9 @@ fwd_diff8:
 	ADD  R9, R5, R5
 
 fwd_done:
-	SUB  R23, R5, R7
+	SUB  R24, R5, R7
 	MOVD R21, R9
-	CMP  R25, R9
+	CMP  R26, R9
 	BHS  short_buf
 
 	// tok = min(mLen, 15).
@@ -181,22 +182,22 @@ fwd_done:
 	CSEL HI, R13, R6, R6
 
 	// Encode token and literal length.
-	CMP  $0x0f, R24
+	CMP  $0x0f, R25
 	BHS  lit_len_long
-	LSL  $0x04, R24, R24
-	ORR  R24, R6, R6
+	LSL  $0x04, R25, R25
+	ORR  R25, R6, R6
 	MOVB R6, (R9)
 	ADD  $1, R9, R9
-	LSR  $0x04, R24, R24
+	LSR  $0x04, R25, R25
 
 copy_literals:
-	TST  R24, R24
+	TST  R25, R25
 	BEQ  copy_lit_done
-	MOVD R25, R6
+	MOVD R26, R6
 	SUB  R9, R6, R6
-	CMP  R6, R24
+	CMP  R6, R25
 	BHI  short_buf
-	CMP  $0x10, R24
+	CMP  $0x10, R25
 	BHI  copy_lit_big
 
 	// 1 <= lLen <= 16: single 16-byte copy if avail >= 16 and anchor+2 <= sn.
@@ -208,13 +209,13 @@ copy_literals:
 	ADD   R19, R0, R19
 	FMOVQ (R19), F0
 	FMOVQ F0, (R9)
-	ADD   R24, R9, R9
+	ADD   R25, R9, R9
 
 copy_lit_done:
 	MOVD R5, R19
 
 	// Encode 2-byte little-endian offset.
-	MOVD R25, R6
+	MOVD R26, R6
 	SUB  R9, R6, R6
 	CMP  $0x02, R6
 	BLO  short_buf
@@ -227,7 +228,7 @@ copy_lit_done:
 
 mlen_done:
 	MOVD R9, R21
-	CMP  R20, R5
+	CMP  R23, R5
 	BHS  done
 
 	// Hash match end-2: put(blockHash(load64(src, si-2)), si-2).
@@ -248,21 +249,17 @@ mlen_done:
 done:
 	MOVD dst_base+0(FP), R1
 	SUB  R1, R21, R21
-	MOVD R21, di+64(FP)
-	MOVD R19, anchor+72(FP)
-	RET
-
-done_zero:
-	MOVD $0, R0
-	MOVD R0, di+64(FP)
-	MOVD R0, anchor+72(FP)
+	MOVD R5, nextSi+96(FP)
+	MOVD R21, nextDi+104(FP)
+	MOVD R19, nextAnchor+112(FP)
 	RET
 
 short_buf:
 	MOVD $-1, R0
 	MOVD $0, R1
-	MOVD R0, di+64(FP)
-	MOVD R1, anchor+72(FP)
+	MOVD R1, nextSi+96(FP)
+	MOVD R0, nextDi+104(FP)
+	MOVD R1, nextAnchor+112(FP)
 	RET
 
 	// Out-of-line cold and long paths to keep the hot match loop compact in L1i.
@@ -347,13 +344,13 @@ lit_len_long:
 	ORR  $0x000000f0, R6, R6
 	MOVB R6, (R9)
 	ADD  $1, R9, R9
-	MOVD R24, R6
+	MOVD R25, R6
 	SUB  $0x0f, R6, R6
 	CMP  $0x000000ff, R6
 	BLO  lit_len_last
 
 lit_len_loop:
-	CMP  R25, R9
+	CMP  R26, R9
 	BHS  short_buf
 	MOVD $0xff, R16
 	MOVB R16, (R9)
@@ -363,7 +360,7 @@ lit_len_loop:
 	BHS  lit_len_loop
 
 lit_len_last:
-	CMP  R25, R9
+	CMP  R26, R9
 	BHS  short_buf
 	MOVB R6, (R9)
 	ADD  $1, R9, R9
@@ -372,17 +369,17 @@ lit_len_last:
 copy_lit_big:
 	MOVD R19, R6
 	ADD  R6, R0, R6
-	CMP  $0x20, R24
+	CMP  $0x20, R25
 	BHI  copy_lit_gt32
 
 	// 17..32 literal bytes: two overlapping 16-byte copies.
 	FMOVQ (R6), F0
-	ADD   R24, R6, R15
+	ADD   R25, R6, R15
 	FMOVQ -16(R15), F1
 	FMOVQ F0, (R9)
-	ADD   R24, R9, R15
+	ADD   R25, R9, R15
 	FMOVQ F1, -16(R15)
-	ADD   R24, R9, R9
+	ADD   R25, R9, R9
 	JMP   copy_lit_done
 
 copy_lit_gt32:
@@ -391,24 +388,24 @@ copy_lit_loop32:
 	FSTPQ (F0, F1), (R9)
 	ADD   $0x20, R6, R6
 	ADD   $0x20, R9, R9
-	SUB   $0x20, R24, R24
-	CMP   $0x20, R24
+	SUB   $0x20, R25, R25
+	CMP   $0x20, R25
 	BHI   copy_lit_loop32
-	CMP   $0x10, R24
+	CMP   $0x10, R25
 	BLS   copy_lit_tail16
 	FMOVQ (R6), F0
 	FMOVQ F0, (R9)
 	ADD   $0x10, R6, R6
 	ADD   $0x10, R9, R9
-	SUB   $0x10, R24, R24
+	SUB   $0x10, R25, R25
 
 copy_lit_tail16:
 	// Overlapping copy of the final 16 bytes (1 <= rem <= 16).
-	ADD   R24, R6, R15
+	ADD   R25, R6, R15
 	FMOVQ -16(R15), F0
-	ADD   R24, R9, R15
+	ADD   R25, R9, R15
 	FMOVQ F0, -16(R15)
-	ADD   R24, R9, R9
+	ADD   R25, R9, R9
 	JMP   copy_lit_done
 
 copy_lit_small_tight:
@@ -419,7 +416,7 @@ copy_lit_byte_loop:
 	MOVB  R13, (R9)
 	ADD   $1, R19, R19
 	ADD   $1, R9, R9
-	SUBS  $1, R24, R24
+	SUBS  $1, R25, R25
 	BNE   copy_lit_byte_loop
 	JMP   copy_lit_done
 
@@ -431,7 +428,7 @@ mlen_long:
 	// Fast path for very long matches: write 8x 0xFF at a time while mLen >= 2040.
 	CMP  $0x000007f8, R7
 	BLO  mlen_loop
-	MOVD R25, R6
+	MOVD R26, R6
 	SUB  R9, R6, R6
 	MOVD $-1, R8
 
@@ -448,7 +445,7 @@ mlen_loop8:
 	BLO  mlen_last
 
 mlen_loop:
-	CMP  R25, R9
+	CMP  R26, R9
 	BHS  short_buf
 	MOVD $0xff, R16
 	MOVB R16, (R9)
@@ -458,7 +455,7 @@ mlen_loop:
 	BHS  mlen_loop
 
 mlen_last:
-	CMP  R25, R9
+	CMP  R26, R9
 	BHS  short_buf
 	MOVB R7, (R9)
 	ADD  $1, R9, R9

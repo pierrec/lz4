@@ -4,25 +4,28 @@
 
 #include "textflag.h"
 
-// func compressBlockCore(dst []byte, src []byte, table *[65536]uint16, inUse *[2048]uint32) (di int, anchor int)
+// func compressBlockChunk(dst []byte, src []byte, table *[65536]uint16, inUse *[2048]uint32, si int, stop int, di int, anchor int) (nextSi int, nextDi int, nextAnchor int)
 // Requires: CMOV, SSE2
-TEXT ·compressBlockCore(SB), NOSPLIT, $56-80
+TEXT ·compressBlockChunk(SB), NOSPLIT, $64-120
 	MOVQ dst_base+0(FP), AX
 	MOVQ dst_len+8(FP), CX
-	MOVQ AX, (SP)
 	ADDQ AX, CX
 	MOVQ CX, 8(SP)
+	MOVQ di+80(FP), CX
+	ADDQ CX, AX
+	MOVQ AX, (SP)
 	MOVQ src_base+24(FP), AX
 	MOVQ src_len+32(FP), CX
 	SUBQ $0x0e, CX
-	CMPQ CX, $0x00
-	JLE  done_zero
 	MOVQ CX, 16(SP)
 	MOVQ table+48(FP), CX
 	MOVQ inUse+56(FP), DX
 	MOVQ $0x0000cf1bbcdcbf9b, BX
-	XORQ SI, SI
+	MOVQ stop+72(FP), SI
+	MOVQ SI, 56(SP)
+	MOVQ anchor+88(FP), SI
 	MOVQ SI, 24(SP)
+	MOVQ si+64(FP), SI
 	XORQ R11, R11
 
 	// Every jump to loop has checked that si < sn.
@@ -116,7 +119,7 @@ no_match:
 	SUBQ 24(SP), R9
 	SHRQ $0x07, R9
 	LEAQ 4(SI)(R9*1), SI
-	CMPQ SI, 16(SP)
+	CMPQ SI, 56(SP)
 	JB   loop
 	JMP  done
 
@@ -236,7 +239,7 @@ copy_lit_done:
 
 mlen_done:
 	MOVQ R10, (SP)
-	CMPQ SI, 16(SP)
+	CMPQ SI, 56(SP)
 	JAE  done
 
 	// Hash match end-2: put(blockHash(load64(src, si-2)), si-2).
@@ -258,21 +261,17 @@ done:
 	MOVQ dst_base+0(FP), CX
 	SUBQ CX, AX
 	MOVQ 24(SP), CX
-	MOVQ AX, di+64(FP)
-	MOVQ CX, anchor+72(FP)
-	RET
-
-done_zero:
-	XORQ AX, AX
-	MOVQ AX, di+64(FP)
-	MOVQ AX, anchor+72(FP)
+	MOVQ SI, nextSi+96(FP)
+	MOVQ AX, nextDi+104(FP)
+	MOVQ CX, nextAnchor+112(FP)
 	RET
 
 short_buf:
 	MOVQ $-1, AX
 	XORQ CX, CX
-	MOVQ AX, di+64(FP)
-	MOVQ CX, anchor+72(FP)
+	MOVQ CX, nextSi+96(FP)
+	MOVQ AX, nextDi+104(FP)
+	MOVQ CX, nextAnchor+112(FP)
 	RET
 
 	// Out-of-line cold and long paths to keep the hot match loop compact in L1i.

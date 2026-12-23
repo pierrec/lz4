@@ -400,52 +400,71 @@ func testWriterFlushError(t *testing.T, concurrency, failAt int, once bool) {
 		t.Fatal(err)
 	}
 	err := zw.Flush()
-	if concurrency == 1 {
-		if err != io.ErrClosedPipe {
-			t.Fatalf("Flush: got %v, want %v", err, io.ErrClosedPipe)
+	if concurrency > 1 {
+		// The first block may still be waiting to be written, but there is
+		// only room for so many after it.
+		for i := 0; err == nil && i < concurrency+3; i++ {
+			if _, err = zw.Write([]byte("next block")); err == nil {
+				err = zw.Flush()
+			}
 		}
-		writes := dst.writes
-		if n, err := zw.Write([]byte("more")); !errors.Is(err, io.ErrClosedPipe) || n != 0 {
-			t.Fatalf("Write after failed Flush: n=%d err=%v", n, err)
-		}
-		if n, err := zw.ReadFrom(bytes.NewReader([]byte("more"))); !errors.Is(err, io.ErrClosedPipe) || n != 0 {
-			t.Fatalf("ReadFrom after failed Flush: n=%d err=%v", n, err)
-		}
-		if err := zw.Flush(); !errors.Is(err, io.ErrClosedPipe) {
-			t.Fatalf("Flush after failed Flush: %v", err)
-		}
-		if err := zw.Close(); !errors.Is(err, io.ErrClosedPipe) {
-			t.Fatalf("Close after failed Flush: %v", err)
-		}
-		if dst.writes != writes {
-			t.Fatalf("%d writes after failed Flush", dst.writes-writes)
-		}
-		var buf bytes.Buffer
-		zw.Reset(&buf)
-		if _, err := zw.Write([]byte("recovered")); err != nil {
-			t.Fatal(err)
-		}
-		if err := zw.Close(); err != nil {
-			t.Fatal(err)
-		}
-		if out, err := io.ReadAll(lz4.NewReader(&buf)); err != nil || string(out) != "recovered" {
-			t.Fatalf("after Reset: %q, %v", out, err)
-		}
-		return
 	}
-	if err != nil {
+	if err != io.ErrClosedPipe {
+		t.Fatalf("Flush: got %v, want %v", err, io.ErrClosedPipe)
+	}
+	writes := dst.writes
+	if n, err := zw.Write([]byte("more")); !errors.Is(err, io.ErrClosedPipe) || n != 0 {
+		t.Fatalf("Write after failed Flush: n=%d err=%v", n, err)
+	}
+	if n, err := zw.ReadFrom(bytes.NewReader([]byte("more"))); !errors.Is(err, io.ErrClosedPipe) || n != 0 {
+		t.Fatalf("ReadFrom after failed Flush: n=%d err=%v", n, err)
+	}
+	if err := zw.Flush(); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("Flush after failed Flush: %v", err)
+	}
+	if err := zw.Close(); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("Close after failed Flush: %v", err)
+	}
+	if dst.writes != writes {
+		t.Fatalf("%d writes after failed Flush", dst.writes-writes)
+	}
+	var buf bytes.Buffer
+	zw.Reset(&buf)
+	if _, err := zw.Write([]byte("recovered")); err != nil {
 		t.Fatal(err)
 	}
-	for range 8 {
-		if _, err := zw.Write([]byte("next block")); err != nil {
-			t.Fatal(err)
-		}
-		if err := zw.Flush(); err != nil {
-			t.Fatal(err)
-		}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
 	}
-	if err := zw.Close(); err != io.ErrClosedPipe {
-		t.Fatalf("Close: got %v, want %v", err, io.ErrClosedPipe)
+	if out, err := io.ReadAll(lz4.NewReader(&buf)); err != nil || string(out) != "recovered" {
+		t.Fatalf("after Reset: %q, %v", out, err)
+	}
+}
+
+// One long Write or ReadFrom stops when the destination fails.
+func TestWriterStopsAtDestinationError(t *testing.T) {
+	src := make([]byte, 64*lz4.Block64Kb)
+	for _, concurrency := range []int{1, 2, 4} {
+		for name, write := range map[string]func(*lz4.Writer) (int64, error){
+			"Write": func(zw *lz4.Writer) (int64, error) {
+				n, err := zw.Write(src)
+				return int64(n), err
+			},
+			"ReadFrom": func(zw *lz4.Writer) (int64, error) { return zw.ReadFrom(bytes.NewReader(src)) },
+		} {
+			t.Run(fmt.Sprintf("%s/concurrency=%d", name, concurrency), func(t *testing.T) {
+				zw := lz4.NewWriter(&flushErrorWriter{failAt: 2})
+				if err := zw.Apply(lz4.ConcurrencyOption(concurrency), lz4.BlockSizeOption(lz4.Block64Kb)); err != nil {
+					t.Fatal(err)
+				}
+				if n, err := write(zw); err != io.ErrClosedPipe || n >= int64(len(src)) {
+					t.Fatalf("got %d, %v; want less than %d, %v", n, err, len(src), io.ErrClosedPipe)
+				}
+				if err := zw.Close(); !errors.Is(err, io.ErrClosedPipe) {
+					t.Fatalf("Close: got %v, want %v", err, io.ErrClosedPipe)
+				}
+			})
+		}
 	}
 }
 

@@ -3,9 +3,11 @@ on:
   push:
     branches:
       - "v4"
+      - "v4.1.x"
   pull_request:
     branches:
       - "v4"
+      - "v4.1.x"
 jobs:
   test:
     strategy:

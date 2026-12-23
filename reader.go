@@ -118,6 +118,9 @@ func (r *Reader) init() error {
 	return nil
 }
 
+// Read reads uncompressed data into buf. It returns the data of at most one
+// block, rather than wait for more to fill buf, so that a peer's Writer.Flush
+// makes what it wrote available. Use io.ReadFull to fill buf.
 func (r *Reader) Read(buf []byte) (n int, err error) {
 	switch r.state.state {
 	case readState:
@@ -134,12 +137,11 @@ func (r *Reader) Read(buf []byte) (n int, err error) {
 		return 0, r.state.fail()
 	}
 	defer r.state.check(&err)
-	for len(buf) > 0 {
-		var bn int
+	for n == 0 && len(buf) > 0 { // skip empty blocks
 		if r.idx == 0 {
 		read:
 			if r.isNotConcurrent() {
-				bn, err = r.read(buf)
+				n, err = r.read(buf)
 			} else {
 				lz4block.Put(r.data)
 				var ok bool
@@ -183,18 +185,16 @@ func (r *Reader) Read(buf []byte) (n int, err error) {
 				return
 			}
 		}
-		if bn == 0 {
+		if n == 0 {
 			// Fill buf with buffered data.
-			bn = copy(buf, r.data[r.idx:])
-			r.idx += bn
+			n = copy(buf, r.data[r.idx:])
+			r.idx += n
 			if r.idx == len(r.data) {
 				// All data read, get ready for the next Read.
 				r.idx = 0
 			}
 		}
-		buf = buf[bn:]
-		n += bn
-		r.handler(bn)
+		r.handler(n)
 	}
 	return
 }

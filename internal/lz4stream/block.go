@@ -16,6 +16,7 @@ type Blocks struct {
 	Blocks chan chan *FrameDataBlock
 	reader *asyncReader // in flight if concurrency > 1, nil otherwise
 	err    error
+	failed chan struct{} // closed once a concurrent write sets err, nil otherwise
 }
 
 // asyncReader reads one frame with concurrency > 1. A Reset can
@@ -57,10 +58,12 @@ var errAbandoned = lz4errors.Error("lz4: concurrent read abandoned")
 func (b *Blocks) initW(f *Frame, dst io.Writer, num int) {
 	if num == 1 {
 		b.Blocks = nil
+		b.failed = nil
 		b.Block = b.Block.init(f)
 		return
 	}
 	b.Block = nil
+	b.failed = make(chan struct{})
 	if cap(b.Blocks) != num {
 		b.Blocks = make(chan chan *FrameDataBlock, num)
 	}
@@ -85,6 +88,7 @@ func (b *Blocks) initW(f *Frame, dst io.Writer, num int) {
 				if err := block.Write(f, dst); err != nil {
 					// Keep the first error.
 					b.err = err
+					close(b.failed)
 					// All pending compression goroutines need to shut down, so we need to keep going.
 				}
 			}
@@ -129,6 +133,16 @@ func (b *Blocks) close(f *Frame, num int) error {
 	err := b.err
 	b.err = nil
 	return err
+}
+
+// ErrorW returns any error that writing blocks concurrently has had so far.
+func (b *Blocks) ErrorW() error {
+	select {
+	case <-b.failed:
+		return b.err
+	default:
+		return nil
+	}
 }
 
 // ErrorR returns any error set while uncompressing a stream.

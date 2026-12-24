@@ -7,26 +7,29 @@
 // func compressBlockChunk(dst []byte, src []byte, table *[65536]uint16, inUse *[2048]uint32, si int, stop int, di int, anchor int) (nextSi int, nextDi int, nextAnchor int)
 // Requires: CMOV, SSE2
 TEXT ·compressBlockChunk(SB), NOSPLIT, $64-120
-	MOVQ dst_base+0(FP), AX
-	MOVQ dst_len+8(FP), CX
-	ADDQ AX, CX
-	MOVQ CX, 8(SP)
-	MOVQ di+80(FP), CX
-	ADDQ CX, AX
-	MOVQ AX, (SP)
-	MOVQ src_base+24(FP), AX
-	MOVQ src_len+32(FP), CX
-	SUBQ $0x0e, CX
-	MOVQ CX, 16(SP)
-	MOVQ table+48(FP), CX
-	MOVQ inUse+56(FP), DX
-	MOVQ $0xcf1bbcdcbf9b0000, BX
-	MOVQ stop+72(FP), SI
-	MOVQ SI, 56(SP)
-	MOVQ anchor+88(FP), SI
-	MOVQ SI, 24(SP)
-	MOVQ si+64(FP), SI
-	XORQ R11, R11
+	MOVQ    dst_base+0(FP), AX
+	MOVQ    dst_len+8(FP), CX
+	ADDQ    AX, CX
+	MOVQ    CX, 8(SP)
+	MOVQ    di+80(FP), CX
+	ADDQ    CX, AX
+	MOVQ    AX, (SP)
+	MOVQ    src_base+24(FP), AX
+	MOVQ    src_len+32(FP), CX
+	SUBQ    $0x0e, CX
+	MOVQ    CX, 16(SP)
+	MOVQ    table+48(FP), CX
+	MOVQ    inUse+56(FP), DX
+	MOVQ    $0xcf1bbcdcbf9b0000, BX
+	MOVQ    stop+72(FP), SI
+	MOVQ    SI, 56(SP)
+	MOVQ    anchor+88(FP), SI
+	MOVQ    SI, 24(SP)
+	MOVQ    si+64(FP), SI
+	XORQ    R11, R11
+	TESTQ   DX, DX
+	JZ      loop_nobits
+	PCALIGN $0x40
 
 	// Every jump to loop has checked that si < sn.
 loop:
@@ -245,6 +248,8 @@ mlen_done:
 	SHRQ  $0x30, DI
 	LEAQ  -2(SI), R8
 	MOVW  R8, (CX)(DI*2)
+	TESTQ DX, DX
+	JZ    loop_nobits
 	MOVQ  DI, R8
 	SHRQ  $0x05, R8
 	MOVL  (DX)(R8*4), R9
@@ -454,4 +459,76 @@ mlen_last:
 	MOVB R8, (R10)
 	INCQ R10
 	JMP  mlen_done
+
+	// Every jump to loop has checked that si < sn.
+loop_nobits:
+	// Load 8 bytes at src[si] for 3-way hash and match check.
+	MOVQ (AX)(SI*1), R8
+
+	// h1 = blockHash(match), h2 = blockHash(match >> 8).
+	MOVQ  R8, R12
+	IMULQ BX, R12
+	SHRQ  $0x30, R12
+	MOVQ  R8, DI
+	SHRQ  $0x08, DI
+	IMULQ BX, DI
+	SHRQ  $0x30, DI
+
+	// entry1 = get(h1), put(h1, si).
+	MOVWQZX (CX)(R12*2), R9
+
+	// entry2 = get(h2) as it was before put(h1): if h2 is h1, that is entry1. Then put(h2, si+1).
+	MOVWQZX (CX)(DI*2), R10
+	MOVW    SI, (CX)(R12*2)
+	LEAQ    1(SI), R12
+	MOVW    R12, (CX)(DI*2)
+
+	// Check match 1 at si.
+	MOVQ SI, DI
+	SUBQ R9, DI
+	ANDQ $0x0000ffff, DI
+	JZ   try_match2_nobits
+	MOVQ SI, R9
+	SUBQ DI, R9
+	CMPL R8, (AX)(R9*1)
+	JE   match_found
+
+try_match2_nobits:
+	SHRQ $0x08, R8
+	MOVQ R12, DI
+	SUBQ R10, DI
+	ANDQ $0x0000ffff, DI
+	JZ   try_match3_nobits
+	MOVQ R12, R9
+	SUBQ DI, R9
+	CMPL R8, (AX)(R9*1)
+	JE   match_found_2
+
+try_match3_nobits:
+	SHRQ $0x08, R8
+
+	// h3 = blockHash(match >> 16); combined get(h3) + put(h3, si+2).
+	MOVQ    R8, DI
+	IMULQ   BX, DI
+	SHRQ    $0x30, DI
+	LEAQ    2(SI), R9
+	MOVWQZX (CX)(DI*2), R10
+	MOVW    R9, (CX)(DI*2)
+	MOVQ    R9, DI
+	SUBQ    R10, DI
+	ANDQ    $0x0000ffff, DI
+	JZ      no_match_nobits
+	MOVQ    R9, R10
+	SUBQ    DI, R10
+	CMPL    R8, (AX)(R10*1)
+	JE      match_found_3
+
+no_match_nobits:
+	// si += 4 + ((si + 2) - anchor) >> 7 (reusing siPlus2).
+	SUBQ 24(SP), R9
+	SHRQ $0x07, R9
+	LEAQ 4(SI)(R9*1), SI
+	CMPQ SI, 56(SP)
+	JB   loop_nobits
+	JMP  done
 	PCALIGN $0x40

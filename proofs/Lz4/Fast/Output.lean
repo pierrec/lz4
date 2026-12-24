@@ -17,7 +17,7 @@ structure Out (arch : Arch) (W : World) (src : List Byte) (M : Nat → Byte) (F 
   r12 : lim arch s = W.dhi
   fits : W.dlo + out.length ≤ W.dhi
   bytes : ∀ i, i < out.length → s.m (W.dlo + i) = out.getD i 0
-  t : Tab s.t s.u E
+  t : Tab (W.use = 0) s.t s.u E
   eq : out ++ rest = F
 
 /-- `l` is added by a store that leaves `out` alone. -/
@@ -68,7 +68,7 @@ section
 variable {F : List Byte} {E d p : Nat}
 
 abbrev LoopA (arch : Arch) (W : World) (src : List Byte) (M : Nat → Byte) (Q : St → Prop) (p : Nat) : Prop :=
-  ∀ enc a s, Srch arch W src enc M a s → p < s.si → At arch W Q .L_loop s
+  ∀ enc a s, Srch arch W src enc M a s → p < s.si → ∀ z, Copy W z → At arch W Q (loop z) s
 
 /-- What a sequence's numbers satisfy. -/
 structure Ends (W : World) (src : List Byte) (E p : Nat) : Prop where
@@ -92,8 +92,18 @@ theorem mlen_done (c : Ctx W src M) (L : LoopA arch W src M (Post W src M) p) (h
     generalize hh : mul64 _ _ / 2 ^ 48 = k
     have hl : k < 65536 := hh ▸ hash_lt _ _
     zs
-    have ht := t.put (k := k) (v := s.si - 2) (by omega)
-    exact .jmp (L _ E _ ⟨fx f, ⟨r10, ha, fits, bytes, seqs⟩, Nat.le_of_eq si.symm, by dz; omega, by dz; rw [si] at ht ⊢; exact ht⟩ (by dz; omega))
+    have ht := fun z hz => t.put z hz (k := k) (v := s.si - 2) (by omega)
+    rw [← si] at ht
+    zj h2
+    · have h2 := dx.symm.trans h2
+      refine L out E _ ?_ ?_ true ⟨fun _ => h2, nofun⟩
+      · exact ⟨fx f, ⟨r10, ha, fits, bytes, seqs⟩, Nat.le_of_eq si.symm, by dz; omega, ht true fun _ => h2⟩
+      · dz; omega
+    · have hu := c.ul (fun h => h2 (dx.trans h))
+      zs
+      refine .jmp (L out E _ ?_ ?_ false ⟨nofun, fun _ => hu⟩)
+      · exact ⟨fx f, ⟨r10, ha, fits, bytes, seqs⟩, Nat.le_of_eq si.symm, by dz; omega, ht false nofun⟩
+      · dz; omega
 
 theorem mlen_last (c : Ctx W src M) (L : LoopA arch W src M (Post W src M) p) (he : Ends W src E p) {s out} (h : Out arch W src M F E d out [b s.r8] s) (ha : s.anc = E) :
     At arch W (Post W src M) .L_mlen_last s := by

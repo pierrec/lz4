@@ -28,18 +28,27 @@ theorem compress_vg (v : State) (dst src tab use : Addr) (dlen slen si stop di a
 def exState : State where
   gpr := fun _ => 0
   sp := 65536
-  mem := exMem 88
+  mem := exMem 88 0x20
   rd := [⟨40960, 15⟩, ⟨65624, 96⟩]
   wr := [⟨32768, 32⟩, ⟨1048576, 131072⟩, ⟨2097152, 8192⟩, ⟨65720, 24⟩]
-theorem ex_bytes : bytes (exMem 88) 40960 15 = List.replicate 15 0 := by decide
+theorem ex_bytes : bytes (exMem 88 0x20) 40960 15 = List.replicate 15 0 := by decide
 theorem ex_pre : EPre (call exState) 32768 40960 1048576 2097152 32 15 0 1 0 0 := by
   constructor
   case inv => exact ex_inv (by decide) ex_bytes
   all_goals first
     | rfl
     | decide
-    | (intro a h; revert h; simp only [show exState.sp = 65536 from rfl, Region.Contains]; bv_omega)
+    | (intro a h; revert h; simp only [show exState.sp = 65536 from rfl, show useLen 2097152 = 8192 from rfl, Region.Contains]; bv_omega)
 example : Runs cpu vcode (fun t => ∃ s', resOf (call t) 32768 1048576 2097152 = some s' ∧ Inv (List.replicate 15 0) 32 s' ∧ 1 ≤ s'.si) (vcode .L_entry) exState :=
   (compress_vg exState _ _ _ _ _ _ _ _ _ _ ex_pre).mono fun _ h => ex_done ex_bytes h
+/-- So can it with a nil `inUse`. -/
+def exNil : State := { exState with mem := exMem 88 0, wr := [⟨32768, 32⟩, ⟨1048576, 131072⟩, ⟨0, 0⟩, ⟨65720, 24⟩] }
+example : EPre (call exNil) 32768 40960 1048576 0 32 15 0 1 0 0 := by
+  constructor
+  case inv => exact ex_inv_nil (by decide)
+  all_goals first
+    | rfl
+    | decide
+    | (intro a h; revert h; simp only [show exNil.sp = 65536 from rfl, show useLen 0 = 0 from rfl, Region.Contains]; bv_omega)
 #print axioms compress_vg
 end Lz4.ARM64.Fast

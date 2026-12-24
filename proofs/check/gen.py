@@ -45,7 +45,7 @@ else:
     N=dict(zip([0,1,2,3,5,6,7,8,9,10],'ax cx dx bx si di r8 r9 r10 r11'.split()))
     N|={6:'r8',7:'r9',8:'di',9:'r14',10:'r10',11:'r11',12:'r12',13:'r13'} if dec else \
       {11:'r12',12:'r13',19:'sn',20:'ptr',21:'pos',22:'off',23:'anc',24:'mx',25:'depth',26:'hash'} if hc else \
-      {4:'r4',11:'one',12:'r12',13:'r13',14:'r14',19:'anc',20:'sn',21:'ptr',22:'off',23:'stop',24:'mb',25:'ll',26:'end_'}
+      {4:'r4',11:'one',12:'r12',13:'r13',14:'r14',19:'anc',20:'sn',21:'ptr',22:'off',23:'mb',24:'ll',25:'stop',26:'end_'}
     S=dict(zip(range(8,112,8),FR)) if dec else {}
     def slot(o): m=re.fullmatch(r'(\d*)\(RSP\)',o); return '.'+S[int(m[1] or 0)] if m else None
     def r(x): m=re.fullmatch(r'R(\d+)',x); assert m and int(m[1]) in N,x; return '.'+N[int(m[1])]

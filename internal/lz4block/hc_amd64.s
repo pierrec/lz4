@@ -4,354 +4,531 @@
 
 #include "textflag.h"
 
-// func hcNext16(src *byte, hash *[65536]uint16, chain *[65536]uint16, seqs *[64][3]uint32, from int, si int, anchor int, sn int, depth int, runAt int) (size int, pos int)
-TEXT ·hcNext16(SB), NOSPLIT, $64-96
+// func hcNext16(src *byte, hash *[65536]uint16, chain *[65536]uint16, seqs *[3]uint32, from int, si int, low int, sn int, longest int, depth int, room int) (size int, searched int)
+// Requires: CMOV
+TEXT ·hcNext16(SB), NOSPLIT, $64-104
 	MOVQ src+0(FP), AX
-	MOVQ hash+8(FP), CX
-	MOVQ chain+16(FP), DX
-	MOVQ si+40(FP), BX
-	MOVQ CX, (SP)
-	MOVQ anchor+48(FP), CX
-	MOVQ CX, 16(SP)
-	MOVQ sn+56(FP), CX
-	MOVQ CX, 24(SP)
-	MOVQ depth+64(FP), CX
-	MOVQ CX, 32(SP)
-	MOVQ seqs+24(FP), CX
-	MOVQ CX, 56(SP)
-	CMPQ BX, 24(SP)
-	JGE  end
-	MOVQ from+32(FP), SI
-
-index:
-	CMPQ SI, BX
+	MOVQ chain+16(FP), CX
+	MOVQ si+40(FP), DX
+	MOVQ low+48(FP), BX
+	MOVQ BX, 8(SP)
+	MOVQ longest+64(FP), BX
+	MOVQ BX, 40(SP)
+	MOVQ seqs+24(FP), BX
+	MOVQ BX, 16(SP)
+	XORQ BX, BX
+	MOVQ BX, 56(SP)
+	MOVQ from+32(FP), BX
+	CMPQ BX, DX
 	JGE  search
-	MOVQ (SP), CX
+
+add:
+	MOVQ hash+8(FP), SI
 	MOVL $0x9e3779b1, DI
 
 insert:
-	MOVL    (AX)(SI*1), R8
+	MOVL    (AX)(BX*1), R8
 	IMULL   DI, R8
 	SHRL    $0x10, R8
-	MOVWQZX (CX)(R8*2), R9
-	MOVW    SI, (CX)(R8*2)
-	MOVW    R9, (DX)(SI*2)
-	INCQ    SI
-	CMPQ    SI, BX
+	MOVWQZX (SI)(R8*2), R9
+	MOVW    BX, (SI)(R8*2)
+	MOVW    R9, (CX)(BX*2)
+	INCQ    BX
+	CMPQ    BX, DX
 	JB      insert
 
 search:
-	MOVQ    (SP), R8
-	MOVL    $0x9e3779b1, CX
-	MOVL    (AX)(BX*1), SI
+	MOVQ    hash+8(FP), R8
+	MOVL    $0x9e3779b1, BX
+	MOVL    (AX)(DX*1), SI
 	MOVL    SI, DI
-	IMULL   CX, DI
+	IMULL   BX, DI
 	SHRL    $0x10, DI
-	MOVWQZX (R8)(DI*2), CX
+	MOVWQZX (R8)(DI*2), BX
+	MOVW    DX, (R8)(DI*2)
+	MOVW    BX, (CX)(DX*2)
+	MOVQ    DX, (SP)
+	TESTQ   BX, BX
+	JZ      miss
 
-	// A position with a candidate that starts with 4 equal bytes may start a run.
-	TESTQ CX, CX
-	JZ    add
-	MOVL  SI, R9
-	ROLL  $0x08, R9
-	CMPL  R9, SI
-	JEQ   run
-
-add:
-	MOVW  BX, (R8)(DI*2)
-	MOVW  CX, (DX)(BX*2)
-	MOVQ  BX, 8(SP)
-	TESTQ CX, CX
-	JZ    miss
+	// Candidates must be above bound = max(si-65536, 0).
+	XORQ DI, DI
 
 	// maxLen = (sn - si + 7) &^ 7.
-	MOVQ 24(SP), DI
-	SUBQ BX, DI
-	ADDQ $0x07, DI
-	ANDQ $-8, DI
-	MOVQ DI, 48(SP)
-	MOVQ 32(SP), DI
-	LEAQ (AX)(BX*1), R8
-	MOVQ AX, R9
-	XORQ BX, BX
+	MOVQ sn+56(FP), R8
+	SUBQ DX, R8
+	ADDQ $0x07, R8
+	ANDQ $-8, R8
+	MOVQ R8, 24(SP)
+	MOVQ depth+72(FP), R8
+	LEAQ (AX)(DX*1), R9
+	MOVQ AX, R10
+
+	// maxBack = si - low, and end = longest - maxBack - 3, if positive.
+	MOVQ 8(SP), R11
+	SUBQ R11, DX
+	MOVQ DX, 32(SP)
+	MOVQ 40(SP), R11
+	SUBQ $0x03, R11
+	SUBQ DX, R11
+	JLE  walk
+	ADDQ R11, R10
+	MOVL (R9)(R11*1), SI
 
 walk:
-	MOVWQZX (DX)(CX*2), R10
-	CMPL    SI, (R9)(CX*1)
+	MOVWQZX (CX)(BX*2), DX
+	CMPL    SI, (R10)(BX*1)
 	JEQ     compare
 
 reject:
-	MOVQ  R10, CX
-	DECQ  DI
-	JZ    walked
-	TESTQ CX, CX
-	JNZ   walk
+	MOVQ DX, BX
+	DECQ R8
+	JZ   walked
+	CMPQ BX, DI
+	JA   walk
 
 walked:
-	TESTQ BX, BX
+	MOVQ  56(SP), DX
+	TESTQ DX, DX
 	JNZ   found
 
 miss:
-	// si += 1 + (si-anchor)>>7.
-	MOVQ 8(SP), BX
-	MOVQ BX, CX
-	SUBQ 16(SP), CX
-	SHRQ $0x07, CX
-	LEAQ 1(BX)(CX*1), BX
-	CMPQ BX, 24(SP)
+	MOVQ (SP), DX
+	MOVQ 40(SP), BX
+	CMPQ BX, $0x03
+	JNE  none
+
+	// si += 1 + (si-low)>>7.
+	MOVQ DX, BX
+	SUBQ 8(SP), BX
+	SHRQ $0x07, BX
+	LEAQ 1(DX)(BX*1), DX
+	MOVQ sn+56(FP), BX
+	CMPQ DX, BX
 	JL   search
 
-end:
+none:
+	MOVQ (SP), AX
+	MOVQ AX, searched+96(FP)
+	MOVQ 16(SP), AX
 	MOVQ seqs+24(FP), CX
-	MOVQ 56(SP), AX
 	SUBQ CX, AX
-	MOVQ AX, size+80(FP)
-	MOVQ BX, pos+88(FP)
+	MOVQ AX, size+88(FP)
 	RET
 
-run:
-	MOVQ runAt+72(FP), R9
-	CMPQ BX, R9
-	JEQ  add
-	JMP  end
-
 compare:
-	ADDQ AX, CX
+	// Most matches end within 8 bytes, both ways. Compare those first, without loops: few candidates are better.
+	CMPQ    BX, $0x08
+	JB      first
+	LEAQ    (AX)(BX*1), BX
+	MOVQ    (BX), R12
+	XORQ    (R9), R12
+	JZ      long
+	MOVQ    -8(BX), R13
+	XORQ    -8(R9), R13
+	JZ      long
+	BSFQ    R12, R12
+	SHRQ    $0x03, R12
+	BSRQ    R13, R13
+	XORQ    $0x3f, R13
+	SHRQ    $0x03, R13
+	MOVQ    R12, R11
+	MOVQ    32(SP), R12
+	CMPQ    R13, R12
+	CMOVQLT R13, R12
+	LEAQ    (R11)(R12*1), R13
+	CMPQ    R13, 40(SP)
+	JBE     reject
+	JMP     better
+
+first:
+	LEAQ (AX)(BX*1), BX
+
+long:
 	XORQ R11, R11
 
 compare8:
-	MOVQ (CX)(R11*1), R12
-	XORQ (R8)(R11*1), R12
+	MOVQ (BX)(R11*1), R12
+	XORQ (R9)(R11*1), R12
 	JNZ  differ
 	ADDQ $0x08, R11
-	CMPQ R11, 48(SP)
+	CMPQ R11, 24(SP)
 	JB   compare8
-
-	// No other candidate can be longer.
-	MOVQ R11, BX
-	MOVQ R8, SI
-	SUBQ CX, SI
-	MOVQ SI, 40(SP)
-
-found:
-	MOVQ 56(SP), CX
-	MOVQ 40(SP), DI
-	MOVQ 8(SP), SI
-	MOVL SI, (CX)
-	MOVL BX, 4(CX)
-	MOVL DI, 8(CX)
-	ADDQ $0x0c, CX
-	MOVQ CX, 56(SP)
-	LEAQ (SI)(BX*1), BX
-	MOVQ BX, 16(SP)
-	INCQ SI
-	MOVQ seqs+24(FP), DI
-	ADDQ $0x00000300, DI
-	CMPQ CX, DI
-	JEQ  end
-	CMPQ BX, 24(SP)
-	JL   index
-	JMP  end
+	JMP  backward
 
 differ:
 	BSFQ R12, R12
 	SHRQ $0x03, R12
 	ADDQ R12, R11
-	CMPQ R11, BX
+	MOVQ 32(SP), R12
+	ADDQ R11, R12
+	CMPQ R12, 40(SP)
 	JBE  reject
-	MOVQ R11, BX
-	MOVQ R8, SI
-	SUBQ CX, SI
-	MOVQ SI, 40(SP)
-	MOVL -3(R8)(R11*1), SI
-	LEAQ -3(AX)(R11*1), R9
+
+backward:
+	// Extend the match back by up to min(maxBack, cand) bytes. left is what remains of them.
+	MOVQ    BX, R12
+	SUBQ    AX, R12
+	MOVQ    32(SP), R13
+	CMPQ    R12, R13
+	CMOVQLT R12, R13
+
+back8:
+	CMPQ R13, $0x08
+	JB   back1
+	MOVQ -8(BX), R12
+	XORQ -8(R9), R12
+	JNZ  backDiffer
+	SUBQ $0x08, BX
+	SUBQ $0x08, R9
+	SUBQ $0x08, R13
+	JMP  back8
+
+backDiffer:
+	BSRQ R12, R12
+	XORQ $0x3f, R12
+	SHRQ $0x03, R12
+	SUBQ R12, BX
+	SUBQ R12, R9
+	JMP  backDone
+
+back1:
+	TESTQ R13, R13
+	JZ    backDone
+
+backByte:
+	MOVBQZX -1(BX), R12
+	MOVBQZX -1(R9), R14
+	CMPQ    R12, R14
+	JNE     backDone
+	DECQ    BX
+	DECQ    R9
+	DECQ    R13
+	JNZ     backByte
+
+backDone:
+	// backN = src + si - cur. Move cand and cur forward again.
+	MOVQ (SP), R12
+	ADDQ AX, R12
+	SUBQ R9, R12
+	ADDQ R12, BX
+	ADDQ R12, R9
+	LEAQ (R11)(R12*1), R13
+	CMPQ R13, 40(SP)
+	JBE  reject
+
+better:
+	MOVQ R13, 40(SP)
+	MOVQ R12, 48(SP)
+	MOVQ R9, R12
+	SUBQ BX, R12
+	MOVQ R12, 56(SP)
+	CMPQ R11, 24(SP)
+	JAE  found
+	SUBQ $0x03, R13
+	SUBQ 32(SP), R13
+	JLE  reject
+	MOVL (R9)(R13*1), SI
+	LEAQ (AX)(R13*1), R10
 	JMP  reject
+
+found:
+	// Go on after the match, unless there is no more room or it ends too close to the end.
+	MOVQ 16(SP), SI
+	MOVQ (SP), DX
+	LEAQ 1(DX), BX
+	SUBQ 48(SP), DX
+	MOVL DX, (SI)
+	MOVQ 40(SP), DI
+	MOVL DI, 4(SI)
+	ADDQ DI, DX
+	MOVQ 56(SP), DI
+	MOVL DI, 8(SI)
+	ADDQ $0x0c, SI
+	MOVQ SI, 16(SP)
+	MOVQ seqs+24(FP), DI
+	SUBQ DI, SI
+	MOVQ room+80(FP), DI
+	CMPQ SI, DI
+	JAE  none
+	MOVQ sn+56(FP), DI
+	CMPQ DX, DI
+	JGE  none
+	MOVQ DX, 8(SP)
+	MOVL $0x00000003, DI
+	MOVQ DI, 40(SP)
+	XORQ DI, DI
+	MOVQ DI, 56(SP)
+	JMP  add
 	PCALIGN $0x40
 
-// func hcNext32(src *byte, hash *[65536]uint32, chain *[65536]uint32, seqs *[64][3]uint32, from int, si int, anchor int, sn int, depth int, runAt int) (size int, pos int)
+// func hcNext32(src *byte, hash *[65536]uint32, chain *[65536]uint32, seqs *[3]uint32, from int, si int, low int, sn int, longest int, depth int, room int) (size int, searched int)
 // Requires: CMOV
-TEXT ·hcNext32(SB), NOSPLIT, $64-96
+TEXT ·hcNext32(SB), NOSPLIT, $64-104
 	MOVQ src+0(FP), AX
-	MOVQ hash+8(FP), CX
-	MOVQ chain+16(FP), DX
-	MOVQ si+40(FP), BX
-	MOVQ CX, (SP)
-	MOVQ anchor+48(FP), CX
-	MOVQ CX, 16(SP)
-	MOVQ sn+56(FP), CX
-	MOVQ CX, 24(SP)
-	MOVQ depth+64(FP), CX
-	MOVQ CX, 32(SP)
-	MOVQ seqs+24(FP), CX
-	MOVQ CX, 56(SP)
-	CMPQ BX, 24(SP)
-	JGE  end
-	MOVQ from+32(FP), SI
-
-index:
-	CMPQ SI, BX
+	MOVQ chain+16(FP), CX
+	MOVQ si+40(FP), DX
+	MOVQ low+48(FP), BX
+	MOVQ BX, 8(SP)
+	MOVQ longest+64(FP), BX
+	MOVQ BX, 40(SP)
+	MOVQ seqs+24(FP), BX
+	MOVQ BX, 16(SP)
+	XORQ BX, BX
+	MOVQ BX, 56(SP)
+	MOVQ from+32(FP), BX
+	CMPQ BX, DX
 	JGE  search
-	MOVQ (SP), CX
+
+add:
+	MOVQ hash+8(FP), SI
 	MOVL $0x9e3779b1, DI
 
 insert:
-	MOVL    (AX)(SI*1), R8
+	MOVL    (AX)(BX*1), R8
 	IMULL   DI, R8
 	SHRL    $0x10, R8
-	MOVL    (CX)(R8*4), R9
-	MOVL    SI, (CX)(R8*4)
-	MOVWQZX SI, R8
-	MOVL    R9, (DX)(R8*4)
-	INCQ    SI
-	CMPQ    SI, BX
+	MOVL    (SI)(R8*4), R9
+	MOVL    BX, (SI)(R8*4)
+	MOVWQZX BX, R8
+	MOVL    R9, (CX)(R8*4)
+	INCQ    BX
+	CMPQ    BX, DX
 	JB      insert
 
 search:
-	MOVQ  (SP), R8
-	MOVL  $0x9e3779b1, CX
-	MOVL  (AX)(BX*1), SI
-	MOVL  SI, DI
-	IMULL CX, DI
-	SHRL  $0x10, DI
-	MOVL  (R8)(DI*4), CX
-
-	// A position with a candidate that starts with 4 equal bytes may start a run.
-	TESTQ CX, CX
-	JZ    add
-	MOVL  SI, R9
-	ROLL  $0x08, R9
-	CMPL  R9, SI
-	JEQ   run
-
-add:
-	MOVL    BX, (R8)(DI*4)
-	MOVWQZX BX, DI
-	MOVL    CX, (DX)(DI*4)
-	MOVQ    BX, 8(SP)
-	TESTQ   CX, CX
+	MOVQ    hash+8(FP), R8
+	MOVL    $0x9e3779b1, BX
+	MOVL    (AX)(DX*1), SI
+	MOVL    SI, DI
+	IMULL   BX, DI
+	SHRL    $0x10, DI
+	MOVL    (R8)(DI*4), BX
+	MOVL    DX, (R8)(DI*4)
+	MOVWQZX DX, DI
+	MOVL    BX, (CX)(DI*4)
+	MOVQ    DX, (SP)
+	TESTQ   BX, BX
 	JZ      miss
 
-	// Candidates must be above low = max(si-65536, 0).
+	// Candidates must be above bound = max(si-65536, 0).
 	XORQ    R8, R8
-	MOVQ    BX, DI
+	MOVQ    DX, DI
 	SUBQ    $0x00010000, DI
 	CMOVQLT R8, DI
-	CMPQ    CX, DI
+	CMPQ    BX, DI
 	JBE     miss
 
 	// maxLen = (sn - si + 7) &^ 7.
-	MOVQ 24(SP), R8
-	SUBQ BX, R8
+	MOVQ sn+56(FP), R8
+	SUBQ DX, R8
 	ADDQ $0x07, R8
 	ANDQ $-8, R8
-	MOVQ R8, 48(SP)
-	MOVQ 32(SP), R8
-	LEAQ (AX)(BX*1), R9
+	MOVQ R8, 24(SP)
+	MOVQ depth+72(FP), R8
+	LEAQ (AX)(DX*1), R9
 	MOVQ AX, R10
-	XORQ BX, BX
+
+	// maxBack = si - low, and end = longest - maxBack - 3, if positive.
+	MOVQ 8(SP), R11
+	SUBQ R11, DX
+	MOVQ DX, 32(SP)
+	MOVQ 40(SP), R11
+	SUBQ $0x03, R11
+	SUBQ DX, R11
+	JLE  walk
+	ADDQ R11, R10
+	MOVL (R9)(R11*1), SI
 
 walk:
-	MOVWQZX CX, R11
-	MOVL    (DX)(R11*4), R11
-	CMPL    SI, (R10)(CX*1)
+	MOVWQZX BX, DX
+	MOVL    (CX)(DX*4), DX
+	CMPL    SI, (R10)(BX*1)
 	JEQ     compare
 
 reject:
-	MOVQ R11, CX
+	MOVQ DX, BX
 	DECQ R8
 	JZ   walked
-	CMPQ CX, DI
+	CMPQ BX, DI
 	JA   walk
 
 walked:
-	TESTQ BX, BX
+	MOVQ  56(SP), DX
+	TESTQ DX, DX
 	JNZ   found
 
 miss:
-	// si += 1 + (si-anchor)>>7.
-	MOVQ 8(SP), BX
-	MOVQ BX, CX
-	SUBQ 16(SP), CX
-	SHRQ $0x07, CX
-	LEAQ 1(BX)(CX*1), BX
-	CMPQ BX, 24(SP)
+	MOVQ (SP), DX
+	MOVQ 40(SP), BX
+	CMPQ BX, $0x03
+	JNE  none
+
+	// si += 1 + (si-low)>>7.
+	MOVQ DX, BX
+	SUBQ 8(SP), BX
+	SHRQ $0x07, BX
+	LEAQ 1(DX)(BX*1), DX
+	MOVQ sn+56(FP), BX
+	CMPQ DX, BX
 	JL   search
 
-end:
+none:
+	MOVQ (SP), AX
+	MOVQ AX, searched+96(FP)
+	MOVQ 16(SP), AX
 	MOVQ seqs+24(FP), CX
-	MOVQ 56(SP), AX
 	SUBQ CX, AX
-	MOVQ AX, size+80(FP)
-	MOVQ BX, pos+88(FP)
+	MOVQ AX, size+88(FP)
 	RET
 
-run:
-	MOVQ runAt+72(FP), R9
-	CMPQ BX, R9
-	JEQ  add
-
-	// Out of the window, so not a candidate.
-	MOVQ BX, R9
-	SUBQ CX, R9
-	CMPQ R9, $0x00010000
-	JGE  add
-	JMP  end
-
 compare:
-	ADDQ AX, CX
-	XORQ R12, R12
+	// Most matches end within 8 bytes, both ways. Compare those first, without loops: few candidates are better.
+	CMPQ    BX, $0x08
+	JB      first
+	LEAQ    (AX)(BX*1), BX
+	MOVQ    (BX), R12
+	XORQ    (R9), R12
+	JZ      long
+	MOVQ    -8(BX), R13
+	XORQ    -8(R9), R13
+	JZ      long
+	BSFQ    R12, R12
+	SHRQ    $0x03, R12
+	BSRQ    R13, R13
+	XORQ    $0x3f, R13
+	SHRQ    $0x03, R13
+	MOVQ    R12, R11
+	MOVQ    32(SP), R12
+	CMPQ    R13, R12
+	CMOVQLT R13, R12
+	LEAQ    (R11)(R12*1), R13
+	CMPQ    R13, 40(SP)
+	JBE     reject
+	JMP     better
+
+first:
+	LEAQ (AX)(BX*1), BX
+
+long:
+	XORQ R11, R11
 
 compare8:
-	MOVQ (CX)(R12*1), R13
-	XORQ (R9)(R12*1), R13
+	MOVQ (BX)(R11*1), R12
+	XORQ (R9)(R11*1), R12
 	JNZ  differ
-	ADDQ $0x08, R12
-	CMPQ R12, 48(SP)
+	ADDQ $0x08, R11
+	CMPQ R11, 24(SP)
 	JB   compare8
-
-	// No other candidate can be longer.
-	MOVQ R12, BX
-	MOVQ R9, SI
-	SUBQ CX, SI
-	MOVQ SI, 40(SP)
-
-found:
-	MOVQ 56(SP), CX
-	MOVQ 40(SP), DI
-	MOVQ 8(SP), SI
-	MOVL SI, (CX)
-	MOVL BX, 4(CX)
-	MOVL DI, 8(CX)
-	ADDQ $0x0c, CX
-	MOVQ CX, 56(SP)
-	LEAQ (SI)(BX*1), BX
-	MOVQ BX, 16(SP)
-	INCQ SI
-
-	// from = max(from, si-65536): the rest is out of the window.
-	MOVQ    BX, DI
-	SUBQ    $0x00010000, DI
-	CMPQ    DI, SI
-	CMOVQGT DI, SI
-	MOVQ    seqs+24(FP), DI
-	ADDQ    $0x00000300, DI
-	CMPQ    CX, DI
-	JEQ     end
-	CMPQ    BX, 24(SP)
-	JL      index
-	JMP     end
+	JMP  backward
 
 differ:
-	BSFQ R13, R13
-	SHRQ $0x03, R13
-	ADDQ R13, R12
-	CMPQ R12, BX
+	BSFQ R12, R12
+	SHRQ $0x03, R12
+	ADDQ R12, R11
+	MOVQ 32(SP), R12
+	ADDQ R11, R12
+	CMPQ R12, 40(SP)
 	JBE  reject
-	MOVQ R12, BX
-	MOVQ R9, SI
-	SUBQ CX, SI
-	MOVQ SI, 40(SP)
-	MOVL -3(R9)(R12*1), SI
-	LEAQ -3(AX)(R12*1), R10
+
+backward:
+	// Extend the match back by up to min(maxBack, cand) bytes. left is what remains of them.
+	MOVQ    BX, R12
+	SUBQ    AX, R12
+	MOVQ    32(SP), R13
+	CMPQ    R12, R13
+	CMOVQLT R12, R13
+
+back8:
+	CMPQ R13, $0x08
+	JB   back1
+	MOVQ -8(BX), R12
+	XORQ -8(R9), R12
+	JNZ  backDiffer
+	SUBQ $0x08, BX
+	SUBQ $0x08, R9
+	SUBQ $0x08, R13
+	JMP  back8
+
+backDiffer:
+	BSRQ R12, R12
+	XORQ $0x3f, R12
+	SHRQ $0x03, R12
+	SUBQ R12, BX
+	SUBQ R12, R9
+	JMP  backDone
+
+back1:
+	TESTQ R13, R13
+	JZ    backDone
+
+backByte:
+	MOVBQZX -1(BX), R12
+	MOVBQZX -1(R9), R14
+	CMPQ    R12, R14
+	JNE     backDone
+	DECQ    BX
+	DECQ    R9
+	DECQ    R13
+	JNZ     backByte
+
+backDone:
+	// backN = src + si - cur. Move cand and cur forward again.
+	MOVQ (SP), R12
+	ADDQ AX, R12
+	SUBQ R9, R12
+	ADDQ R12, BX
+	ADDQ R12, R9
+	LEAQ (R11)(R12*1), R13
+	CMPQ R13, 40(SP)
+	JBE  reject
+
+better:
+	MOVQ R13, 40(SP)
+	MOVQ R12, 48(SP)
+	MOVQ R9, R12
+	SUBQ BX, R12
+	MOVQ R12, 56(SP)
+	CMPQ R11, 24(SP)
+	JAE  found
+	SUBQ $0x03, R13
+	SUBQ 32(SP), R13
+	JLE  reject
+	MOVL (R9)(R13*1), SI
+	LEAQ (AX)(R13*1), R10
 	JMP  reject
+
+found:
+	// Go on after the match, unless there is no more room or it ends too close to the end.
+	MOVQ 16(SP), SI
+	MOVQ (SP), DX
+	LEAQ 1(DX), BX
+	SUBQ 48(SP), DX
+	MOVL DX, (SI)
+	MOVQ 40(SP), DI
+	MOVL DI, 4(SI)
+	ADDQ DI, DX
+	MOVQ 56(SP), DI
+	MOVL DI, 8(SI)
+	ADDQ $0x0c, SI
+	MOVQ SI, 16(SP)
+	MOVQ seqs+24(FP), DI
+	SUBQ DI, SI
+	MOVQ room+80(FP), DI
+	CMPQ SI, DI
+	JAE  none
+	MOVQ sn+56(FP), DI
+	CMPQ DX, DI
+	JGE  none
+	MOVQ DX, 8(SP)
+	MOVL $0x00000003, DI
+	MOVQ DI, 40(SP)
+	XORQ DI, DI
+	MOVQ DI, 56(SP)
+
+	// from = max(from, si-65536).
+	LEAQ    -65536(DX), DI
+	CMPQ    BX, DI
+	CMOVQLT DI, BX
+	JMP     add
 	PCALIGN $0x40

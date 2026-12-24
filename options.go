@@ -191,7 +191,7 @@ func (l CompressionLevel) dictOK() bool {
 // CompressorCCompatHC.
 //
 // Their values are the C levels, but they only select those levels in
-// CompressionLevelOption: CompressorHC takes Level as a search depth.
+// CompressionLevelOption: CompressorHC takes them as search depths.
 const (
 	CCompatLevel2 CompressionLevel = 2 + iota
 	CCompatLevel3

@@ -1,30 +1,32 @@
 import Lz4.Memory
-import Lz4.HC.Next32
+import Lz4.HC.Search
 /-! From what `Contract.lean` says a call is given to what the proof on the machine needs, and from what that proof gives to what
 `Contract.lean` promises. As in `Fast/Call.lean`. -/
 namespace Lz4.HC
 open VG (Mem Addr Region)
-open Lz4.Hc (Match Matches Tabs lim)
+open Lz4.Hc (Match Matches Tabs Found)
 
-variable {w : Nat} {v t : Call} {src hash chain seqs : Addr} {slen start si anchor sn depth : Nat} {runAt : BitVec 64}
+variable {w : Nat} {v t : Call} {src hash chain seqs : Addr} {slen start si low sn longest depth room : Nat}
 
-def world (w : Nat) (m : Mem) (src hash chain seqs : Addr) (slen start si anchor sn depth : Nat) (runAt : BitVec 64) : World :=
-  ⟨w, src.toNat, src.toNat + slen, hash.toNat, chain.toNat, seqs.toNat, start, si, anchor, sn, depth, runAt.toNat, mm m⟩
+def world (w : Nat) (src hash chain seqs : Addr) (slen start si low sn longest depth room : Nat) : World :=
+  ⟨w, src.toNat, src.toNat + slen, hash.toNat, chain.toNat, seqs.toNat, start, si, low, sn, longest, depth, room, si, low, longest, 0, fun _ => 0⟩
 
 /-- Where the functions have their arguments and results. `p` and `slots` are the architecture's. -/
-def lay (p : Nat) (slots : List N) : Layout Arg := ⟨p, slots, Arg.off, 80, 16, 0, 0⟩
+def lay (p : Nat) (slots : List N) : Layout Arg := ⟨p, slots, Arg.off, 88, 16, 0, 0⟩
 variable {p : Nat} {slots : List N}
 
-theorem call_fx (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v src hash chain seqs slen start si anchor sn depth runAt) :
-    Fx (lay p slots) (world w v.mem src hash chain seqs slen start si anchor sn depth runAt).env v.sp.toNat v.rd v.wr := by
+theorem call_fx (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v src hash chain seqs slen start si low sn longest depth room) :
+    Fx (lay p slots) (world w src hash chain seqs slen start si low sn longest depth room).env v.sp.toNat v.rd v.wr := by
   obtain ⟨up, fr, l⟩ := l
   have pq := l.pq
-  obtain ⟨rd, wr, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, shi, hhi, chi, qhi, sphi, hs, cs, qs, hc, hq, cq, ks, kh, kc, kq⟩ := e
+  have ⟨rd, wr⟩ : v.rd = _ ∧ v.wr = _ := ⟨e.rd, e.wr⟩
+  have shi := e.shi; have hhi := e.hhi; have chi := e.chi; have qhi := e.qhi; have sphi := e.sphi; have hs := e.hs; have cs := e.cs; have qs := e.qs
+  have hc := e.hc; have hq := e.hq; have cq := e.cq; have ks := e.ks; have kh := e.kh; have kc := e.kc; have kq := e.kq; have r1 := e.r1
   have w1 : 0 < w * 65536 := by omega
   generalize hq' : (lay p slots).q = q at *
   dsimp only [lay] at up pq
-  have f0 := fp_eq (v := v) (off := 0) (by omega); have f80 := fp_eq (v := v) (off := 80) (by omega)
-  rw [Nat.add_zero, up] at f0; rw [up] at f80
+  have f0 := fp_eq (v := v) (off := 0) (by omega); have f88 := fp_eq (v := v) (off := 88) (by omega)
+  rw [Nat.add_zero, up] at f0; rw [up] at f88
   have self (x : Addr) : BitVec.ofNat 64 x.toNat = x := by rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
   have hc := apart' hc (by omega) (by omega) (by omega) (by omega); have hq := apart' hq (by omega) (by omega) (by omega) (by omega)
   have cq := apart' cq (by omega) (by omega) (by omega) (by omega); have kh := apart' kh (by omega) (by omega) (by omega) (by omega)
@@ -36,7 +38,7 @@ theorem call_fx (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v s
   · exact qhi
   · intro n z (⟨h1, h2⟩ : src.toNat ≤ n ∧ n + z ≤ src.toNat + slen)
     refine ⟨by omega, fun A e => in_appl (in_reg (b := src.toNat) (l := slen) (by rw [rd, self]; simp) e h1 h2 (by omega)), fun j hj => ?_⟩
-    unfold Hid; rw [show Layout.q ⟨p, slots, Arg.off, 80, 16, 0, 0⟩ = q from hq']; dsimp only
+    unfold Hid; rw [show Layout.q ⟨p, slots, Arg.off, 88, 16, 0, 0⟩ = q from hq']; dsimp only
     rintro (⟨q1, q2⟩ | ⟨q1, q2⟩ | ⟨q1, q2⟩ | ⟨q1, q2⟩ | ⟨q1, q2⟩ | ⟨q1, q2⟩)
     · exact apart ks (by omega) (by omega) (by omega) (by omega) (x := n + j) (by omega) (by omega)
     · exact apart ks (by omega) (by omega) (by omega) (by omega) (x := n + j) (by omega) (by omega)
@@ -45,7 +47,7 @@ theorem call_fx (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v s
     · exact apart qs (by omega) (by omega) q1 q2 (by omega) (by omega)
     · omega
   · rw [rd, f0]; simp
-  · rw [wr, f80]; simp
+  · rw [wr, f88]; simp
   · intro h; rw [wr, self]; simp [fr h]
   · intro k; cases k <;> dsimp only <;> rw [wr, self] <;> simp
   · rw [wr, self]; simp
@@ -84,14 +86,14 @@ theorem keep {A Lab : Type} {E : Env A} (h : ∀ n w, ¬ E.wr n w) {code : Lab �
   | not o _ ih => exact .not o ih
   | call o => exact absurd o.2.1 (h _ _)
 
-theorem max_le (hw : w = 2 ∨ w = 4) (e : HPre w v src hash chain seqs slen start si anchor sn depth runAt) : slen ≤ 2147483647 ∧ slen ≤ 256 ^ w := by
+theorem max_le (hw : w = 2 ∨ w = 4) (e : HPre w v src hash chain seqs slen start si low sn longest depth room) : slen ≤ 2147483647 ∧ slen ≤ 256 ^ w := by
   have mx := e.max; rcases hw with rfl | rfl <;> simp at mx <;> omega
 
 /-- The arguments. -/
-theorem call_args (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v src hash chain seqs slen start si anchor sn depth runAt) (a : Arg) :
-    le (mm v.mem) (v.sp.toNat + (lay p slots).p + (lay p slots).off a) 8 = (world w v.mem src hash chain seqs slen start si anchor sn depth runAt).env.arg a := by
+theorem call_args (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v src hash chain seqs slen start si low sn longest depth room) (a : Arg) :
+    le (mm v.mem) (v.sp.toNat + (lay p slots).p + (lay p slots).off a) 8 = (world w src hash chain seqs slen start si low sn longest depth room).env.arg a := by
   rw [← l.up]; dsimp only [lay, World.env]
-  have := a.off_le; have := e.sphi; have := max_le hw e; have := e.sn'; have := e.st; have := e.an; have := e.si'; have := e.d2
+  have := a.off_le; have := e.sphi; have := max_le hw e; have := e.sn'; have := e.st; have := e.lo; have := e.si'; have := e.l5; have := e.d2; have := e.qhi
   rw [← word_at (by omega)]
   cases a <;> simp only [Arg.off, World.arg, world]
   · rw [e.a0]
@@ -103,7 +105,8 @@ theorem call_args (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v
   · rw [e.a48, BitVec.toNat_ofNat]; omega
   · rw [e.a56, BitVec.toNat_ofNat]; omega
   · rw [e.a64, BitVec.toNat_ofNat]; omega
-  · rw [e.a72]
+  · rw [e.a72, BitVec.toNat_ofNat]; omega
+  · rw [e.a80, BitVec.toNat_ofNat]; omega
 
 /-! ### The tables -/
 theorem entry (hw : w = 2 ∨ w = 4) (m : Mem) {T : Addr} (hT : T.toNat + w * 65536 < 2 ^ 63) {i : Nat} (hi : i < 65536) :
@@ -114,44 +117,44 @@ theorem entry (hw : w = 2 ∨ w = 4) (m : Mem) {T : Addr} (hT : T.toNat + w * 65
 theorem ok_congr {t t' : Tabs} {S a} (e1 : ∀ i, i < 65536 → t'.hash i = t.hash i) (e2 : ∀ i, i < 65536 → t'.chain i = t.chain i) (o : t.Ok S a) : t'.Ok S a :=
   ⟨o.lt, fun i hi => by rw [e1 i hi]; exact o.hash i hi, fun p hp hl => by rw [e2 _ (Nat.mod_lt _ (by decide))]; exact o.chain p hp hl⟩
 
-theorem call_pre (hw : w = 2 ∨ w = 4) (e : HPre w v src hash chain seqs slen start si anchor sn depth runAt) {s : St}
+theorem call_pre (hw : w = 2 ∨ w = 4) (e : HPre w v src hash chain seqs slen start si low sn longest depth room) {s : St}
     (ht : s.t = fun h => le (mm v.mem) (hash.toNat + w * h) w) (hu : s.u = fun h => le (mm v.mem) (chain.toNat + w * h) w) (hm : s.m = mm v.mem) :
-    Pre (world w v.mem src hash chain seqs slen start si anchor sn depth runAt) (bytes v.mem src slen) s := by
+    Pre (world w src hash chain seqs slen start si low sn longest depth room) (bytes v.mem src slen) s := by
   have mx := max_le hw e; have := e.sn'
-  refine ⟨⟨by simp [world, bytes_length], fun i hi => ?_, e.shi, by rw [bytes_length]; exact e.sn', by rw [bytes_length]; omega,
-    by rw [bytes_length]; exact mx.2, e.d1, e.d2, e.qhi, e.st, e.an, by rw [bytes_length]; exact e.si'⟩, ?_, hm⟩
-  · rw [bytes_length] at hi; rw [bytes_getD hi]; exact mm_at _ src i
+  refine ⟨⟨by simp [world, bytes_length], e.shi, e.qhi, by rw [bytes_length]; exact e.sn', by rw [bytes_length]; omega,
+    by rw [bytes_length]; exact mx.2, e.d1, e.d2, e.lo, e.si', e.l3, by rw [bytes_length]; exact e.l5, e.r1, e.r2⟩, rfl, rfl, rfl, rfl, e.st, ?_, fun i hi => ?_⟩
   · obtain ⟨S, o⟩ := e.tabs
     rw [ht, hu]
     exact ⟨S, ok_congr (t := tabsOf w v.mem hash chain) (fun i hi => (entry hw v.mem e.hhi hi).symm) (fun i hi => (entry hw v.mem e.chi hi).symm) o⟩
+  · rw [bytes_length] at hi; rw [hm, bytes_getD hi]; exact mm_at _ src i
 
-theorem call_done (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v src hash chain seqs slen start si anchor sn depth runAt) {u : St}
-    (h : Post (world w v.mem src hash chain seqs slen start si anchor sn depth runAt) (bytes v.mem src slen) u)
-    (mr : Mr (lay p slots) (world w v.mem src hash chain seqs slen start si anchor sn depth runAt).env v.sp.toNat (mm t.mem) u) (hm : u.m = mm v.mem)
-    (sp : t.sp = v.sp) (tup : t.up = v.up) (kept : t.kept = v.kept) : HDone w v t src hash chain seqs slen si anchor sn runAt := by
+theorem call_done (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v src hash chain seqs slen start si low sn longest depth room) {u : St}
+    (h : Post (world w src hash chain seqs slen start si low sn longest depth room) (bytes v.mem src slen) u)
+    (mr : Mr (lay p slots) (world w src hash chain seqs slen start si low sn longest depth room).env v.sp.toNat (mm t.mem) u) (hm : u.m = mm v.mem)
+    (sp : t.sp = v.sp) (tup : t.up = v.up) (kept : t.kept = v.kept) : HDone w v t src hash chain seqs slen si low sn longest room := by
   obtain ⟨up, fr, _⟩ := l
   generalize hq : (lay p slots).q = q at fr
   dsimp only [lay] at up
   have sphi := e.sphi; have qhi := e.qhi; have hhi := e.hhi; have chi := e.chi
-  obtain ⟨k, a, q1, q2, q3, ⟨p1, p2, p3⟩, q0, q4, q5⟩ := h
-  have wd {off n} (h : off ≤ 88) (r : le (mm t.mem) (v.sp.toNat + p + off) 8 = n) : (t.word off).toNat = n := by
+  obtain ⟨_, k, q1, h⟩ := h
+  dsimp only [world] at q1 h
+  rw [Nat.zero_add] at q1; rw [Nat.sub_zero] at h
+  have kr : k ≤ room := by have := h.size; rwa [rd_length] at this
+  have wd {off n} (h : off ≤ 96) (r : le (mm t.mem) (v.sp.toNat + p + off) 8 = n) : (t.word off).toNat = n := by
     rw [word_at (by rw [sp, tup]; omega), sp, tup, up]; exact r
-  have r1 : _ = u.o0 := wd (off := 80) (by omega) (mr.out .o0 (by change _ ≤ 16; decide))
-  have r2 : _ = u.o1 := wd (off := 88) (by omega) (mr.out .o1 (by change _ ≤ 16; decide))
-  have sq : seqsOf t.mem seqs k = rd u.q k := by
+  have r0 : _ = u.o0 := wd (off := 88) (by omega) (mr.out .o0 (by change _ ≤ 16; decide))
+  have r1 : _ = u.o1 := wd (off := 96) (by omega) (mr.out .o1 (by change _ ≤ 16; decide))
+  have sq : seqsOf t.mem seqs k = rd u.q 0 k := by
     refine List.map_congr_left fun i hi => ?_
     have hi := List.mem_range.1 hi
-    have L : ∀ j, j < 192 → (t.mem.read (seqs + BitVec.ofNat 64 (4 * j)) 4).toNat = u.q j := fun j hj =>
-      (mread (n := seqs.toNat + 4 * j) (by bv_omega) 4).trans (mr.q j (by change _ ≤ 768; omega))
-    rw [L _ (by omega), L _ (by omega), L _ (by omega)]
-  refine ⟨⟨k, BitVec.eq_of_toNat_eq (by rw [r1, q1, BitVec.toNat_ofNat]; omega), a, ?_⟩, ⟨fun x h _ => ?_, sp, kept⟩⟩
-  · rw [sq, rd_length, r2]
-    refine ⟨q2, q3, p1, p2, fun z => p3 fun k0 => z (by rw [k0]; rfl), q0, q4.imp id (.imp id fun ⟨a, b⟩ => ⟨a, fun c => b ?_⟩), fun z => ?_⟩
-    · obtain ⟨S, o⟩ := q5 z
-      exact ⟨S, ok_congr (t := ⟨u.t, u.u⟩) (fun i hi => (entry hw t.mem hhi hi).trans (mr.tab .t i hi)) (fun i hi => (entry hw t.mem chi hi).trans (mr.tab .u i hi)) o⟩
-    · have := runAt.isLt
-      simp only [world]; rw [BitVec.toInt_eq_toNat_cond] at c; split at c <;> omega
-  · have f80 := fp_at (v := v) (off := 80) (by omega)
+    have L : ∀ j, j < 3 * k → (t.mem.read (seqs + BitVec.ofNat 64 (4 * j)) 4).toNat = u.q j := fun j hj =>
+      (mread (n := seqs.toNat + 4 * j) (by bv_omega) 4).trans (mr.q j (by change _ ≤ 12 * room; omega))
+    rw [L _ (by omega), L _ (by omega), L _ (by omega), Nat.zero_add]
+  refine ⟨⟨k, BitVec.eq_of_toNat_eq (by rw [r0, q1, BitVec.toNat_ofNat]; omega), ?_⟩, ⟨fun x h _ => ?_, sp, kept⟩⟩
+  · rw [sq, r1]
+    obtain ⟨h1, h2, h3, ⟨S, o⟩, h5, h6, h7⟩ := h
+    exact ⟨h1, h2, h3, ⟨S, ok_congr (t := ⟨u.t, u.u⟩) (fun i hi => (entry hw t.mem hhi hi).trans (mr.tab .t i hi)) (fun i hi => (entry hw t.mem chi hi).trans (mr.tab .u i hi)) o⟩, h5, h6, h7⟩
+  · have f88 := fp_at (v := v) (off := 88) (by omega)
     have ew := e.wr
     have N {r : Region} (hr : r ∈ v.wr) (h1 : r.base.toNat ≤ x.toNat) (h2 : x.toNat < r.base.toNat + r.len) : False :=
       h r hr (by simp only [Region.Contains]; bv_omega)
@@ -159,17 +162,16 @@ theorem call_done (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v
     unfold Hid; rw [hq]; dsimp only [lay, World.env, world]
     rintro (⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩)
     · exact N (r := ⟨v.sp, q⟩) (by rw [ew]; simp [fr (by omega)]) h1 h2
-    · exact N (r := ⟨v.fp 80, 16⟩) (by rw [ew]; simp) (by rw [f80, up]; exact h1) (by rw [f80, up]; exact h2)
+    · exact N (r := ⟨v.fp 88, 16⟩) (by rw [ew]; simp) (by rw [f88, up]; exact h1) (by rw [f88, up]; exact h2)
     · exact N (r := ⟨hash, w * 65536⟩) (by rw [ew]; simp) h1 h2
     · exact N (r := ⟨chain, w * 65536⟩) (by rw [ew]; simp) h1 h2
-    · exact N (r := ⟨seqs, 768⟩) (by rw [ew]; simp) h1 h2
+    · exact N (r := ⟨seqs, 12 * room⟩) (by rw [ew]; simp) h1 h2
     · omega
 
 /-! ### `HPre` can be met: 15 zeros to search, with empty tables -/
 def exMem (p : Nat) : Mem := fun a => match a.toNat - p with
   | 65537 => 0xa0 | 65546 => 0x10 | 65554 => 0x20 | 65562 => 0x30     -- src = 40960, hash = 1048576, chain = 2097152, seqs = 3145728
-  | 65592 => 1 | 65600 => 1                                           -- sn = 1, depth = 1; from, si and anchor are 0
-  | 65608 => 255 | 65609 => 255 | 65610 => 255 | 65611 => 255 | 65612 => 255 | 65613 => 255 | 65614 => 255 | 65615 => 255   -- runAt = -1
+  | 65592 => 1 | 65600 => 3 | 65608 => 1 | 65616 => 12                -- sn = 1, longest = 3, depth = 1, room = 12; from, si and low are 0
   | _ => 0
 theorem ex_zero {p : Nat} (hp : p ≤ 1000) (n : Nat) : ∀ (a : Addr), 1048576 ≤ a.toNat → a.toNat + n ≤ 3145728 → ((exMem p).read a n).toNat = 0 := by
   intro a h1 h2

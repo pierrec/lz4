@@ -58,6 +58,7 @@ def trans (L : Layout A) (size : Tb → Nat) (feat : Feat → Bool) : Op A → O
   | .uxtw d a => two d a fun d a => .vg (.mov32 d (.reg a))
   | .uxth d a => two d a fun d a => .vg (.movzx16rq d a)
   | .ctz d => (reg d).map fun d => [.vg (.bitScan .bsf d d)]
+  | .clz d => (reg d).map fun d => [.vg (.bitScan .bsr d d), .vg (.alu .xor d (.imm 63))]
   | .cmp a s => alu L .cmp a a s
   | .cmpw a b => two a b fun a b => .vg (.alu32 .cmp a (.reg b))
   | .cmpm a m => (reg a).bind fun a => (Ea.op m).map fun m => [.vg (.alu32 .cmp a (.mem m))]

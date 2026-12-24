@@ -14,9 +14,6 @@ import (
 const (
 	winMask = 1<<16 - 1
 	prime   = 2654435761
-
-	seqs    = 64 // hcSeqs
-	seqSize = 12 // unsafe.Sizeof(hcSeq{})
 )
 
 func main() {
@@ -69,41 +66,66 @@ func hash(w, mul, h reg.GPVirtual) {
 	SHRL(U8(16), h.As32())
 }
 
+// firstByte replaces x, which is not zero, with the number of zero bytes at
+// its low end.
+func firstByte(x reg.GPVirtual) {
+	if Target() == "arm64" {
+		// BSFQ also keeps its destination if the source is zero, which takes
+		// two more instructions on arm64.
+		ARM64("RBIT %0, %1; CLZ %1, %1", []Op{x}, []Op{x})
+	} else {
+		BSFQ(x, x)
+	}
+	SHRQ(U8(3), x)
+}
+
+// lastByte is firstByte for the high end.
+func lastByte(x reg.GPVirtual) {
+	if Target() == "arm64" {
+		ARM64("CLZ %0, %1", []Op{x}, []Op{x})
+	} else {
+		BSRQ(x, x)
+		XORQ(U8(63), x)
+	}
+	SHRQ(U8(3), x)
+}
+
 // genNext emits nextGo. State that the chain walk does not use is kept in
 // stack slots, which arm64 promotes to registers.
 func (t table) genNext() {
 	TEXT(fmt.Sprintf("hcNext%d", t.bits), NOSPLIT,
-		fmt.Sprintf("func(src *byte, hash, chain *[65536]uint%d, seqs *[64][3]uint32, from, si, anchor, sn, depth, runAt int) (size, pos int)", t.bits))
-	Doc(fmt.Sprintf("hcNext%d is nextGo for %d-bit tables, but returns the size of the matches found.", t.bits, t.bits))
+		fmt.Sprintf("func(src *byte, hash, chain *[65536]uint%d, seqs *[3]uint32, from, si, low, sn, longest, depth, room int) (size, searched int)", t.bits))
+	Doc(fmt.Sprintf("hcNext%d is nextGo for %d-bit tables. It has room for room bytes of matches at seqs, and returns the size of those it put there.", t.bits, t.bits))
 
-	hashSlot, siSlot, anchorSlot, snSlot := AllocLocal(8), AllocLocal(8), AllocLocal(8), AllocLocal(8)
-	depthSlot, offsetSlot, maxLenSlot, seqSlot := AllocLocal(8), AllocLocal(8), AllocLocal(8), AllocLocal(8)
+	siSlot, lowSlot, seqSlot := AllocLocal(8), AllocLocal(8), AllocLocal(8)
+	maxLenSlot, maxBackSlot := AllocLocal(8), AllocLocal(8)
+	bestSlot, backSlot, offsetSlot := AllocLocal(8), AllocLocal(8), AllocLocal(8)
 
-	src, hashT, chain, si := GP64(), GP64(), GP64(), GP64()
+	src, chain, si := GP64(), GP64(), GP64()
 	Load(Param("src"), src)
-	Load(Param("hash"), hashT)
 	Load(Param("chain"), chain)
 	Load(Param("si"), si)
-	MOVQ(hashT, hashSlot)
 	for _, p := range []struct {
 		name string
 		slot Mem
-	}{{"anchor", anchorSlot}, {"sn", snSlot}, {"depth", depthSlot}, {"seqs", seqSlot}} {
+	}{{"low", lowSlot}, {"longest", bestSlot}, {"seqs", seqSlot}} {
 		r := GP64()
 		Load(Param(p.name), r)
 		MOVQ(r, p.slot)
 	}
-	CMPQ(si, snSlot)
-	JGE(LabelRef("end"))
-
 	from := GP64()
+	{
+		zero := GP64()
+		XORQ(zero, zero)
+		MOVQ(zero, offsetSlot)
+	}
 	Load(Param("from"), from)
-	Label("index")
 	CMPQ(from, si)
 	JGE(LabelRef("search"))
+	Label("add")
 	{
-		MOVQ(hashSlot, hashT)
-		mul := GP64()
+		hashT, mul := GP64(), GP64()
+		Load(Param("hash"), hashT)
 		MOVL(U32(prime), mul.As32())
 		Label("insert")
 		h, prev := GP64(), GP64()
@@ -122,43 +144,35 @@ func (t table) genNext() {
 	cand, tail := GP64(), GP64()
 	{
 		mul, h, ht := GP64(), GP64(), GP64()
-		MOVQ(hashSlot, ht)
+		Load(Param("hash"), ht)
 		MOVL(U32(prime), mul.As32())
 		MOVL(Mem{Base: src, Index: si, Scale: 1}, tail.As32())
 		hash(tail, mul, h)
 		t.load(ht, h, cand)
-		Comment("A position with a candidate that starts with 4 equal bytes may start a run.")
-		TESTQ(cand, cand)
-		JZ(LabelRef("add"))
-		rot := GP64()
-		MOVL(tail.As32(), rot.As32())
-		ROLL(U8(8), rot.As32())
-		CMPL(rot.As32(), tail.As32())
-		JEQ(LabelRef("run"))
-		Label("add")
 		t.store(si, ht, h)
 		t.store(cand, chain, t.slot(si))
 	}
 	MOVQ(si, siSlot)
 	TESTQ(cand, cand)
 	JZ(LabelRef("miss"))
-	var low reg.GPVirtual
-	if t.bits == 32 {
-		Comment("Candidates must be above low = max(si-65536, 0).")
-		low = GP64()
-		zero := GP64()
-		XORQ(zero, zero)
-		MOVQ(si, low)
-		SUBQ(U32(winMask+1), low)
-		CMOVQLT(zero, low)
-		CMPQ(cand, low)
+	Comment("Candidates must be above bound = max(si-65536, 0).")
+	bound := GP64()
+	if t.bits == 16 {
+		XORQ(bound, bound)
+	} else {
+		z := GP64()
+		XORQ(z, z)
+		MOVQ(si, bound)
+		SUBQ(U32(winMask+1), bound)
+		CMOVQLT(z, bound)
+		CMPQ(cand, bound)
 		JBE(LabelRef("miss"))
 	}
 
 	Comment("maxLen = (sn - si + 7) &^ 7.")
 	{
 		m := GP64()
-		MOVQ(snSlot, m)
+		Load(Param("sn"), m)
 		SUBQ(si, m)
 		ADDQ(U8(7), m)
 		ANDQ(I8(-8), m)
@@ -169,11 +183,24 @@ func (t table) genNext() {
 	// starts the next one first. A candidate can only improve on the match
 	// if it has the 4 bytes that end at the current match length, tail, so
 	// one compare rejects most. They are at cand+srcEnd in the candidate.
-	tries, cur, srcEnd, mLen, next := GP64(), GP64(), GP64(), GP64(), GP64()
-	MOVQ(depthSlot, tries)
+	tries, cur, srcEnd, next := GP64(), GP64(), GP64(), GP64()
+	Load(Param("depth"), tries)
 	LEAQ(Mem{Base: src, Index: si, Scale: 1}, cur)
 	MOVQ(src, srcEnd)
-	XORQ(mLen, mLen)
+	Comment("maxBack = si - low, and end = longest - maxBack - 3, if positive.")
+	{
+		m, end := GP64(), GP64()
+		MOVQ(lowSlot, end)
+		MOVQ(si, m)
+		SUBQ(end, m)
+		MOVQ(m, maxBackSlot)
+		MOVQ(bestSlot, end)
+		SUBQ(U8(3), end)
+		SUBQ(m, end)
+		JLE(LabelRef("walk"))
+		ADDQ(end, srcEnd)
+		MOVL(Mem{Base: cur, Index: end, Scale: 1}, tail.As32())
+	}
 
 	Label("walk")
 	t.load(chain, t.slot(cand), next)
@@ -183,56 +210,75 @@ func (t table) genNext() {
 	MOVQ(next, cand)
 	DECQ(tries)
 	JZ(LabelRef("walked"))
-	if t.bits == 16 {
-		TESTQ(cand, cand)
-		JNZ(LabelRef("walk"))
-	} else {
-		CMPQ(cand, low)
-		JA(LabelRef("walk"))
-	}
+	CMPQ(cand, bound)
+	JA(LabelRef("walk"))
 
 	Label("walked")
-	TESTQ(mLen, mLen)
-	JNZ(LabelRef("found"))
+	{
+		off := GP64()
+		MOVQ(offsetSlot, off)
+		TESTQ(off, off)
+		JNZ(LabelRef("found"))
+	}
 
 	Label("miss")
-	Comment("si += 1 + (si-anchor)>>7.")
-	skip := GP64()
-	MOVQ(siSlot, si)
-	MOVQ(si, skip)
-	SUBQ(anchorSlot, skip)
-	SHRQ(U8(7), skip)
-	LEAQ(Mem{Base: si, Index: skip, Scale: 1, Disp: 1}, si)
-	CMPQ(si, snSlot)
-	JL(LabelRef("search"))
-
-	Label("end")
-	size, first := GP64(), GP64()
-	Load(Param("seqs"), first)
-	MOVQ(seqSlot, size)
-	SUBQ(first, size)
-	Store(size, Return("size"))
-	Store(si, Return("pos"))
-	RET()
-
-	Label("run")
-	runAt := GP64()
-	Load(Param("runAt"), runAt)
-	CMPQ(si, runAt)
-	JEQ(LabelRef("add"))
-	if t.bits == 32 {
-		Comment("Out of the window, so not a candidate.")
-		d := GP64()
-		MOVQ(si, d)
-		SUBQ(cand, d)
-		CMPQ(d, U32(winMask+1))
-		JGE(LabelRef("add"))
+	{
+		longest := GP64()
+		MOVQ(siSlot, si)
+		MOVQ(bestSlot, longest)
+		CMPQ(longest, U8(3))
+		JNE(LabelRef("none"))
+		Comment("si += 1 + (si-low)>>7.")
+		skip, end := GP64(), GP64()
+		MOVQ(si, skip)
+		SUBQ(lowSlot, skip)
+		SHRQ(U8(7), skip)
+		LEAQ(Mem{Base: si, Index: skip, Scale: 1, Disp: 1}, si)
+		Load(Param("sn"), end)
+		CMPQ(si, end)
+		JL(LabelRef("search"))
 	}
-	JMP(LabelRef("end"))
+	Label("none")
+	{
+		r, q := GP64(), GP64()
+		MOVQ(siSlot, r)
+		Store(r, Return("searched"))
+		MOVQ(seqSlot, r)
+		Load(Param("seqs"), q)
+		SUBQ(q, r)
+		Store(r, Return("size"))
+		RET()
+	}
 
 	Label("compare")
-	ml, diff := GP64(), GP64()
-	ADDQ(src, cand)
+	Comment("Most matches end within 8 bytes, both ways. Compare those first, without loops: few candidates are better.")
+	ml, diff, total, backN := GP64(), GP64(), GP64(), GP64()
+	{
+		CMPQ(cand, U8(8))
+		JB(LabelRef("first"))
+		LEAQ(Mem{Base: src, Index: cand, Scale: 1}, cand)
+		before, b := GP64(), GP64()
+		MOVQ(Mem{Base: cand}, diff)
+		XORQ(Mem{Base: cur}, diff)
+		JZ(LabelRef("long"))
+		MOVQ(Mem{Base: cand, Disp: -8}, before)
+		XORQ(Mem{Base: cur, Disp: -8}, before)
+		JZ(LabelRef("long"))
+		firstByte(diff)
+		lastByte(before)
+		MOVQ(diff, ml)
+		MOVQ(maxBackSlot, b)
+		CMPQ(before, b)
+		CMOVQLT(before, b)
+		LEAQ(Mem{Base: ml, Index: b, Scale: 1}, total)
+		CMPQ(total, bestSlot)
+		JBE(LabelRef("reject"))
+		MOVQ(b, backN)
+		JMP(LabelRef("better"))
+	}
+	Label("first")
+	LEAQ(Mem{Base: src, Index: cand, Scale: 1}, cand)
+	Label("long")
 	XORQ(ml, ml)
 	Label("compare8")
 	MOVQ(Mem{Base: cand, Index: ml, Scale: 1}, diff)
@@ -241,66 +287,133 @@ func (t table) genNext() {
 	ADDQ(U8(8), ml)
 	CMPQ(ml, maxLenSlot)
 	JB(LabelRef("compare8"))
-
-	Comment("No other candidate can be longer.")
-	MOVQ(ml, mLen)
-	full := GP64()
-	MOVQ(cur, full)
-	SUBQ(cand, full)
-	MOVQ(full, offsetSlot)
-
-	Label("found")
-	seq, off, end := GP64(), GP64(), GP64()
-	MOVQ(seqSlot, seq)
-	MOVQ(offsetSlot, off)
-	MOVQ(siSlot, from)
-	MOVL(from.As32(), Mem{Base: seq})
-	MOVL(mLen.As32(), Mem{Base: seq, Disp: 4})
-	MOVL(off.As32(), Mem{Base: seq, Disp: 8})
-	ADDQ(U8(seqSize), seq)
-	MOVQ(seq, seqSlot)
-	LEAQ(Mem{Base: from, Index: mLen, Scale: 1}, si)
-	MOVQ(si, anchorSlot)
-	INCQ(from)
-	if t.bits == 32 {
-		Comment("from = max(from, si-65536): the rest is out of the window.")
-		w := GP64()
-		MOVQ(si, w)
-		SUBQ(U32(winMask+1), w)
-		CMPQ(w, from)
-		CMOVQGT(w, from)
-	}
-	Load(Param("seqs"), end)
-	ADDQ(U32(seqs*seqSize), end)
-	CMPQ(seq, end)
-	JEQ(LabelRef("end"))
-	CMPQ(si, snSlot)
-	JL(LabelRef("index"))
-	JMP(LabelRef("end"))
+	JMP(LabelRef("backward"))
 
 	Label("differ")
-	if Target() == "arm64" {
-		// BSFQ also keeps its destination if the source is zero, which takes
-		// two more instructions on arm64. The source is never zero here.
-		ARM64("RBIT %0, %1; CLZ %1, %1", []Op{diff}, []Op{diff})
-	} else {
-		BSFQ(diff, diff)
-	}
-	SHRQ(U8(3), diff)
+	firstByte(diff)
 	ADDQ(diff, ml)
-	CMPQ(ml, mLen)
+	most := GP64()
+	MOVQ(maxBackSlot, most)
+	ADDQ(ml, most)
+	CMPQ(most, bestSlot)
 	JBE(LabelRef("reject"))
-	MOVQ(ml, mLen)
-	offset := GP64()
-	MOVQ(cur, offset)
-	SUBQ(cand, offset)
-	MOVQ(offset, offsetSlot)
-	MOVL(Mem{Base: cur, Index: ml, Scale: 1, Disp: -3}, tail.As32())
-	LEAQ(Mem{Base: src, Index: ml, Scale: 1, Disp: -3}, srcEnd)
-	JMP(LabelRef("reject"))
+
+	Label("backward")
+	Comment("Extend the match back by up to min(maxBack, cand) bytes. left is what remains of them.")
+	// cand and cur are pointers here, and go back with the match.
+	left := GP64()
+	{
+		c := GP64()
+		MOVQ(cand, c)
+		SUBQ(src, c)
+		MOVQ(maxBackSlot, left)
+		CMPQ(c, left)
+		CMOVQLT(c, left)
+	}
+	Label("back8")
+	{
+		CMPQ(left, U8(8))
+		JB(LabelRef("back1"))
+		MOVQ(Mem{Base: cand, Disp: -8}, diff)
+		XORQ(Mem{Base: cur, Disp: -8}, diff)
+		JNZ(LabelRef("backDiffer"))
+		SUBQ(U8(8), cand)
+		SUBQ(U8(8), cur)
+		SUBQ(U8(8), left)
+		JMP(LabelRef("back8"))
+	}
+	Label("backDiffer")
+	{
+		lastByte(diff)
+		SUBQ(diff, cand)
+		SUBQ(diff, cur)
+		JMP(LabelRef("backDone"))
+	}
+	Label("back1")
+	TESTQ(left, left)
+	JZ(LabelRef("backDone"))
+	Label("backByte")
+	{
+		b, c := GP64(), GP64()
+		MOVBQZX(Mem{Base: cand, Disp: -1}, b)
+		MOVBQZX(Mem{Base: cur, Disp: -1}, c)
+		CMPQ(b, c)
+		JNE(LabelRef("backDone"))
+		DECQ(cand)
+		DECQ(cur)
+		DECQ(left)
+		JNZ(LabelRef("backByte"))
+	}
+	Label("backDone")
+	{
+		Comment("backN = src + si - cur. Move cand and cur forward again.")
+		MOVQ(siSlot, backN)
+		ADDQ(src, backN)
+		SUBQ(cur, backN)
+		ADDQ(backN, cand)
+		ADDQ(backN, cur)
+		LEAQ(Mem{Base: ml, Index: backN, Scale: 1}, total)
+		CMPQ(total, bestSlot)
+		JBE(LabelRef("reject"))
+	}
+	Label("better")
+	{
+		MOVQ(total, bestSlot)
+		MOVQ(backN, backSlot)
+		off := GP64()
+		MOVQ(cur, off)
+		SUBQ(cand, off)
+		MOVQ(off, offsetSlot)
+		CMPQ(ml, maxLenSlot)
+		JAE(LabelRef("found"))
+		SUBQ(U8(3), total)
+		SUBQ(maxBackSlot, total)
+		JLE(LabelRef("reject"))
+		MOVL(Mem{Base: cur, Index: total, Scale: 1}, tail.As32())
+		LEAQ(Mem{Base: src, Index: total, Scale: 1}, srcEnd)
+		JMP(LabelRef("reject"))
+	}
+
+	Label("found")
+	Comment("Go on after the match, unless there is no more room or it ends too close to the end.")
+	{
+		q, v, w := GP64(), GP64(), GP64()
+		MOVQ(seqSlot, q)
+		MOVQ(siSlot, si)
+		LEAQ(Mem{Base: si, Disp: 1}, from)
+		SUBQ(backSlot, si)
+		MOVL(si.As32(), Mem{Base: q})
+		MOVQ(bestSlot, v)
+		MOVL(v.As32(), Mem{Base: q, Disp: 4})
+		ADDQ(v, si)
+		MOVQ(offsetSlot, v)
+		MOVL(v.As32(), Mem{Base: q, Disp: 8})
+		ADDQ(U8(12), q)
+		MOVQ(q, seqSlot)
+		Load(Param("seqs"), v)
+		SUBQ(v, q)
+		Load(Param("room"), w)
+		CMPQ(q, w)
+		JAE(LabelRef("none"))
+		Load(Param("sn"), w)
+		CMPQ(si, w)
+		JGE(LabelRef("none"))
+		MOVQ(si, lowSlot)
+		MOVL(U32(3), v.As32())
+		MOVQ(v, bestSlot)
+		XORQ(v, v)
+		MOVQ(v, offsetSlot)
+		if t.bits == 32 {
+			Comment("from = max(from, si-65536).")
+			LEAQ(Mem{Base: si, Disp: -(winMask + 1)}, v)
+			CMPQ(from, v)
+			CMOVQLT(v, from)
+		}
+		JMP(LabelRef("add"))
+	}
 
 	// This aligns the function to 64 bytes, so that where the linker puts it
-	// does not move its loops across cache lines. At the end, after a jump,
+	// does not move its loops across cache lines. At the end, after a return,
 	// the padding moves no instructions and never executes.
 	PCALIGN(U8(64))
 }

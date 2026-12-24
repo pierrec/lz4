@@ -187,10 +187,10 @@ func (c *CompressorCCompat) CompressBlock(src, dst []byte) (int, error) {
 // reference implementation's high compression algorithms, and produces the
 // same output as its LZ4_compress_HC at each level.
 //
-// Compared with CompressorHC, it compresses more at levels 3 and up, because
-// it compares overlapping matches before choosing one (levels 3 to 9) or
-// searches for the cheapest sequence of matches (levels 10 to 12); level 2
-// is a faster mode that compresses less.
+// Its higher levels compress slightly more than CompressorHC, because they
+// search deeper for matches (up to level 9) or search for the cheapest
+// sequence of them (levels 10 to 12). Level 2 is a faster mode that
+// compresses less.
 //
 // A CompressorCCompatHC is not safe for concurrent use by multiple goroutines.
 //
@@ -229,10 +229,13 @@ func (c *CompressorCCompatHC) CompressBlock(src, dst []byte) (int, error) {
 //
 // Use a Writer to compress into the LZ4 stream format.
 type CompressorHC struct {
-	// Level is the maximum search depth for compression, such as Level1 to
-	// Level9; 0 means no maximum. CCompatLevel2 to CCompatLevel12 are not
-	// depths: here they mean depths of 2 to 12, which compress poorly.
-	// CompressorCCompatHC takes them.
+	// Level is Level1 to Level9; 0 means Level9. A value below Level1 is
+	// instead a maximum search depth, without looking ahead: small ones are
+	// fast and compress less, and ones up to 511 are slow, but compress data
+	// with only a few distinct byte values, such as DNA, better than Level9.
+	//
+	// So CCompatLevel2 to CCompatLevel12 mean depths of 2 to 12 here, which
+	// compress poorly. CompressorCCompatHC takes them.
 	Level CompressionLevel
 	c     lz4block.CompressorHC
 }

@@ -10,8 +10,8 @@ if dec:
     A=fp('0:dst_base=dstBase 1:dst_len=dstLen 3:src_base=srcBase 4:src_len=srcLen 6:dict_base=dictBase 7:dict_len=dictLen'); RS=fp('9:ret=o0')
     FR='mto mfrom mlen k0 k1 k2 k3 k4 k5 k6 k7 one tail'.split()   # `slots` in Lz4/Decode/Machine.lean
 elif hc:
-    TEXT={'hcNext16':'$64-96','hcNext32':'$64-96'}; DEF={'hcNext16':'code16','hcNext32':'code32'}
-    A=fp('0:src 1:hash 2:chain 3:seqs 4:from=from_ 5:si 6:anchor 7:sn 8:depth 9:runAt'); RS=fp('10:size=o0 11:pos=o1')
+    TEXT={'hcNext16':'$64-104','hcNext32':'$64-104'}; DEF={'hcNext16':'code16','hcNext32':'code32'}
+    A=fp('0:src 1:hash 2:chain 3:seqs 4:from=from_ 5:si 6:low 7:sn 8:longest 9:depth 10:room'); RS=fp('11:size=o0 12:searched=o1')
 else:
     TEXT={'compressBlockChunk':'$64-120'}; DEF={'compressBlockChunk':'code'}
     A=fp('0:dst_base=dstBase 1:dst_len=dstLen 3:src_base=srcBase 4:src_len=srcLen 6:table 7:inUse 8:si 9:stop 10:di 11:anchor'); RS=fp('12:nextSi=o0 13:nextDi=o1 14:nextAnchor=o2')
@@ -30,26 +30,26 @@ def table(o,w):
     if dec or not m: return None
     t='u' if m[1]==U else 't'; assert w==int(m[3] or 2**int(m[4])) and w==(W if hc else dict(t=2,u=4)[t]),o
     return f'.{t}',r(m[1])+' '+r(m[2])
+def listed(o,s): m=re.fullmatch(r'(\d*)\((\w+)\)',o); assert hc and m and m[2]==('SI' if x86 else 'R5'),o; return f'.qput {r(m[2])} {int(m[1] or 0)} {r(s)}'
 get=lambda t,d:f'.tget {t[0]} {r(d)} {t[1]}'
 put=lambda t,s:f'.tput {t[0]} {t[1]} {r(s)}'
-def listed(o,s): m=re.fullmatch(r'(\d*)\((\w+)\)',o); assert hc and m and m[2]==('CX' if x86 else 'R20'),o; return f'.qput {r(m[2])} {int(m[1] or 0)} {r(s)}'
 
 if x86:
     regs='AX BX CX DX SI DI R8 R9 R10 R11 R12 R13 R14'.split()
     def r(x): assert x in regs,x; return '.'+x.lower()
-    S=dict(zip(range(0,104,8),FR if dec else ('hash pos anc sn depth off mx ptr' if hc else 'ptr end_ sn anc off mb ll stop').split()))
+    S=dict(zip(range(0,104,8),FR if dec else ('pos anc ptr mx mb best back off' if hc else 'ptr end_ sn anc off mb ll stop').split()))
     def slot(o): m=re.fullmatch(r'(\d*)\(SP\)',o); return '.'+S[int(m[1] or 0)] if m else None
-    U='DX'
+    U='CX' if hc else 'DX'
     C=dict(JB='b',JCS='b',JAE='ae',JA='a',JBE='be',JE='e',JEQ='e',JZ='e',JNE='ne',JNZ='ne',JG='g',JLE='le',JL='l',JGE='ge')
 else:
     N=dict(zip([0,1,2,3,5,6,7,8,9,10],'ax cx dx bx si di r8 r9 r10 r11'.split()))
     N|={6:'r8',7:'r9',8:'di',9:'r14',10:'r10',11:'r11',12:'r12',13:'r13'} if dec else \
-      {11:'r12',12:'r13',19:'sn',20:'ptr',21:'pos',22:'off',23:'anc',24:'mx',25:'depth',26:'hash'} if hc else \
+      {1:'cx',2:'dx',5:'si',6:'di',7:'r8',8:'r9',9:'r10',10:'r11',11:'r12',12:'r13',13:'r14',19:'best',20:'pos',21:'mb',22:'off',23:'ptr',24:'mx',25:'back',26:'anc'} if hc else \
       {4:'r4',11:'one',12:'r12',13:'r13',14:'r14',19:'anc',20:'sn',21:'ptr',22:'off',23:'mb',24:'ll',25:'stop',26:'end_'}
     S=dict(zip(range(8,112,8),FR)) if dec else {}
     def slot(o): m=re.fullmatch(r'(\d*)\(RSP\)',o); return '.'+S[int(m[1] or 0)] if m else None
     def r(x): m=re.fullmatch(r'R(\d+)',x); assert m and int(m[1]) in N,x; return '.'+N[int(m[1])]
-    U='R2'; SC=('R15','R16')
+    U='R1' if hc else 'R2'; SC=('R15','R16')
     C=dict(BLO='b',BHS='ae',BHI='a',BLS='be',BEQ='e',BNE='ne',BGT='g',BLE='le',BLT='l',BGE='ge')
     def pair(o): m=re.fullmatch(r'\((F\d), (F\d)\)',o); assert m,o; return F(m[1]),F(m[2])
 
@@ -62,6 +62,7 @@ def amd64(b,k):
         s,d=b[k][1][0],b[k+2][1][1]; assert s[0]==d[0]=='(' and b[k:k+4]==[(o,[s,'Y0']),(o,['32'+s,'Y1']),(o,['Y0',d]),(o,['Y1','32'+d])],b[k:k+4]
         return f'.copy64 {r(d[1:-1])} {r(s[1:-1])}',4
     if o=='BYTE': assert b[k:k+4]==[('BYTE',['$0x0f']),('BYTE',['$0x0d']),('BYTE',['$0x8f']),('LONG',['$512'])],b[k:k+4]; return '.prefetchw',4
+    if o=='BSRQ': assert s==d and b[k+1]==('XORQ',['$0x3f',d]),b[k:k+2]; return f'.clz {r(d)}',2
     if o=='VZEROUPPER': return one('.vzeroupper')
     if o=='CMPB': assert d=='$0'; return one(f".feat .{ {'·hasAVX2(SB)':'avx2','·hasPrefetchW(SB)':'pfw'}[s]}")
     if o=='MOVQ':
@@ -117,6 +118,7 @@ def arm64(b,k):
     if d in SC and o=='MOVD' and slot(n[1][1]): assert s[0]=='$' and n[0]=='MOVD' and n[1][0]==d; return f'.mov {slot(n[1][1])} {src(s)}',2
     if d in SC and o=='MOVD': assert s[0]=='$' and n[0]=='MOVB' and n[1][0]==d; return f'.st 1 {adr(n[1][1])} {src(s)}',2
     if o=='RBIT': assert s==d and n==('CLZ',[d,d]); return f'.ctz {r(d)}',2
+    if o=='CLZ': assert s==d; return one(f'.clz {r(d)}')
     if o=='LSLW':
         assert r(a[1])=='.one'
         if n[0]=='TSTW': w=n[1][0]; q,e=n2; assert n[1]==[w,d] and q=='CSEL' and e[0]=='EQ' and e[2]==e[3] and b[k+3]==('ORRW',[d,w,w]),b[k:k+4]; return f'.seen {r(e[3])} {r(e[1])} {r(w)} {r(s)} (some {r(d)})',4

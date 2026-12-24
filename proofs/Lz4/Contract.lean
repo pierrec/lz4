@@ -150,14 +150,7 @@ structure EDone (v t : Call) (dst src tab use : Addr) (dlen slen stop : Nat) : P
     | none => dlen < Enc.bound slen
   keeps : v.Keeps 0 t
 
-/-! ### `hcNext16` and `hcNext32(src *byte, hash, chain *[65536]uintW, seqs *[64]hcSeq, from, si, anchor, sn, depth, runAt int) (int, int)` -/
-open Hc (Match Matches Tabs lim) in
-/-- What a call has to have done, as in `NextOk`: the matches `ml`, where it stopped, and the tables. -/
-def Meets (src : List (BitVec 8)) (si anchor sn : Nat) (runAt : Int) (ml : List Match) (pos : Nat) (t : Tabs) : Prop :=
-  ∃ e, ml.length ≤ 64 ∧ Matches src anchor ml e ∧ e ≤ pos ∧ si ≤ pos ∧ (ml ≠ [] → si < pos) ∧ pos ≤ 2 * src.length ∧
-    (sn ≤ pos ∨ (ml.length = 64 ∧ pos = e) ∨ (ml.length < 64 ∧ (pos : Int) ≠ runAt)) ∧
-    (pos < sn → ∃ S, t.Ok S (lim ml pos))
-
+/-! ### `hcNext16` and `hcNext32(src *byte, hash, chain *[65536]uintW, seqs *hcSeq, from, si, low, sn, longest, depth, room int) (size, searched int)` -/
 /-- The tables in memory, with entries of `w` bytes. -/
 def tabsOf (w : Nat) (m : Mem) (hash chain : Addr) : Hc.Tabs where
   hash h := (m.read (hash + BitVec.ofNat 64 (w * h)) w).toNat
@@ -167,52 +160,58 @@ def seqsOf (m : Mem) (seqs : Addr) (k : Nat) : List Hc.Match := (List.range k).m
   ⟨(m.read (seqs + BitVec.ofNat 64 (4 * (3 * i))) 4).toNat, (m.read (seqs + BitVec.ofNat 64 (4 * (3 * i + 1))) 4).toNat,
     (m.read (seqs + BitVec.ofNat 64 (4 * (3 * i + 2))) 4).toNat⟩
 
-/-- What `hcNext16` (`w` is 2) or `hcNext32` (`w` is 4) is given. `start` is its argument `from`. -/
-structure HPre (w : Nat) (v : Call) (src hash chain seqs : Addr) (slen start si anchor sn depth : Nat) (runAt : BitVec 64) : Prop where
-  rd : v.rd = [⟨src, slen⟩, ⟨v.fp 0, 80⟩]
-  wr : v.wr = [⟨hash, w * 65536⟩, ⟨chain, w * 65536⟩, ⟨seqs, 768⟩] ++ v.frame ++ [⟨v.fp 80, 16⟩]
+/-- What `hcNext16` (`w` is 2) or `hcNext32` (`w` is 4) is given. `start` is its argument `from`, and its argument `room` is the size of
+`room` matches. -/
+structure HPre (w : Nat) (v : Call) (src hash chain seqs : Addr) (slen start si low sn longest depth room : Nat) : Prop where
+  rd : v.rd = [⟨src, slen⟩, ⟨v.fp 0, 88⟩]
+  wr : v.wr = [⟨hash, w * 65536⟩, ⟨chain, w * 65536⟩, ⟨seqs, 12 * room⟩] ++ v.frame ++ [⟨v.fp 88, 16⟩]
   a0 : v.word 0 = src
   a8 : v.word 8 = hash
   a16 : v.word 16 = chain
   a24 : v.word 24 = seqs
   a32 : v.word 32 = BitVec.ofNat 64 start
   a40 : v.word 40 = BitVec.ofNat 64 si
-  a48 : v.word 48 = BitVec.ofNat 64 anchor
+  a48 : v.word 48 = BitVec.ofNat 64 low
   a56 : v.word 56 = BitVec.ofNat 64 sn
-  a64 : v.word 64 = BitVec.ofNat 64 depth
-  a72 : v.word 72 = runAt
+  a64 : v.word 64 = BitVec.ofNat 64 longest
+  a72 : v.word 72 = BitVec.ofNat 64 depth
+  a80 : v.word 80 = BitVec.ofNat 64 (12 * room)
   /-- What `NextOk` assumes. -/
   max : slen ≤ if w = 2 then 65536 else 2147483647
   sn' : sn + 14 ≤ slen
   tabs : ∃ S, (tabsOf w v.mem hash chain).Ok S start
   st : start ≤ si
-  an : anchor ≤ si
-  si' : si ≤ 2 * slen
+  lo : low ≤ si
+  si' : si < sn
+  l3 : 3 ≤ longest
+  l5 : low + longest + 5 ≤ slen
   d1 : 1 ≤ depth
+  r1 : 1 ≤ room
+  r2 : longest ≠ 3 → room = 1
   /-- `depth` is a Go `int`. -/
   d2 : depth < 2 ^ 63
   /-- User addresses. -/
   shi : src.toNat + slen < 2 ^ 48
   hhi : hash.toNat + w * 65536 < 2 ^ 63
   chi : chain.toNat + w * 65536 < 2 ^ 63
-  qhi : seqs.toNat + 768 < 2 ^ 63
-  sphi : v.sp.toNat + v.up + 96 < 2 ^ 63
+  qhi : seqs.toNat + 12 * room < 2 ^ 63
+  sphi : v.sp.toNat + v.up + 104 < 2 ^ 63
   /-- `src`, the tables, the list and the stack in use are all apart. -/
   hs : Region.Disjoint ⟨hash, w * 65536⟩ ⟨src, slen⟩
   cs : Region.Disjoint ⟨chain, w * 65536⟩ ⟨src, slen⟩
-  qs : Region.Disjoint ⟨seqs, 768⟩ ⟨src, slen⟩
+  qs : Region.Disjoint ⟨seqs, 12 * room⟩ ⟨src, slen⟩
   hc : Region.Disjoint ⟨hash, w * 65536⟩ ⟨chain, w * 65536⟩
-  hq : Region.Disjoint ⟨hash, w * 65536⟩ ⟨seqs, 768⟩
-  cq : Region.Disjoint ⟨chain, w * 65536⟩ ⟨seqs, 768⟩
-  ks : Region.Disjoint ⟨v.sp, v.up + 96⟩ ⟨src, slen⟩
-  kh : Region.Disjoint ⟨v.sp, v.up + 96⟩ ⟨hash, w * 65536⟩
-  kc : Region.Disjoint ⟨v.sp, v.up + 96⟩ ⟨chain, w * 65536⟩
-  kq : Region.Disjoint ⟨v.sp, v.up + 96⟩ ⟨seqs, 768⟩
+  hq : Region.Disjoint ⟨hash, w * 65536⟩ ⟨seqs, 12 * room⟩
+  cq : Region.Disjoint ⟨chain, w * 65536⟩ ⟨seqs, 12 * room⟩
+  ks : Region.Disjoint ⟨v.sp, v.up + 104⟩ ⟨src, slen⟩
+  kh : Region.Disjoint ⟨v.sp, v.up + 104⟩ ⟨hash, w * 65536⟩
+  kc : Region.Disjoint ⟨v.sp, v.up + 104⟩ ⟨chain, w * 65536⟩
+  kq : Region.Disjoint ⟨v.sp, v.up + 104⟩ ⟨seqs, 12 * room⟩
 
 /-- What it promises. -/
-structure HDone (w : Nat) (v t : Call) (src hash chain seqs : Addr) (slen si anchor sn : Nat) (runAt : BitVec 64) : Prop where
-  /-- The first result is the size of `k` matches, and the second is where it stopped. -/
-  result : ∃ k, t.word 80 = BitVec.ofNat 64 (12 * k) ∧
-    Meets (bytes v.mem src slen) si anchor sn runAt.toInt (seqsOf t.mem seqs k) (t.word 88).toNat (tabsOf w t.mem hash chain)
+structure HDone (w : Nat) (v t : Call) (src hash chain seqs : Addr) (slen si low sn longest room : Nat) : Prop where
+  /-- As in `NextOk`. The first result is the size of `k` matches. -/
+  result : ∃ k, t.word 88 = BitVec.ofNat 64 (12 * k) ∧
+    Hc.Found.Ok (bytes v.mem src slen) si low sn longest room ⟨seqsOf t.mem seqs k, (t.word 96).toNat, tabsOf w t.mem hash chain⟩
   keeps : v.Keeps 0 t
 end Lz4

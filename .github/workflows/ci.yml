@@ -171,6 +171,17 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
+      - name: test and fuzz with contract checks
+        # The lz4contract tag checks what proofs/ assumes of the Go code. These
+        # are the fuzzers that call the assembly the way the library does.
+        run: |
+          go vet -tags lz4contract ./...
+          go test -tags lz4contract ./...
+          go test -tags lz4contract -run '^$' -fuzz '^FuzzBlockRoundTrip$' -fuzztime 20s ./internal/lz4block
+          go test -tags lz4contract -run '^$' -fuzz '^FuzzCompressBlockDst$' -fuzztime 20s ./internal/lz4block
+          go test -tags lz4contract -run '^$' -fuzz '^FuzzCompressorCCompat$' -fuzztime 20s ./internal/lz4block
+          go test -tags lz4contract -run '^$' -fuzz '^FuzzReader$' -fuzztime 20s .
+          go test -tags lz4contract -run '^$' -fuzz '^FuzzFrameRoundTrip$' -fuzztime 20s .
       - name: fuzz
         run: |
           go test -run '^$' -fuzz '^FuzzBlockRoundTrip$' -fuzztime 20s ./internal/lz4block

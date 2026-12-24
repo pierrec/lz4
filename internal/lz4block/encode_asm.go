@@ -56,5 +56,6 @@ func compressChunk(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]u
 			inUse[h/32] |= 1 << (h % 32)
 		}
 	}
+	checkFast(dst, src, table, inUse, si, stop, di, anchor)
 	return compressBlockChunk(dst, src, table, inUse, si, stop, di, anchor)
 }

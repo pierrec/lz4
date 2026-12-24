@@ -35,7 +35,11 @@ A proof is worth no more than the statement it proves. Lean checks everything el
   systems build the same files, and `check.py` refuses conditions and macros in them.
 - The copies in Lean of the Go code, `Lz4/Go/Fast.lean` and `Lz4/Go/HC.lean`. Nothing checks them when the Go code changes.
 
-Not covered: the Go code that calls the assembly, dictionaries in the compressors, frames, xxHash, the 32-bit arm decoder, the
+No proof covers the Go code that calls the assembly. Tests and fuzzers with the `lz4contract` build tag check, in
+`internal/lz4block/contract_check.go`, that it gives each call what `Lz4/Contract.lean` assumes, but only on the inputs that they
+try. That nothing overlaps what the assembly writes is also up to the callers of the package.
+
+Also not covered: dictionaries in the compressors, frames, xxHash, the 32-bit arm decoder, the
 time that anything takes, Go's assembler for other versions of Go than the one that `check.py` ran with, and faults in Lean or in
 the processor.
 

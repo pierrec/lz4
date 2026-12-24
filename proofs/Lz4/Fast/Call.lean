@@ -22,7 +22,7 @@ theorem call_fx (l : Lay (lay p slots) v) (e : EPre v dst src tab use dlen slen 
     Fx (lay p slots) (world dst src tab use dlen slen si stop di anchor).env v.sp.toNat v.rd v.wr := by
   obtain ⟨up, fr, l⟩ := l
   have pq := l.pq
-  obtain ⟨rd, wr, _, _, _, _, _, _, _, _, _, _, _, _, _, dhi, shi, thi, uhi, sphi, _, dt, du, st, su, tu, kd, ks, kt, ku⟩ := e
+  obtain ⟨⟨rd, wr, _, _, _, _, _, _, dhi, shi, thi, uhi, sphi, _, dt, du, st, su, tu, kd, ks, kt, ku⟩, _, _, _, _, _, _, _⟩ := e
   generalize hq : (lay p slots).q = q at *
   dsimp only [lay] at up pq
   have f0 := fp_eq (v := v) (off := 0) (by omega); have f96 := fp_eq (v := v) (off := 96) (by omega)
@@ -95,7 +95,7 @@ theorem call_args (l : Lay (lay p slots) v) (e : EPre v dst src tab use dlen sle
 theorem call_pre (e : EPre v dst src tab use dlen slen si stop di anchor) {s : St} (hm : s.m = mm v.mem) (ht : s.t = fun h => le (mm v.mem) (tab.toNat + 2 * h) 2)
     (hu : s.u = fun h => le (mm v.mem) (use.toNat + 4 * h) 4) :
     Pre (world dst src tab use dlen slen si stop di anchor) (bytes v.mem src slen) (bytes v.mem dst di) (mm v.mem) s := by
-  have ⟨_, _, _, _, _, _, _, _, _, _, _, _, inv, lt, stop', dhi, shi, thi, uhi, _, ds, _, _, _, _, _, _, _, _, _⟩ := e
+  have ⟨⟨_, _, _, _, _, _, _, _, dhi, shi, thi, uhi, _, ds, _, _, _, _, _, _, _, _, _⟩, _, _, _, _, inv, lt, stop'⟩ := e
   have fits := inv.fits; have ia := inv.anchor
   simp only [stOf, bytes_length] at fits ia
   refine ⟨⟨by simp [world, bytes_length], fun i hi => ?_, by simp [world], by rw [bytes_length]; exact stop', shi, dhi, fun h => ?_, fun a h1 h2 h3 => ?_⟩, inv.seqs,
@@ -125,7 +125,7 @@ theorem call_done (l : Lay (lay p slots) v) (e : EPre v dst src tab use dlen sle
   obtain ⟨up, fr, _⟩ := l
   generalize hq : (lay p slots).q = q at fr
   dsimp only [lay] at up
-  have ⟨_, wr, _, _, _, _, _, _, _, _, _, _, _, _, _, dhi, shi, thi, uhi, sphi, _, _, _, _, _, _, _, _, _, _⟩ := e
+  have ⟨⟨_, wr, _, _, _, _, _, _, dhi, shi, thi, uhi, sphi, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, _, _, _, _⟩ := e
   obtain ⟨q1, q2⟩ := h
   have wd {off n} (h : off ≤ 112) (r : le (mm t.mem) (v.sp.toNat + p + off) 8 = n) : (t.word off).toNat = n := by
     rw [word_at (by rw [sp, tup]; omega), sp, tup, up]; exact r

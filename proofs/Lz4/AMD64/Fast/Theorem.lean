@@ -33,6 +33,7 @@ def exState : State where
 theorem ex_bytes : bytes (exMem 80 0x20) 40960 15 = List.replicate 15 0 := by decide
 theorem ex_pre : EPre (call exState) 32768 40960 1048576 2097152 32 15 0 1 0 0 := by
   constructor
+  case' toEAt => constructor
   case inv => exact ex_inv (by decide) ex_bytes
   all_goals first
     | rfl
@@ -44,6 +45,7 @@ example : Runs cpu vcode (fun t => ∃ s', resOf (call t) 32768 1048576 2097152 
 def exNil : State := { exState with mem := exMem 80 0, wr := [⟨32768, 32⟩, ⟨1048576, 131072⟩, ⟨0, 0⟩, ⟨65536, 64⟩, ⟨65712, 24⟩] }
 example : EPre (call exNil) 32768 40960 1048576 0 32 15 0 1 0 0 := by
   constructor
+  case' toEAt => constructor
   case inv => exact ex_inv_nil (by decide)
   all_goals first
     | rfl

@@ -65,7 +65,7 @@ for n in sorted(found.keys()|listed.keys()):
     if len(found[n])!=len(have): die(n,'has a function twice:',*found[n])
 print('functions: all assembly is proved, but for',*(f'{n} ({", ".join(fns)})' for n,fns in OTHERS.items()))
 
-THEOREMS=[f'Lz4.{a}.{t}' for a in ('AMD64','ARM64') for t in ('Decode.decodeBlock_vg','Fast.compress_vg','HC.hcNext16_vg','HC.hcNext32_vg')]+[
+THEOREMS=[f'Lz4.{a}.{t}' for a in ('AMD64','ARM64') for t in ('Decode.decodeBlock_vg','Fast.compress_vg','HC.hcNext16_vg','HC.hcNext32_vg','Decode.decodeBlock_go','Fast.compress_go','HC.hcNext16_go','HC.hcNext32_go')]+[
   'Lz4.Enc.compressBlock_ok','Lz4.Hc.compressBlockHC_ok']
 for p,_,fs in os.walk('Lz4'):
     for f in fs:

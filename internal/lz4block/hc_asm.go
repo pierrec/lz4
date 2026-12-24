@@ -16,6 +16,7 @@ func (t *hcTables[T]) next(src []byte, seqs []hcSeq, from, si, low, sn, longest,
 	const seqSize = int(unsafe.Sizeof(hcSeq{}))
 	from = max(from, si-winSize)
 	hash, chain := unsafe.Pointer(&t.hashTable), unsafe.Pointer(&t.chainTable)
+	checkHC(t, src, seqs, from, si, low, sn, longest, depth)
 	var size, searched int
 	// The size of T is a constant in each instantiation.
 	if unsafe.Sizeof(T(0)) == 2 {

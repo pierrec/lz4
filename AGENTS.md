@@ -12,7 +12,8 @@ README describes the package itself.
   caches results per package and does not notice edits to files excluded by
   build tags; use a fresh `GOCACHE` to confirm a stale-looking error.
 - `go test ./...` with and without `-tags noasm`, on every architecture whose
-  assembly changed.
+  assembly changed, and with `-tags lz4contract` when the Go code that calls it
+  changed.
 - Decoder changes: run the fuzzers CI runs (`.github/workflows/ci.yml`;
   `fuzz/README.md` describes them), also with `-tags noasm`, for longer than
   CI does.
@@ -151,8 +152,13 @@ README describes the package itself.
   - `nounsafe` selects the code without `unsafe` loads.
   - `purego` implies both, as elsewhere in the Go ecosystem. Gate new
     assembly on `!noasm && !purego`.
+  - `lz4contract` checks, before each call into the block assembly that has a
+    proof, what the proof assumes of the call. It is for tests and fuzzers. A
+    change to that Go code, or to `proofs/Lz4/Contract.lean`, may need one to
+    `internal/lz4block/contract_check.go`. Without the tag the checks are empty
+    functions, and must not change the machine code.
   - Every assembly or `unsafe` path needs a portable fallback.
   - CI runs the default and `noasm` builds, each with and without `-race`,
-    and `nounsafe` once.
+    and `nounsafe` and `lz4contract` once.
 - The library doesn't use cgo. `bench/` is a separate module that uses cgo
   to compare against liblz4.

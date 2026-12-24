@@ -22,6 +22,9 @@ Run one with, for example:
 go test -run '^$' -fuzz '^FuzzDecodeBlockDifferential$' -fuzztime 10m ./internal/lz4block
 ```
 
+Add `-tags lz4contract` to also check that the Go code calls the assembly as
+`proofs/` assumes. That is slower, and a violation ends the fuzzer's process.
+
 Inputs that make a fuzzer fail are saved under that package's
 `testdata/fuzz` and then run by `go test`. Some tests also read files from
 `corpus` directly.

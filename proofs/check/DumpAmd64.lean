@@ -17,7 +17,7 @@ def line : Lz4.Line VI Cond L → String
 /-- Of the first `n` labels, but for those that the architecture does not have. match.py stops at a jump to one that is not here. -/
 def dump (f : String) (n : Nat) (of : Nat → L) (code : L → List (Lz4.Line VI Cond L)) : IO Unit :=
   IO.print (s!"== {f}\n" ++ String.join (((List.range n).filter fun n => !(code (of n)).isEmpty).map fun n => s!"L {name (of n)}\n" ++ String.join ((code (of n)).map (line · ++ "\n"))))
-#eval dump "decodeBlock" 79 Lz4.Decode.Lab.ofNat (Decode.vcode true true)
+#eval dump "decodeBlock" 88 Lz4.Decode.Lab.ofNat (Decode.vcode true true)
 #eval dump "compressBlockChunk" 37 Lz4.Fast.Lab.ofNat Fast.vcode
 #eval dump "hcNext16" 15 Lz4.HC.Lab.ofNat HC.vcode16
 #eval dump "hcNext32" 15 Lz4.HC.Lab.ofNat HC.vcode32

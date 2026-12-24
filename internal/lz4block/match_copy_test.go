@@ -402,7 +402,8 @@ func TestMatchCopyRandomSequences(t *testing.T) {
 
 // TestMatchCopyDict decodes single matches that start in the dictionary and
 // either end there or continue into dst, for many distances and lengths.
-// The dictionary and src end at an inaccessible page, so over-reads fault.
+// The dictionary and src end at an inaccessible page, so over-reads fault. The
+// main loop takes only matches with room after them, hence the slack.
 func TestMatchCopyDict(t *testing.T) {
 	const dictLen = 2000
 	dict := guardedTail(t, dictLen)
@@ -442,14 +443,14 @@ func TestMatchCopyDict(t *testing.T) {
 
 				src := srcBuf[len(srcBuf)-buf.Len():]
 				copy(src, buf.Bytes())
-				dst := make([]byte, len(want))
-				if n := decodeBlock(dst, src, dict); n != len(want) {
-					t.Fatalf("lit=%d d=%d mlen=%d: decode returned %d, want %d", lit, d, mlen, n, len(want))
-				}
-				if !bytes.Equal(dst, want) {
+				for _, slack := range []int{0, 400} {
+					dst := make([]byte, len(want)+slack)
+					if n := decodeBlock(dst, src, dict); n != len(want) {
+						t.Fatalf("lit=%d d=%d mlen=%d slack=%d: decode returned %d, want %d", lit, d, mlen, slack, n, len(want))
+					}
 					for i := range want {
 						if dst[i] != want[i] {
-							t.Fatalf("lit=%d d=%d mlen=%d: first mismatch at byte %d of %d", lit, d, mlen, i, len(want))
+							t.Fatalf("lit=%d d=%d mlen=%d slack=%d: first mismatch at byte %d of %d", lit, d, mlen, slack, i, len(want))
 						}
 					}
 				}
@@ -558,7 +559,7 @@ func BenchmarkDecodeLongCopy(b *testing.B) {
 func TestShortcutBounds(t *testing.T) {
 	srcBuf, dstBuf := guardedTail(t, 128), guardedTail(t, 128)
 	prefix := appendSeq(nil, testPattern(8, 1), 8, 8)
-	for lit := 0; lit <= 15; lit++ {
+	for lit := 0; lit <= 49; lit++ {
 		for _, match := range []int{4, 18, 19} {
 			for _, offset := range []int{0, 1, 8, 32} {
 				for tail := 0; tail <= 18; tail++ {

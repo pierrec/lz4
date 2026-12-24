@@ -1,41 +1,13 @@
-import Lz4.Decode.DecDict
+import Lz4.Decode.DecLoop
 /-! The literal side of a sequence, and all of one sequence. -/
 namespace Lz4.Decode.Dec
 open Lz4.Block (lengthExt length sequence sequences decode)
 variable {arch : Arch}
 variable {W : World} {M : Nat → Byte} {dict : List Byte} {N : Nat} {P : Option (List Byte × List Byte) → St → Prop}
 
-theorem and15 (x : Nat) : x &&& 15 = x % 16 := Nat.and_two_pow_sub_one_eq_mod x 4
-theorem afterOff_zero {cap nib src out} : afterOff dict cap nib 0 src out = none := by
-  unfold afterOff; cases length nib src <;> simp [afterLen]
-
-/-! ### From the offset on -/
-theorem matchLen (k : Cont arch W M dict N P) {s : St} {out r nib off} (h : Dyn W M out s)
-    (hs : Src W M s.si r) (hr : r.length < N) (h14 : s.r14 = nib) (hn : nib < 16) (h10 : s.r10 = off) (ho : off < 65536) :
-    At arch W (P (afterOff dict (W.hi - W.lo) nib off r out)) .L_matchLen s := by
-  have hl := hs.len; have := k.bufs.shi
-  cases arch <;> (
-  uz; zs; zj h1
-  · have : off = 0 := by omega
-    subst this; rw [afterOff_zero, k.none_]; exact corrupt h.keep
-  zs; zj h2
-  · have e : length nib r = some (nib, r) := by unfold length; rw [ite_eq_right (by omega)]
-    rw [afterOff, e, Option.bind_some]
-    exact matchCheck k (dictOk k) (dy h) hs hr h14 (by omega) h10 (by omega) ho
-  · have e : length nib r = (lengthExt r).map fun (n, rest) => (15 + n, rest) := by unfold length; rw [ite_eq_left (by omega)]
-    rw [afterOff, e, Option.bind_map]
-    have := matchExtLoop (P := P) (s := s) k.bufs k.none_ (fun n r => afterLen dict (W.hi - W.lo) n off r out)
-      144115188075855871 (r.length) (by omega) h
-      (fun n r' a b z c l hs' hr' hn' => matchCheck k (dictOk k) (dy h) hs' (by omega) rfl (by omega) h10 (by omega) ho)
-      r 15 s.si s.r12 (some (decide (s.r14 = 15))) (some (decide (s.r14 < 15))) (some (less s.r14 15)) hs (Nat.le_refl _) (by omega)
-    rw [show s.r14 = 15 by omega] at this ⊢
-    refine .jmp ?_
-    have e14 : s.r14 = 15 := by omega
-    simpa [Function.comp_def, ← e14] using this)
-
-theorem match_ (k : Cont arch W M dict N P) {s : St} {out r t} (h : Dyn W M out s)
+theorem matchSlow (k : Cont arch W M dict N P) {s : St} {out r t} (h : Dyn W M out s)
     (hs : Src W M s.si r) (hr : r.length < N) (hdi : s.di = t) :
-    At arch W (P (afterMatch dict (W.hi - W.lo) (t % 16) r out)) .L_match s := by
+    At arch W (P (afterMatch dict (W.hi - W.lo) (t % 16) r out)) .L_matchSlow s := by
   have hl := hs.len; have := k.bufs.shi; have hlo := hs.lo
   have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
   cases arch <;> (
@@ -56,6 +28,27 @@ theorem match_ (k : Cont arch W M dict N P) {s : St} {out r t} (h : Dyn W M out 
     z1; rw [le2, e0, e1]; zs
     have := lo.isLt; have := hi'.isLt
     refine .jmp (matchLen k (dy h) hs.tail.tail (by omega) (by dsimp only; omega) (by omega) rfl (by omega)))
+
+theorem four {l : List Byte} (h : 4 ≤ l.length) : ∃ a b c d r, l = a :: b :: c :: d :: r := by
+  match l, h with
+  | a :: b :: c :: d :: r, _ => exact ⟨a, b, c, d, r, rfl⟩
+
+theorem match_ (k : Cont arch W M dict N P) {s : St} {out r t} (h : Dyn W M out s)
+    (hs : Src W M s.si r) (hr : r.length < N) (hdi : s.di = t) :
+    At arch W (P (afterMatch dict (W.hi - W.lo) (t % 16) r out)) .L_match s := by
+  have hl := hs.len; have := k.bufs.shi; have hlo := hs.lo
+  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
+  cases arch <;> (
+  uz; zs; zj h1
+  · exact matchSlow k (dy h) hs hr hdi
+  zs; zj h2
+  · exact matchSlow k (dy h) hs hr hdi
+  obtain ⟨lo, hi', x, y, r, rfl⟩ := four (l := r) (by omega)
+  simp only [List.length_cons] at hl hr
+  have ex : s.m (s.si + 2) = x := (h.src k.bufs (by omega) (by omega)).trans hs.tail.tail.head
+  zs
+  exact .jmp (offset_ k (p := s.si) (dy h) hs rfl (by omega) (by dsimp only; rw [and15]; omega) (by omega)
+    (by dsimp only; rw [le1, ex]) (by dsimp only; omega)))
 
 /-! ### The literals -/
 /-- After the literals: `c` of them, from `a`. What follows them in `dst` may have changed. -/

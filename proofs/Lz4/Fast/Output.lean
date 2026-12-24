@@ -88,7 +88,7 @@ theorem mlen_done (c : Ctx W src M) (L : LoopA arch W src M (Post W src M) p) (h
     uz; zs
     zj h1
     · exact done (a := E) c (fx f) ⟨r10, ha, fits, bytes, seqs⟩ (Nat.le_of_eq si.symm) (by dz; omega) (by dz; omega) (by dz; rw [si]; exact t)
-    z1; z1; z1; z1; z1
+    z1; z1; z1; z1
     generalize hh : mul64 _ _ / 2 ^ 48 = k
     have hl : k < 65536 := hh ▸ hash_lt _ _
     zs

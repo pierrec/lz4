@@ -13,7 +13,7 @@ def cc : CC → CondCode
   | .e => .eq | .ne => .ne | .b => .lo | .ae => .hs | .a => .hi | .be => .ls | .l => .lt | .ge => .ge | .g => .gt | .le => .le
 
 /-- The fields N, immr and imms of a bitmask immediate, for those that the functions have. -/
-def bitmasks : List (Nat × Nat × Nat × Nat) := [(1, 1, 0, 0), (2, 1, 63, 0), (4, 1, 62, 0), (8, 1, 61, 0), (15, 1, 0, 3),
+def bitmasks : List (Nat × Nat × Nat × Nat) := [(1, 1, 0, 0), (2, 1, 63, 0), (3, 1, 0, 1), (4, 1, 62, 0), (8, 1, 61, 0), (15, 1, 0, 3),
   (32, 1, 59, 0), (64, 1, 58, 0), (240, 1, 60, 3), (255, 1, 0, 7), (65535, 1, 0, 15), (18446744073709551608, 1, 61, 60),
   (0x0101010101010101, 0, 0, 48), (0x0001000100010001, 0, 0, 32)]
 def bitmask (n : Nat) (i : Nat → Nat → Nat → Instr) : Option (List Instr) := (bitmasks.lookup n).map fun (a, b, c) => [i a b c]
@@ -88,6 +88,7 @@ def trans (L : Layout A) (size : Tb → Nat) : Op A → Option (List Instr)
   | .uxtw d a => two R d a fun d a => [.mov32 d a]
   | .uxth d a => two R d a fun d a => [.ubfx d a 0 16]
   | .ctz d => (R d).map fun d => [.rbit .x d d, .clz .x d d]
+  | .clz d => (R d).map fun d => [.clz .x d d]
   | .cmp a s => bin R a a s (fun _ => .cmp) (fun _ => .cmpImm) (fun _ => .cmpImm12 .x)
   | .cmpw a b => two R a b fun a b => [.cmp32 a b]
   | .cmpm a m => (R a).bind fun a => (ld R 4 .x16 m).map (· ++ [.cmp32 a .x16])

@@ -1,23 +1,13 @@
-import Lz4.Machine
+import Lz4.HC.Arch
 import Lz4.Go.HC
 /-! What the proof of `hcNext16` and `hcNext32` is about: what a call is given, what holds between blocks, and facts about it. -/
 namespace Lz4.HC
 open VG (Mem Addr Region InRegions)
 open Lz4.Fast (low xor64 upd low_spec low_set le_eq)
-open Lz4.Hc (Match Matches Tabs lim maxLen NextOk)
+open Lz4.Hc (Match Matches Tabs Found NextOk)
 
-inductive Arg | src | hash | chain | seqs | from_ | si | anchor | sn | depth | runAt
-
-/-- What does not change. `w` is the size of a table entry, 2 or 4, and `m` is memory. -/
-structure World where
-  (w slo shi hash chain seqs from_ si anc sn depth runAt : Nat)
-  m : Nat → Byte
-def World.arg (W : World) : Arg → Nat
-  | .src => W.slo | .hash => W.hash | .chain => W.chain | .seqs => W.seqs | .from_ => W.from_ | .si => W.si | .anchor => W.anc
-  | .sn => W.sn | .depth => W.depth | .runAt => W.runAt
-
-/-- `w` bytes at `a` are in `src`. -/
-@[reducible] def InS (W : World) (a w : Nat) : Prop := W.slo ≤ a ∧ a + w ≤ W.shi
+/-- `(sn - si + 7) &^ 7`, the most that the loop over 8 bytes finds. -/
+def maxLen (sn si : Nat) : Nat := (sn - si + 7) / 8 * 8
 /-! ### Bits -/
 /-- The first byte that differs does. -/
 theorem xor_diff {m : Nat → Byte} {a b : Nat} (h : le m a 8 ≠ le m b 8) :
@@ -46,6 +36,29 @@ theorem and8 {x : Nat} (h : x < W64) : x &&& 18446744073709551608 = x / 8 * 8 :=
     · rw [Nat.testBit_lt_two_pow (show x < 2 ^ i from Nat.lt_of_lt_of_le (show x < 2 ^ 64 from h) (Nat.pow_le_pow_right (by decide) (by omega)))]
       simp [c, show 3 + (i - 3) = i by omega, Nat.testBit_lt_two_pow (show x < 2 ^ i from Nat.lt_of_lt_of_le (show x < 2 ^ 64 from h) (Nat.pow_le_pow_right (by decide) (by omega)))]
   · simp [c]
+/-- The bytes above the last one that differs are the same. -/
+theorem xor_high {m : Nat → Byte} {a b : Nat} (h : le m a 8 ≠ le m b 8) :
+    high (xor64 (le m a 8) (le m b 8)) / 8 < 8 ∧ ∀ j, j < high (xor64 (le m a 8) (le m b 8)) / 8 → m (a + (7 - j)) = m (b + (7 - j)) := by
+  have la := le_lt m a 8; have lb := le_lt m b 8
+  have hx : xor64 (le m a 8) (le m b 8) = le m a 8 ^^^ le m b 8 := by unfold xor64; rfl
+  rw [hx]
+  have nz : le m a 8 ^^^ le m b 8 ≠ 0 := fun e => h (Nat.eq_of_testBit_eq fun i => by have := congrArg (·.testBit i) e; simpa using this)
+  have lt : le m a 8 ^^^ le m b 8 < 2 ^ 64 := Nat.xor_lt_two_pow (n := 64) la lb
+  have e : (BitVec.ofNat 64 (le m a 8 ^^^ le m b 8)).toNat = le m a 8 ^^^ le m b 8 := by rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt lt
+  have q := BitVec.toNat_lt_two_pow_sub_clz (x := BitVec.ofNat 64 (le m a 8 ^^^ le m b 8))
+  have l : (BitVec.ofNat 64 (le m a 8 ^^^ le m b 8)).clz.toNat < 64 := by
+    have := BitVec.lt_def.1 (BitVec.clz_lt_iff_ne_zero.2 (fun z => nz (by rw [← e, z]; rfl) : BitVec.ofNat 64 (le m a 8 ^^^ le m b 8) ≠ 0#64)); simpa using this
+  rw [e] at q
+  rw [show high (le m a 8 ^^^ le m b 8) = (BitVec.ofNat 64 (le m a 8 ^^^ le m b 8)).clz.toNat by unfold high; rfl]
+  generalize (BitVec.ofNat 64 (le m a 8 ^^^ le m b 8)).clz.toNat = k at *
+  refine ⟨by omega, fun j hj => ?_⟩
+  rw [← byte_le m a (show 7 - j < 8 by omega), ← byte_le m b (show 7 - j < 8 by omega)]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [byteOf, BitVec.getLsbD_ofNat, hi, decide_true, Bool.true_and]
+  rw [show 256 ^ (7 - j) = 2 ^ (8 * (7 - j)) by rw [Nat.pow_mul], Nat.testBit_div_two_pow, Nat.testBit_div_two_pow]
+  have := Nat.testBit_lt_two_pow (i := i + 8 * (7 - j)) (Nat.lt_of_lt_of_le q (Nat.pow_le_pow_right (by decide) (by omega)))
+  simpa using this
 /-! ### The tables -/
 /-- Adding position `p`. -/
 theorem add_ok {t u : Nat → Nat} {S a h p M} (o : Tabs.Ok ⟨t, u⟩ S a) (hp : a ≤ p) (hh : h < 65536) (hM : p < M) :
@@ -57,155 +70,133 @@ theorem add_ok {t u : Nat → Nat} {S a h p M} (o : Tabs.Ok ⟨t, u⟩ S a) (hp 
   rw [e, Nat.mod_eq_of_lt hM]
   exact (o.setChain hp v).setHash (i := h) (.inr rfl)
 
-/-! ### The matches -/
-def rd (q : Nat → Nat) (k : Nat) : List Match := (List.range k).map fun i => ⟨q (3 * i), q (3 * i + 1), q (3 * i + 2)⟩
-theorem rd_length {q k} : (rd q k).length = k := by simp [rd]
-theorem rd_snoc {q q' : Nat → Nat} {k p n d} (h : ∀ i, i < 3 * k → q' i = q i) (h0 : q' (3 * k) = p) (h1 : q' (3 * k + 1) = n) (h2 : q' (3 * k + 2) = d) :
-    rd q' (k + 1) = rd q k ++ [⟨p, n, d⟩] := by
-  simp only [rd, List.range_succ, List.map_append, List.map_cons, List.map_nil, h0, h1, h2]
-  congr 1
-  refine List.map_congr_left fun i hi => ?_
-  have := List.mem_range.1 hi
-  rw [h _ (by omega), h _ (by omega), h _ (by omega)]
-/-- A match of `n` bytes at `p`. -/
-structure Mat (src : List Byte) (p n d : Nat) : Prop where
-  o1 : 1 ≤ d
-  o2 : d ≤ 65535
-  o3 : d ≤ p
-  eq : ∀ i, i < n → src.getD (p + i) 0 = src.getD (p + i - d) 0
-theorem snoc {src : List Byte} {ml a e p n d} (h : Matches src a ml e) (hp : e ≤ p) (hn : 4 ≤ n) (m : Mat src p n d) (h1 : p + 12 ≤ src.length)
-    (h2 : p + n + 5 ≤ src.length) : Matches src a (ml ++ [⟨p, n, d⟩]) (p + n) := by
-  induction h with
-  | nil => exact .cons hp hn m.o1 m.o2 m.o3 m.eq h1 h2 .nil
-  | cons a1 a2 a3 a4 a5 a6 a7 a8 _ ih => exact .cons a1 a2 a3 a4 a5 a6 a7 a8 (ih hp)
-
-/-! ### What holds throughout -/
-structure Ctx (W : World) (src : List Byte) : Prop where
-  shi : W.shi = W.slo + src.length
-  smem : ∀ i, i < src.length → W.m (W.slo + i) = src.getD i 0
-  shi' : W.shi < 281474976710656
-  sn' : W.sn + 14 ≤ src.length
-  len : src.length < 2147483648
-  /-- Every position fits in an entry. -/
-  fit : src.length ≤ 256 ^ W.w
-  d1 : 1 ≤ W.depth
-  d2 : W.depth < 9223372036854775808
-  shq : W.seqs + 768 < 9223372036854775808
-  st : W.from_ ≤ W.si
-  an : W.anc ≤ W.si
-  si : W.si ≤ 2 * src.length
-
-structure Fix (W : World) (s : St) : Prop where
-  ax : s.ax = W.slo
-  dx : s.dx = W.chain
-  hash : s.hash = W.hash
-  sn : s.sn = W.sn
-  depth : s.depth = W.depth
-  mem : s.m = W.m
-/-- `k` matches are in the list, and they end at `a`. -/
-structure Got (W : World) (src : List Byte) (s : St) (k a : Nat) : Prop where
-  anc : s.anc = a
-  ptr : s.ptr = W.seqs + 12 * k
-  ml : Matches src W.anc (rd s.q k) a
-/-- `p` is where a call may be with `k` matches that end at `a`. -/
-structure At (W : World) (k a p : Nat) : Prop where
-  a : a ≤ p
-  si : W.si ≤ p
-  mv : k ≠ 0 → W.si < p
-
-/-- What a call promises: as in `NextOk`, for its results. -/
-def Post (W : World) (src : List Byte) (t : St) : Prop :=
-  ∃ k e, t.o0 = 12 * k ∧ k ≤ 64 ∧ Matches src W.anc (rd t.q k) e ∧ At W k e t.o1 ∧ t.o1 ≤ 2 * src.length ∧
-    (W.sn ≤ t.o1 ∨ (k = 64 ∧ t.o1 = e) ∨ (k < 64 ∧ t.o1 ≠ W.runAt)) ∧
-    (t.o1 < W.sn → ∃ S, Tabs.Ok ⟨t.t, t.u⟩ S (lim (rd t.q k) t.o1))
-
-theorem Matches.le {src a ml e} (h : Matches src a ml e) : a ≤ e := by
-  induction h with
-  | nil => exact Nat.le_refl _
-  | cons => omega
-
-theorem Ctx.at_ (c : Ctx W src) {i} (hi : i < src.length) : W.m (W.slo + i) = src.getD i 0 := c.smem i hi
-
-/-- At `search`, or where `index` is to go. -/
-structure Srch (W : World) (src : List Byte) (s : St) (k a : Nat) : Prop where
-  f : Fix W s
-  g : Got W src s k a
-  hk : k < 64
-  p : At W k a s.bx
-  sn : s.bx < W.sn
-/-- After a candidate: the best match is `n` bytes at `d` back, or there is none, and `n` is 0. -/
-structure Best (W : World) (src : List Byte) (s : St) (p n : Nat) : Prop where
-  pos : s.pos = p
-  sn : p < W.sn
-  bx : s.bx = n
-  max : n ≤ maxLen W.sn p
-  four : n ≠ 0 → 4 ≤ n
-  mat : n ≠ 0 → Mat src p n s.off
-
-/-- During the walk from `p`, with a best match of `n` bytes. -/
-structure Wk (W : World) (src : List Byte) (s : St) (k a : Nat) (S : Nat → Prop) (p n : Nat) : Prop where
-  f : Fix W s
-  g : Got W src s k a
-  hk : k < 64
-  h : At W k a p
-  b : Best W src s p n
-  lt : n < maxLen W.sn p
-  mx : s.mx = maxLen W.sn p
-  t : Tabs.Ok ⟨s.t, s.u⟩ S (p + 1)
-  rp : s.r8 = W.slo + p
-  tail : (n = 0 ∧ s.si = le W.m (W.slo + p) 4 ∧ s.r9 = W.slo) ∨ (n ≠ 0 ∧ s.r9 = W.slo + n - 3)
-/-- `c` is a candidate. -/
-structure Cd (S : Nat → Prop) (p c : Nat) : Prop where
-  s : S c
-  pos : 0 < c
-  lt : c < p
-  win : p ≤ c + 65535
-theorem next_cd {t u S p c} (o : Tabs.Ok ⟨t, u⟩ S (p + 1)) (h : Cd S p c) : u (c % 65536) = 0 ∨ (S (u (c % 65536)) ∧ u (c % 65536) < c) :=
-  o.chain c h.s (by have := h.win; omega)
-
-/-- `n` bytes at `p` are those at `c`. -/
-def Same (W : World) (p c n : Nat) : Prop := ∀ i, i < n → W.m (W.slo + p + i) = W.m (W.slo + c + i)
-theorem Same.mat (x : Ctx W src) {S p c n} (h : Same W p c n) (hc : Cd S p c) (hp : p + n ≤ src.length) : Mat src p n (p - c) := by
-  have ⟨_, c1, c2, c3⟩ := hc
-  refine ⟨by omega, by omega, by omega, fun i hi => ?_⟩
-  have := h i hi
-  rw [Nat.add_assoc, Nat.add_assoc, x.at_ (by omega), x.at_ (by omega)] at this
-  rw [this]; congr 1; omega
-
-/-- What a call is given. -/
-structure Pre (W : World) (src : List Byte) (s : St) : Prop where
-  c : Ctx W src
-  t : ∃ S, Tabs.Ok ⟨s.t, s.u⟩ S W.from_
-  mem : s.m = W.m
-
 theorem low_eq {b : Nat} (h : b < 9223372036854775808) :
     (if less b 65536 = true then 0 else (((b : Int) - ((65536 : Nat) : Int)) % W64).toNat) = b - 65536 := by
   rw [less_lt h (by omega)]; split
   · next w => simp only [decide_eq_true_eq] at w; omega
   · next w => simp only [decide_eq_true_eq] at w; omega
 
-/-- During the walk from `p`, with a best match of `n` bytes. -/
-structure Wl (W : World) (src : List Byte) (s : St) (k a : Nat) (S : Nat → Prop) (p n : Nat) : Prop where
-  f : Fix W s
-  g : Got W src s k a
-  hk : k < 64
-  h : At W k a p
-  b : Best W src s p n
-  lt : n < maxLen W.sn p
-  mx : s.mx = maxLen W.sn p
+/-- The lower of two. -/
+theorem csel_min {a b : Nat} (ha : a < 9223372036854775808) (hb : b < 9223372036854775808) : (if less a b = true then a else b) = min a b := by
+  rw [less_lt ha hb]; split
+  · next w => simp only [decide_eq_true_eq] at w; omega
+  · next w => simp only [decide_eq_true_eq] at w; omega
+
+/-! ### The list -/
+/-- `n` matches of the list, from the `k`th on. -/
+def rd (q : Nat → Nat) (k n : Nat) : List Match := (List.range n).map fun i => ⟨q (3 * (k + i)), q (3 * (k + i) + 1), q (3 * (k + i) + 2)⟩
+theorem rd_length {q k n} : (rd q k n).length = n := by unfold rd; rw [List.length_map, List.length_range]
+theorem rd_cons {q k n} : rd q k (n + 1) = ⟨q (3 * k), q (3 * k + 1), q (3 * k + 2)⟩ :: rd q (k + 1) n := by
+  unfold rd; rw [List.range_succ_eq_map, List.map_cons, List.map_map]
+  refine congrArg (_ :: ·) (List.map_congr_left fun i _ => ?_)
+  dsimp only [Function.comp]; rw [show k + (i + 1) = k + 1 + i by omega]
+
+/-! ### What holds throughout -/
+structure Lim (W : World) (src : List Byte) : Prop where
+  shi : W.shi = W.slo + src.length
+  shi' : W.shi < 281474976710656
+  shq : W.seqs + 12 * W.room < 9223372036854775808
+  sn' : W.sn + 14 ≤ src.length
+  len : src.length < 2147483648
+  /-- Every position fits in an entry. -/
+  fit : src.length ≤ 256 ^ W.w
+  d1 : 1 ≤ W.depth
+  d2 : W.depth < 9223372036854775808
+  lo : W.low ≤ W.si
+  si : W.si < W.sn
+  l3 : 3 ≤ W.longest
+  l5 : W.low + W.longest + 5 ≤ src.length
+  k : W.k < W.room
+  k1 : W.longest ≠ 3 → W.room = 1
+structure Fix (W : World) (src : List Byte) (s : St) : Prop where
+  ax : s.ax = W.slo
+  cx : s.cx = W.chain
+  anc : s.anc = W.low
+  ptr : s.ptr = W.seqs + 12 * W.k
+  q : ∀ i, i < 3 * W.k → s.q i = W.q i
+  mem : ∀ i, i < src.length → s.m (W.slo + i) = src.getD i 0
+/-- `p` is a position that it may search. -/
+structure Pos (W : World) (p : Nat) : Prop where
+  ge : W.si ≤ p
+  lt : p < W.sn
+  at_ : W.longest ≠ 3 → p = W.si
+
+/-- What it promises from here on: as in `NextOk`, for what is left of the list. The matches before this one stay. -/
+def Post (W : World) (src : List Byte) (t : St) : Prop := (∀ i, i < 3 * W.k → t.q i = W.q i) ∧
+  ∃ n, t.o0 = 12 * (W.k + n) ∧ Found.Ok src W.si W.low W.sn W.longest (W.room - W.k) ⟨rd t.q W.k n, t.o1, ⟨t.t, t.u⟩⟩
+
+/-- At `add`, with positions to add. -/
+structure Add (arch : Arch) (W : World) (src : List Byte) (s : St) (S : Nat → Prop) : Prop where
+  f : Fix W src s
+  pos : posn arch s = W.si
+  best : s.best = W.longest
+  off : s.off = 0
+  t : Tabs.Ok ⟨s.t, s.u⟩ S s.bx
+  lt : s.bx < W.si
+/-- `more` says that going on after a match is right. -/
+structure Ctx (arch : Arch) (C : Lab → List Ln) (W : World) (src : List Byte) : Prop extends Lim W src where
+  more : ∀ e q s S, W.si < e → Lim (W.after e q) src → Add arch (W.after e q) src s S → Runs (machine W.env) C (Post (W.after e q) src) (C .L_add) s
+
+/-- What a search from `p` has found: nothing, or a match of `n` bytes from `b` before `p`, `o` back. -/
+def Best (W : World) (src : List Byte) (p n o b : Nat) : Prop :=
+  (o = 0 ∧ n = W.longest) ∨ (o ≠ 0 ∧ W.longest < n ∧ b + 4 ≤ n ∧ W.low + b ≤ p ∧ Match.Ok src ⟨p - b, n, o⟩)
+/-- Where the 4 bytes are that a longer match than `n` bytes must have, from `p`. -/
+@[reducible] def tailAt (W : World) (p n : Nat) : Nat := n - (p - W.low) - 3
+/-- During the walk from `p`, but for `cur`, which goes back with a match. -/
+structure Wk (W : World) (src : List Byte) (s : St) (S : Nat → Prop) (p : Nat) : Prop where
+  f : Fix W src s
+  h : Pos W p
+  pos : s.pos = p
   t : Tabs.Ok ⟨s.t, s.u⟩ S (p + 1)
-  rp : s.r9 = W.slo + p
-  low : s.di = p - 65536
-  tail : (n = 0 ∧ s.si = le W.m (W.slo + p) 4 ∧ s.r10 = W.slo) ∨ (n ≠ 0 ∧ s.r10 = W.slo + n - 3)
-/-- Go's argument at `off(FP)`, the same on both architectures. FP is 80 above SP on amd64 and 88 on arm64. -/
-def Arg.off : Arg → Nat
-  | .src => 0 | .hash => 8 | .chain => 16 | .seqs => 24 | .from_ => 32 | .si => 40 | .anchor => 48 | .sn => 56 | .depth => 64 | .runAt => 72
-theorem Arg.off_le (a : Arg) : a.off ≤ 72 := by cases a <;> decide
+  b : Best W src p s.best s.off s.back
+  ge : W.longest ≤ s.best
+  le : W.low + s.best + 5 ≤ src.length
+  mx : s.mx = maxLen W.sn p
+  mb : s.mb = p - W.low
+  bound : s.di = p - 65536
+  r10 : s.r10 = W.slo + tailAt W p s.best
+  si : s.si = Lz4.le s.m (W.slo + p + tailAt W p s.best) 4
+/-- All that `Wk` sees. -/
+@[reducible] def core (s : St) := ((s.ax, s.cx, s.anc, s.ptr, s.q, s.m), (s.pos, s.t, s.u, s.best, s.off, s.back), (s.mx, s.mb, s.di, s.r10, s.si))
+theorem Wk.of {W src s s' S p} (i : Wk W src s S p) (e : core s' = core s) : Wk W src s' S p := by
+  simp only [core, Prod.mk.injEq] at e
+  obtain ⟨⟨e1, e2, e3, e4, eq, e5⟩, ⟨e6, e7, e8, e9, e10, e11⟩, e12, e13, e14, e15, e16⟩ := e
+  obtain ⟨⟨f1, f2, f3, f4, fq, f5⟩, h, i1, i2, i3, i4, i5, i6, i7, i8, i9, i10⟩ := i
+  exact ⟨⟨e1.trans f1, e2.trans f2, e3.trans f3, e4.trans f4, by rw [eq]; exact fq, by rw [e5]; exact f5⟩, h, e6.trans i1, by rw [e7, e8]; exact i2, by rw [e9, e10, e11]; exact i3,
+    by rw [e9]; exact i4, by rw [e9]; exact i5, e12.trans i6, e13.trans i7, e14.trans i8, by rw [e15, e9]; exact i9, by rw [e16, e5, e9]; exact i10⟩
+/-- `c` is a candidate. -/
+structure Cd (S : Nat → Prop) (p c : Nat) : Prop where
+  s : S c
+  pos : 0 < c
+  lt : c < p
+  win : p ≤ c + 65535
 
-/-- It is `NextOk`: a function whose results all meet it is one that `compressBlockHC_ok` takes. -/
-theorem nextOk_of {max next} (h : ∀ src t S start si anchor sn depth runAt, src.length ≤ max → sn + 14 ≤ src.length → Tabs.Ok t S start → start ≤ si → anchor ≤ si →
-    si ≤ 2 * src.length → 1 ≤ depth → Meets src si anchor sn runAt (next src t start si anchor sn depth runAt).1 (next src t start si anchor sn depth runAt).2.1
-      (next src t start si anchor sn depth runAt).2.2) : NextOk max next :=
-  fun src t S start si anchor sn depth runAt a b c d e f g => h src t S start si anchor sn depth runAt a b c d e f g
+/-- `n` bytes from `p` on are those from `c` on, and `n` bytes before `p` those before `c`. -/
+def Same (W : World) (m : Nat → Byte) (p c n : Nat) : Prop := ∀ i, i < n → m (W.slo + p + i) = m (W.slo + c + i)
+def Back (W : World) (m : Nat → Byte) (p c n : Nat) : Prop := ∀ i, i < n → m (W.slo + p - (i + 1)) = m (W.slo + c - (i + 1))
+/-- Together they are a match. -/
+theorem mat {W src s S p c n b} (x : Lim W src) (f : Fix W src s) (hp : p < W.sn) (h : Same W s.m p c n) (k : Back W s.m p c b) (hc : Cd S p c) (hb : b ≤ c)
+    (h4 : 4 ≤ n) (hn : n ≤ maxLen W.sn p) : Match.Ok src ⟨p - b, n + b, p - c⟩ := by
+  have ⟨_, c1, c2, c3⟩ := hc
+  have := x.sn'
+  unfold maxLen at hn
+  refine ⟨by dsimp only; omega, by dsimp only; omega, by dsimp only; omega, by dsimp only; omega, fun i hi => ?_, by dsimp only; omega, by dsimp only; omega⟩
+  dsimp only at hi ⊢
+  rw [← f.mem _ (by omega), ← f.mem _ (by omega)]
+  by_cases q : i < b
+  · have := k (b - 1 - i) (by omega)
+    rwa [show W.slo + p - (b - 1 - i + 1) = W.slo + (p - b + i) by omega, show W.slo + c - (b - 1 - i + 1) = W.slo + (p - b + i - (p - c)) by omega] at this
+  · have := h (i - b) (by omega)
+    rwa [show W.slo + p + (i - b) = W.slo + (p - b + i) by omega, show W.slo + c + (i - b) = W.slo + (p - b + i - (p - c)) by omega] at this
 
+/-- What a call is given. -/
+structure Pre (W : World) (src : List Byte) (s : St) : Prop where
+  c : Lim W src
+  si : W.si = W.si0
+  low : W.low = W.low0
+  longest : W.longest = W.longest0
+  k : W.k = 0
+  st : W.from_ ≤ W.si
+  t : ∃ S, Tabs.Ok ⟨s.t, s.u⟩ S W.from_
+  mem : ∀ i, i < src.length → s.m (W.slo + i) = src.getD i 0
 end Lz4.HC

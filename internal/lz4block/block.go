@@ -381,135 +381,49 @@ type hcTables[T hcPosition] struct {
 	start int
 }
 
-// findRunMatch returns the same match as the chain walk in compressBlockHC,
-// for when src[si:] starts with a run of k >= minRunHC bytes equal to b, with
-// k capped at maxLen. On such data the chain holds every position of every
-// earlier run of b, and comparing each of them dominates the search.
-//
-// Let p < si be a position that starts a run of r bytes equal to b. Its match
-// with si is exactly min(r, k) bytes long unless r == k:
-//   - if r < k, then src[p+r] != b but src[si+r] == b, so the match is r
-//     bytes long (r < k <= maxLen, so matchLength reports it exactly);
-//   - if r > k, then src[p+k] == b but src[si+k] != b, or k == maxLen and
-//     matchLength reports no more than maxLen, so the match is k bytes long;
-//   - if r == k, the match is at least k bytes long, and may be longer.
-//
-// The plain walk replaces the current match only with a strictly longer one,
-// so of the positions it visits it keeps the first of the longest, and it
-// stops early once the match reaches maxLen. Its one-byte filter only skips
-// positions that cannot be kept, so it does not change the result.
-//
-// When the chain goes from a position cand in a run of b to cand-1, and
-// src[cand-1] == b, then cand-1 is in the same run, with a run one byte
-// longer. The loop below follows such steps without comparing anything,
-// spending one try per position exactly as the plain walk does. If cand has
-// a run of rc bytes, the positions cand, cand-1, ..., last have runs of rc,
-// rc+1, ..., rc+cand-last bytes, and the case analysis picks the position
-// and length the plain walk would have kept among them.
-func (t *hcTables[T]) findRunMatch(src []byte, si, sn, maxLen int, depth CompressionLevel, h uint32, b byte, k int) (mLen, offset int) {
-	for next, try := int(t.hashTable[h]), depth; try > 0 && next > 0 && si-next < winSize; try-- {
-		cand := next
-		next = int(t.chainTable[next&winMask])
-		var ml int
-		if next == cand-1 && src[cand] == b && src[next] == b {
-			// rc is the run at cand, counted up to k+1 bytes, which is enough
-			// to tell r < k, r == k and r > k apart. A run that reaches si
-			// continues with the run at si, so it is longer than k.
-			rc := k + 1
-			if d := si - cand; d > k {
-				rc = runLength(src, cand, b, k+1)
-			} else if r := runLength(src, cand, b, d); r < d {
-				rc = r
-			}
-			last := cand
-			for try > 1 && next > 0 && si-next < winSize && next == last-1 && src[next] == b {
-				last = next
-				next = int(t.chainTable[next&winMask])
-				try--
-			}
-			switch {
-			case rc > k:
-				// Every position has r > k and matches exactly k bytes, so
-				// the plain walk keeps the first one, cand.
-				ml = k
-			case k-rc <= cand-last:
-				// The walk reached the position with r == k. The positions
-				// before it match rc to k-1 bytes and those after it match
-				// k, while it matches at least k, so the plain walk keeps
-				// it. Positions after it cannot change the result, as they
-				// are not longer; and if it reaches maxLen, the plain walk
-				// stops there, as this one does below.
-				cand -= k - rc
-				ml = matchLength(src, cand, si, sn)
-			default:
-				// Every position has r < k, so they match rc, rc+1, ...,
-				// rc+cand-last bytes and the plain walk keeps the last one.
-				ml = rc + cand - last
-				cand = last
-			}
-		} else {
-			if src[cand+mLen] != src[si+mLen] {
-				continue
-			}
-			ml = matchLength(src, cand, si, sn)
-		}
-		if ml < minMatch || ml <= mLen {
-			continue
-		}
-		mLen = ml
-		offset = si - cand
-		if mLen >= maxLen {
-			break
-		}
-	}
-	return
-}
-
-// hcSeq is a match of mLen bytes at pos, with the bytes offset before it.
+// hcSeq is a match of mLen bytes at pos, with the bytes offset before it. mLen
+// is 0 if there is none.
 type hcSeq struct {
-	pos, mLen, offset uint32
+	pos, mLen, offset int32
 }
 
-// hcSeqs is how many sequences next finds at most, to spread the cost of a
-// call into assembly.
-const hcSeqs = 64
-
-// nextGo adds the positions from up to si to the tables, then searches for
-// matches from si, adding the positions it searches and those that the
-// matches cover. It keeps the first of the longest matches at each position.
+// nextGo adds the positions from up to and including si to the tables, and
+// finds the longest match that covers si, starts at low or later, and is
+// longer than longest, which is at least minMatch-1. It keeps the first of
+// the longest.
 //
-// It puts the first n matches in seqs and returns where it stopped. That is
-// after the last match if n is len(seqs), and otherwise at sn or above, or at
-// a position below sn, not added, that has a candidate and starts with 4
-// equal bytes, unless that is runAt: the caller handles runs.
-func (t *hcTables[T]) nextGo(src []byte, seqs *[hcSeqs]hcSeq, from, si, anchor, sn int, depth CompressionLevel, runAt int) (n, pos int) {
+// If longest is minMatch-1 and there is no match, it goes on from later
+// positions below sn. If there is one, it puts it in seqs and goes on after
+// it, for any match, until seqs is full. It returns the number of matches and
+// the last position it looked at, and has added none after that. If longest
+// is more, seqs must have length 1.
+func (t *hcTables[T]) nextGo(src []byte, seqs []hcSeq, from, si, low, sn, longest, depth int) (n, searched int) {
 	// All loads are within src: positions searched are below sn, mfLimit
 	// bytes before its end, matches end at most 7 bytes past sn, and
 	// candidates are earlier positions.
 	r := newSrcReader(src)
-	for si < sn {
+	for {
 		for ; from < si; from++ {
 			h := blockHashHC(r.load32(src, from))
 			t.chainTable[from&winMask] = t.hashTable[h]
 			t.hashTable[h] = T(from)
 		}
-
-		// A match longer than mLen includes the 4 bytes that end at mLen, or
-		// the first 4 if there is none yet. Comparing them rejects most
-		// candidates.
-		tail, end := r.load32(src, si), 0
-		h := blockHashHC(tail)
+		h := blockHashHC(r.load32(src, si))
 		next := int(t.hashTable[h])
-		if next > 0 && si-next < winSize && tail == bits.RotateLeft32(tail, 8) && si != runAt {
-			return n, si
-		}
 		t.chainTable[si&winMask] = T(next)
 		t.hashTable[h] = T(si)
 
+		// The match has at most maxBack bytes before si, so one longer than
+		// longest includes the 4 bytes that end at longest-maxBack from si.
+		// Comparing them, or the first 4, rejects most candidates.
+		best, maxBack := longest, si-low
+		back, offset := 0, 0
+		end := max(0, best-maxBack-3)
+		tail := r.load32(src, si+end)
+
 		// The comparison advances 8 bytes at a time while ml < sn-si, so no
-		// match can be longer than sn-si rounded up to a multiple of 8.
+		// match can go further than sn-si rounded up to a multiple of 8.
 		maxLen := (sn - si + 7) &^ 7
-		mLen, offset := 0, 0
 		for try := depth; try > 0 && next > 0 && si-next < winSize; try-- {
 			// Load the following position first: it does not depend on the
 			// comparison, and the walk is bound by these dependent loads.
@@ -526,37 +440,91 @@ func (t *hcTables[T]) nextGo(src []byte, seqs *[hcSeqs]hcSeq, from, si, anchor, 
 				}
 				ml += 8
 			}
-			if ml <= mLen {
+			if ml+maxBack <= best {
 				continue
 			}
-			mLen, offset = ml, si-cand
-			if mLen >= maxLen {
-				// No other candidate can be longer.
+			b, limit := 0, min(maxBack, cand)
+			for b < limit && src[si-b-1] == src[cand-b-1] {
+				b++
+			}
+			if ml+b <= best {
+				continue
+			}
+			best, back, offset = ml+b, b, si-cand
+			if ml >= maxLen {
 				break
 			}
-			end = mLen - 3
-			tail = r.load32(src, si+end)
+			if e := best - maxBack - 3; e > 0 {
+				end = e
+				tail = r.load32(src, si+end)
+			}
 		}
-		if mLen == 0 {
-			si += 1 + (si-anchor)>>adaptSkipLogHC
-			from = si
+		if offset != 0 {
+			seqs[n] = hcSeq{int32(si - back), int32(best), int32(offset)}
+			n++
+			searched, si = si, si-back+best
+			if n == len(seqs) || si >= sn {
+				return n, searched
+			}
+			from = max(searched+1, si-winSize)
+			low, longest = si, minMatch-1
 			continue
 		}
-		seqs[n] = hcSeq{uint32(si), uint32(mLen), uint32(offset)}
-		n++
-		from = max(si+1, si+mLen-winSize)
-		si += mLen
-		anchor = si
-		if n == len(seqs) {
-			break
+		searched = si
+		if longest >= minMatch {
+			return n, searched
+		}
+		si += 1 + (si-low)>>adaptSkipLogHC
+		if si >= sn {
+			return n, searched
+		}
+		from = si
+	}
+}
+
+// matchLength returns the length of the match between src[cand:] and
+// src[si:], comparing 8 bytes at a time while fewer than sn-si bytes match.
+func matchLength(src []byte, cand, si, sn int) int {
+	ml := 0
+	for ml < sn-si {
+		x := binary.LittleEndian.Uint64(src[cand+ml:]) ^ binary.LittleEndian.Uint64(src[si+ml:])
+		if x != 0 {
+			// Stop is first non-zero byte.
+			return ml + bits.TrailingZeros64(x)>>3
+		}
+		ml += 8
+	}
+	return ml
+}
+
+// optimalML is the longest match whose length fits in the token.
+const optimalML = 0xF - 1 + minMatch
+
+// end returns where m ends.
+func (m hcSeq) end() int { return int(m.pos + m.mLen) }
+
+// after returns m, which starts after m1, moved to leave m1 up to optimalML
+// bytes if both can keep at least minMatch.
+func (m hcSeq) after(m1 hcSeq) hcSeq {
+	gap := m.pos - m1.pos
+	if gap < optimalML {
+		if d := min(m1.mLen, optimalML, gap+m.mLen-minMatch) - gap; d > 0 {
+			m.pos += d
+			m.mLen -= d
 		}
 	}
-	return n, si
+	return m
+}
+
+// until returns m, cut to end at pos if it is longer.
+func (m hcSeq) until(pos int32) hcSeq {
+	m.mLen = min(m.mLen, pos-m.pos)
+	return m
 }
 
 // encodeHC encodes seqs, the first of which has literals from anchor, to
 // dst[di:]. It panics if dst is too short.
-func encodeHC(dst, src []byte, di, anchor int, seqs []hcSeq) (int, int) {
+func encodeHC(dst, src []byte, di, anchor int, seqs ...hcSeq) (int, int) {
 	for _, s := range seqs {
 		mLen := int(s.mLen) - minMatch // Match length does not include minMatch.
 		lLen := int(s.pos) - anchor
@@ -603,39 +571,35 @@ func encodeHC(dst, src []byte, di, anchor int, seqs []hcSeq) (int, int) {
 	return di, anchor
 }
 
-// minRunHC is the shortest run length for which runs are handled in bulk.
-const minRunHC = 16
+// hcDepths is how many candidates Level1 to Level9 compare at most in a
+// search.
+var hcDepths = [...]int{8, 9, 10, 11, 12, 13, 14, 15, 16}
 
-// matchLength returns the length of the match between src[cand:] and
-// src[si:], comparing 8 bytes at a time while fewer than sn-si bytes match.
-func matchLength(src []byte, cand, si, sn int) int {
-	ml := 0
-	for ml < sn-si {
-		x := binary.LittleEndian.Uint64(src[cand+ml:]) ^ binary.LittleEndian.Uint64(src[si+ml:])
-		if x != 0 {
-			// Stop is first non-zero byte.
-			return ml + bits.TrailingZeros64(x)>>3
-		}
-		ml += 8
+// hcDepth returns the search depth for level, and whether to look ahead.
+// Level1 to Level9 are powers of two from 1<<9, and 0 means Level9. Looking
+// ahead makes a shallow search compress better than a deep one without. A
+// smaller level is itself the depth: it asks for speed, so it does not look
+// ahead.
+func hcDepth(level CompressionLevel) (depth int, lookahead bool) {
+	const level1 = 1 << 9
+	switch {
+	case level == 0:
+		return hcDepths[len(hcDepths)-1], true
+	case level < level1:
+		return int(level), false
 	}
-	return ml
+	return hcDepths[min(bits.Len32(uint32(level)/level1), len(hcDepths))-1], true
 }
 
-// runLength returns the number of consecutive bytes equal to b at src[i:],
-// up to max. It reads src[i : i+max+7].
-func runLength(src []byte, i int, b byte, max int) int {
-	pattern := uint64(b) * 0x0101010101010101
-	for n := 0; n < max; n += 8 {
-		if x := binary.LittleEndian.Uint64(src[i+n:]) ^ pattern; x != 0 {
-			n += bits.TrailingZeros64(x) >> 3
-			if n > max {
-				return max
-			}
-			return n
-		}
-	}
-	return max
-}
+// hcSeqs is how many matches compressBlockHC takes at once without looking
+// ahead, to spread the cost of a call into assembly.
+const hcSeqs = 64
+
+// Looking ahead costs a search, and seldom finds a longer match in some data.
+// compressBlockHC stops after maxCredit failures, if not for the successes,
+// each of which makes up for hcHit of them. It then tries again after every
+// hcSeqs matches.
+const hcHit, maxCredit = 3, 16
 
 var compressorHCPool = sync.Pool{New: func() any { return new(CompressorHC) }}
 
@@ -669,11 +633,24 @@ func (c *CompressorHC) CompressBlock(src, dst []byte, depth CompressionLevel) (i
 	return compressBlockHC(c.large, src, dst, depth)
 }
 
+// longer returns the match that next finds, in seqs of length 1, or none if si
+// is too close to the end.
+func (t *hcTables[T]) longer(src []byte, seqs []hcSeq, from, si, low, sn, longest, depth int) (hcSeq, int) {
+	if si >= sn {
+		return hcSeq{}, from
+	}
+	n, from := t.next(src, seqs, from, si, low, sn, longest, depth)
+	if n == 0 {
+		return hcSeq{}, from
+	}
+	return seqs[0], from
+}
+
 // compressBlockHC compresses src[t.start:]. Matches may refer to
 // src[:t.start], a dictionary, whose positions must already be in t.
 // t.start is a field rather than an argument so that it does not take a
 // register in the loop.
-func compressBlockHC[T hcPosition](t *hcTables[T], src, dst []byte, depth CompressionLevel) (_ int, err error) {
+func compressBlockHC[T hcPosition](t *hcTables[T], src, dst []byte, level CompressionLevel) (_ int, err error) {
 	defer recoverBlock(&err)
 	// Short destinations are caught by bounds checks, recovered above. Cap dst
 	// so that copies into it cannot reslice past len into the caller's memory.
@@ -684,66 +661,84 @@ func compressBlockHC[T hcPosition](t *hcTables[T], src, dst []byte, depth Compre
 
 	si, di, anchor := t.start, 0, t.start
 	sn := len(src) - mfLimit
+	depth, lookahead := hcDepth(level)
+	credit := 0
+	if lookahead {
+		credit = maxCredit
+	}
+	var seqs [hcSeqs]hcSeq
 	if sn <= si {
 		goto lastLiterals
 	}
 
-	if depth == 0 {
-		depth = winSize
-	}
+	for from := si; si < sn; si = anchor {
+		if credit == 0 {
+			var n int
+			n, from = t.next(src, seqs[:], from, si, anchor, sn, minMatch-1, depth)
+			di, anchor = encodeHC(dst, src, di, anchor, seqs[:n]...)
+			if n < len(seqs) {
+				break
+			}
+			if lookahead {
+				credit = 1
+			}
+			continue
+		}
 
-	// from is the next position to add to the tables, and runAt the last one
-	// found to start a run too short to be handled in bulk.
-	for seqs, from, runAt := new([hcSeqs]hcSeq), si, -1; ; {
-		var n int
-		n, si = t.next(src, seqs, from, si, anchor, sn, depth, runAt)
-		di, anchor = encodeHC(dst, src, di, anchor, seqs[:n])
-		if si >= sn {
+		// This chooses between overlapping matches as level 3 and up of the
+		// C library do (LZ4HC_compress_hashChain).
+		var m1, m2, m3 hcSeq
+		m1, from = t.longer(src, seqs[:1], from, si, anchor, sn, minMatch-1, depth)
+		if m1.mLen == 0 {
 			break
 		}
-		if n == len(seqs) {
-			last := &seqs[n-1]
-			from = max(int(last.pos)+1, si-winSize)
+		// m0 is the first m1, in case a better one leaves room for it.
+		m0 := m1
+
+	search2:
+		m2, from = t.longer(src, seqs[:1], from, m1.end()-2, int(m1.pos), sn, int(m1.mLen), depth)
+		if m2.mLen == 0 {
+			credit--
+			di, anchor = encodeHC(dst, src, di, anchor, m1)
 			continue
+		}
+		credit = min(credit+hcHit, maxCredit)
+		if m0.pos < m1.pos && m2.pos < m1.pos+m0.mLen {
+			m1 = m0
+		}
+		if m2.pos-m1.pos < 3 {
+			// No room for m1.
+			m1 = m2
+			goto search2
 		}
 
-		// A run of one byte, with at least one candidate: measure it.
-		maxLen := (sn - si + 7) &^ 7
-		b := src[si]
-		k := runLength(src, si, b, maxLen)
-		if k < minRunHC {
-			from, runAt = si, si
+	search3:
+		m2 = m2.after(m1)
+		m3, from = t.longer(src, seqs[:1], from, m2.end()-3, int(m2.pos), sn, int(m2.mLen), depth)
+		if m3.mLen == 0 {
+			di, anchor = encodeHC(dst, src, di, anchor, m1.until(m2.pos), m2)
 			continue
 		}
-		h := blockHashHC(uint32(b) * 0x01010101)
-		mLen, offset := t.findRunMatch(src, si, sn, maxLen, depth, h, b, k)
-		t.chainTable[si&winMask] = t.hashTable[h]
-		t.hashTable[h] = T(si)
-		if mLen == 0 {
-			si += 1 + (si-anchor)>>adaptSkipLogHC
-			from = si
-			continue
-		}
-		seqs[0] = hcSeq{uint32(si), uint32(mLen), uint32(offset)}
-		di, anchor = encodeHC(dst, src, di, anchor, seqs[:1])
-
-		// The next search adds the positions the match covers to the tables,
-		// from si+1 as si already is.
-		from = si + 1
-		if ws := si + mLen - winSize; ws > from {
-			from = ws
-		} else {
-			// The positions si+1 to si+k-4 start with the same 4 bytes as si,
-			// so adding them one at a time would chain each to its
-			// predecessor and leave the last one in the hash table.
-			n := min(k-minMatch, mLen-1)
-			for j := si + 1; j <= si+n; j++ {
-				t.chainTable[j&winMask] = T(j - 1)
+		if end := m1.pos + m1.mLen; m3.pos < end+3 {
+			// No room for m2 after m1.
+			if m3.pos < end {
+				m2 = m3
+				goto search3
 			}
-			t.hashTable[h] = T(si + n)
-			from += n
+			if d := end - m2.pos; d > 0 {
+				m2.pos += d
+				m2.mLen -= d
+				if m2.mLen < minMatch {
+					m2 = m3
+				}
+			}
+			di, anchor = encodeHC(dst, src, di, anchor, m1)
+			m0, m1 = m2, m3
+			goto search2
 		}
-		si += mLen
+		di, anchor = encodeHC(dst, src, di, anchor, m1.until(m2.pos))
+		m1, m2 = m2, m3
+		goto search3
 	}
 
 	if isNotCompressible && di == 0 { // no sequence written

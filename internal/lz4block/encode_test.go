@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"math/rand"
+	"slices"
 	"testing"
 )
 
@@ -213,37 +214,49 @@ func FuzzCompressBlockDifferential(f *testing.F) {
 	})
 }
 
-// checkHCNext compresses src[start:] with next (assembly on amd64 and arm64)
-// and nextGo in step, and checks that they return the same and leave the same
-// tables. The first call adds src[:start], as a dictionary. src must end at an inaccessible page to catch reads past its end.
-func checkHCNext[T hcPosition](t *testing.T, src []byte, start int, depth CompressionLevel) {
+// checkHCNext searches src[start:] with next (assembly on amd64 and arm64)
+// and with nextGo in step, and checks that they return the same and leave the
+// same tables. It asks for room matches at a time. With room for one, it then
+// looks for a longer match near the end of each one, as compressBlockHC does.
+// The first call adds src[:start], as a dictionary, if that is no more than
+// the window. src must end at an inaccessible page to catch reads past its
+// end.
+func checkHCNext[T hcPosition](t *testing.T, src []byte, start, depth, room int) {
 	t.Helper()
 	asm, ref := new(hcTables[T]), new(hcTables[T])
 	sn := len(src) - mfLimit
-	from, si, anchor, runAt := 0, start, start, -1
+	from, si, low, longest := 0, start, start, minMatch-1
+	seqs, want := make([]hcSeq, room+1), make([]hcSeq, room+1)
 	for si < sn {
-		var seqs, seqs2 [hcSeqs]hcSeq
-		n, pos := asm.next(src, &seqs, from, si, anchor, sn, depth, runAt)
-		n2, pos2 := ref.nextGo(src, &seqs2, from, si, anchor, sn, depth, runAt)
-		if n != n2 || pos != pos2 || seqs != seqs2 {
-			t.Fatalf("len(src)=%d depth=%d from=%d si=%d anchor=%d runAt=%d: next=(%d,%d) %v, nextGo=(%d,%d) %v",
-				len(src), depth, from, si, anchor, runAt, n, pos, seqs[:n], n2, pos2, seqs2[:n2])
+		seqs[room] = hcSeq{-1, -1, -1} // must stay
+		want[room] = seqs[room]
+		n, next := asm.next(src, seqs[:room], from, si, low, sn, longest, depth)
+		m, searched := ref.nextGo(src, want[:room], max(from, si-winSize), si, low, sn, longest, depth)
+		if n != m || next != searched+1 || !slices.Equal(seqs, want) {
+			t.Fatalf("len(src)=%d depth=%d room=%d from=%d si=%d low=%d longest=%d: next=%v, %d, nextGo=%v, %d",
+				len(src), depth, room, from, si, low, longest, seqs[:n], next, want[:m], searched+1)
 		}
-		for _, s := range seqs[:n] {
-			p, l, o := int(s.pos), int(s.mLen), int(s.offset)
-			if p < anchor || o < 1 || o >= winSize || o > p || !bytes.Equal(src[p:p+l], src[p-o:p-o+l]) {
-				t.Fatalf("len(src)=%d anchor=%d: bad match %v", len(src), anchor, s)
+		from = next
+		var last hcSeq
+		for _, m := range seqs[:n] {
+			p, l, o := int(m.pos), int(m.mLen), int(m.offset)
+			if p < low || l <= longest || o < 1 || o >= winSize || o > p || !bytes.Equal(src[p:p+l], src[p-o:p-o+l]) {
+				t.Fatalf("len(src)=%d low=%d longest=%d: bad match %v", len(src), low, longest, m)
 			}
-			anchor = p + l
-			from = max(p+1, anchor-winSize)
+			last, si, low = m, p+l, p+l
 		}
-		si = pos
-		if n < len(seqs) && si < sn {
-			from, runAt = si, si
+		switch {
+		case room == 1 && n == 1:
+			si, low, longest = si-2, int(last.pos), int(last.mLen)
+		case longest >= minMatch:
+			// Search after the match.
+			si, low, longest = low+longest, low+longest, minMatch-1
+		case n < room:
+			si = sn
 		}
 	}
 	if *asm != *ref {
-		t.Fatalf("len(src)=%d depth=%d: tables differ", len(src), depth)
+		t.Fatalf("len(src)=%d depth=%d room=%d: tables differ", len(src), depth, room)
 	}
 }
 
@@ -271,17 +284,22 @@ func TestHCNextDifferential(t *testing.T) {
 	for len(runs) < 2*winSize-64 {
 		runs = append(runs, bytes.Repeat([]byte{byte(rng.Intn(3))}, 1+rng.Intn(40))...)
 	}
-	inputs["far"], inputs["edge"], inputs["few"], inputs["runs"] = far, edge, few, runs
+	// Matches longer than the window, with a little to search after the last.
+	long := bytes.Repeat(far[:300], 3*winSize/300)
+	long = append(append(append(long, few[:winSize/4]...), long...), few[:100]...)
+	inputs["far"], inputs["edge"], inputs["few"], inputs["runs"], inputs["long"] = far, edge, few, runs, long
 	for name, in := range inputs {
 		src := guardedTail(t, len(in))
 		copy(src, in)
-		for _, depth := range []CompressionLevel{1, 2, 512, winSize} {
+		for _, depth := range []int{1, 2, 512, winSize} {
 			t.Run(fmt.Sprintf("%s/depth=%d", name, depth), func(t *testing.T) {
-				if len(src) <= winSize {
-					checkHCNext[uint16](t, src, 0, depth)
+				for _, room := range []int{1, 2, hcSeqs} {
+					if len(src) <= winSize {
+						checkHCNext[uint16](t, src, 0, depth, room)
+					}
+					checkHCNext[int32](t, src, 0, depth, room)
+					checkHCNext[int32](t, src, len(src)/2, depth, room)
 				}
-				checkHCNext[int32](t, src, 0, depth)
-				checkHCNext[int32](t, src, len(src)/2, depth)
 			})
 		}
 	}
@@ -304,12 +322,14 @@ func FuzzHCNextDifferential(f *testing.F) {
 	guarded := guardedTail(f, winSize+2*maxData)
 	f.Fuzz(func(t *testing.T, data []byte, depth, gap uint8) {
 		data = data[:min(len(data), maxData)]
-		d := CompressionLevel(depth) + 1
+		d := int(depth) + 1
 		if gap == 0 {
 			src := guarded[len(guarded)-len(data):]
 			copy(src, data)
-			checkHCNext[uint16](t, src, 0, d)
-			checkHCNext[int32](t, src, 0, d)
+			for _, room := range []int{1, 3} {
+				checkHCNext[uint16](t, src, 0, d, room)
+				checkHCNext[int32](t, src, 0, d, room)
+			}
 			return
 		}
 		// The copy starts winSize-128 to winSize+127 bytes after data.
@@ -320,6 +340,7 @@ func FuzzHCNextDifferential(f *testing.F) {
 			src[i] = byte(i * i >> 8) // few matches
 		}
 		copy(src[second:], data)
-		checkHCNext[int32](t, src, second, d)
+		checkHCNext[int32](t, src, second, d, 1)
+		checkHCNext[int32](t, src, second, d, 3)
 	})
 }

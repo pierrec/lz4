@@ -294,6 +294,13 @@ theorem sim_splat (h : Rel L E F v0 v s) {r} {j} (t : trans L E.size E.feat (.sp
   simp only [Cpu.execs, vexec, exec, Option.bind_some, XOp.exec, XBinOp.eval, State.setXmm, ite_true, q]
   congr 2; funext x; cases x <;> rfl
 
+/-- `BSRQ` finds the highest bit set, and 63 less that is how many are clear above it. -/
+theorem bsr_clz {x : BitVec 64} (h : ¬ x = 0) : ((63 - x.clz) ^^^ (63 : BitVec 32).signExtend 64) = x.clz := by
+  have a : ∀ i : Fin 64, (63 - BitVec.ofNat 64 i.val) ^^^ (63 : BitVec 32).signExtend 64 = BitVec.ofNat 64 i.val := by decide
+  have l : x.clz.toNat < 64 := by have := BitVec.lt_def.1 (BitVec.clz_lt_iff_ne_zero.2 h); simpa using this
+  have := a ⟨x.clz.toNat, l⟩
+  simpa only [BitVec.ofNat_toNat, BitVec.setWidth_eq] using this
+
 /-- **The link.** What `next` says of an allowed step is what Verified Garbage's `exec` does, without a fault. -/
 theorem sim (ap : Apart L) (X : Fx L E F v0.rd v0.wr) (h : Rel L E F v0 v s) {i : Op A} (o : ok E s i) {j} (t : trans L E.size E.feat i = some j) :
     ∃ v', cpu.execs j v = some v' ∧ Rel L E F v0 v' (next E s i) := by
@@ -414,6 +421,19 @@ theorem sim (ap : Apart L) (X : Fx L E F v0.rd v0.wr) (h : Rel L E F v0 v s) {i 
     have nz : ¬ v.gpr r = 0 := fun e => o (by rw [← g, e]; rfl)
     refine one (by simp only [vexec, exec, execBitScan, nz, ite_false]; rfl) (h.setfl ap hr ?_ noF noF noL)
     rw [ctz_low (by rw [g]; exact o), g]
+  | clz d =>
+    obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.1 t
+    have g := h.g _ _ hr
+    have nz : ¬ v.gpr r = 0 := fun e => o (by rw [← g, e]; rfl)
+    have h1 := h.setfl ap hr (w := 63 - (v.gpr r).clz) (z := none) (c := none) (l := none) (z' := some false) (c' := none) (o := none) (g := none) rfl noF noF noL
+    have h2 : ∃ v', vexec (.vg (.alu .xor r (.imm 63))) ((v.setFlags none none (some false) none).setReg r (63 - (v.gpr r).clz)) = some v' ∧ Rel L E F v0 v' _ :=
+      ⟨_, rfl, h1.setfl ap hr (n := high (s.get d)) (z := none) (c := none) (l := none) (by
+        rw [← g, ← clz_high]; exact congrArg BitVec.toNat (by simp only [State.setReg, ite_true]; exact bsr_clz nz)) noF noF noL⟩
+    obtain ⟨v', e, h2⟩ := h2
+    refine ⟨v', ?_, by have q : next E s (.clz d) = ((((s.set d (63 - (v.gpr r).clz).toNat).fl none none none).set d (high (s.get d))).fl none none none) := by cases d <;> rfl
+                       rw [q]; exact h2⟩
+    simp only [Cpu.execs, show vexec (.vg (.bitScan .bsr r r)) v = some ((v.setFlags none none (some false) none).setReg r (63 - (v.gpr r).clz)) by
+      simp only [vexec, exec, execBitScan, nz, ite_false], Option.bind_some, e]
   | cmp a x =>
     obtain ⟨r, y, w, _, hr, e1, e2, rfl⟩ := alu_eq X h t
     exact one (by simp only [vexec, exec, execAlu, e1, Option.bind_some]) (cmp_link h hr e2)

@@ -1,64 +1,32 @@
 import Lz4.Spec.HC
 import Lz4.Go.Fast
-/-! The Go around the HC match finder: `compressBlockHC`, `findRunMatch`, `matchLength`, `runLength` and `encodeHC` in
-`block.go`, copied by hand, so a reviewer has to compare them. No dictionary: `t.start` is 0. `dst[:di]` is a list, and a store
-past `len(dst)` is a panic, which `recoverBlock` turns into an error. -/
+/-! The Go around the HC match finder: `compressBlockHC`, `hcDepth`, `next`, `longer`, `after`, `until` and `encodeHC` in `block.go` and
+`hc_asm.go`, copied by hand, so a reviewer has to compare them. No dictionary: `t.start` is 0. `dst[:di]` is a list, and a store past
+`len(dst)` is a panic, which `recoverBlock` turns into an error. -/
 namespace Lz4.Hc
 open Lz4.Block (Byte)
 open Fmt (b nib ext encSeq encLast)
 open Lz4.Enc (piece bound Result Good Seqs Valid)
 
 /-! ## The Go code -/
-/-- `runLength` and `matchLength` load 8 bytes at a time; here they compare one. The first counts the bytes equal to `x` at
-`src[i:]`, up to `n`, and the second those at `src[i:]` and `src[j:]` that are the same. -/
-def runLength (src : List Byte) (x : Byte) : Nat → Nat → Nat
-  | 0, _ => 0 | n + 1, i => if src.getD i 0 = x then runLength src x n (i + 1) + 1 else 0
-def sameLength (src : List Byte) : Nat → Nat → Nat → Nat
-  | 0, _, _ => 0 | n + 1, i, j => if src.getD i 0 = src.getD j 0 then sameLength src n (i + 1) (j + 1) + 1 else 0
-/-- `(sn - si + 7) &^ 7`, the most that `matchLength` returns. -/
-def maxLen (sn si : Nat) : Nat := (sn - si + 7) / 8 * 8
-
-def Tabs.setHash (t : Tabs) (h p : Nat) : Tabs := { t with hash := fun i => if i = h then p else t.hash i }
-def Tabs.setChain (t : Tabs) (p v : Nat) : Tabs := { t with chain := fun i => if i = p % 65536 then v else t.chain i }
-/-- `blockHashHC`. -/
-def hashHC (x : Nat) : Nat := x * 2654435761 % 2 ^ 32 / 2 ^ 16
-
-/-- `for try > 1 && next > 0 && si-next < winSize && next == last-1 && src[next] == b { … }`: `(last, next, try)` after it. The
-first argument only shows Lean that it ends. -/
-def follow (src : List Byte) (t : Tabs) (si : Nat) (x : Byte) : Nat → Nat → Nat → Nat → Nat × Nat × Nat
-  | 0, last, next, try_ => (last, next, try_)
-  | n + 1, last, next, try_ =>
-    if 1 < try_ ∧ 0 < next ∧ si - next < 65536 ∧ next + 1 = last ∧ src.getD next 0 = x then
-      follow src t si x n next (t.chain (next % 65536)) (try_ - 1)
-    else (last, next, try_)
-
-/-- The `for` of `findRunMatch`, with `mLen` and `offset` in `r`. -/
-def runWalk (src : List Byte) (t : Tabs) (si sn : Nat) (x : Byte) (k : Nat) : Nat → Nat → Nat → Nat × Nat → Nat × Nat
-  | 0, _, _, r => r
-  | n + 1, next, try_, r =>
-    if ¬ (0 < try_ ∧ 0 < next ∧ si - next < 65536) then r else
-    let cand := next
-    let next := t.chain (next % 65536)
-    let put (ml cand next try_ : Nat) : Nat × Nat :=
-      if ml < 4 ∨ ml ≤ r.1 then runWalk src t si sn x k n next (try_ - 1) r
-      else if maxLen sn si ≤ ml then (ml, si - cand) else runWalk src t si sn x k n next (try_ - 1) (ml, si - cand)
-    if next + 1 = cand ∧ src.getD cand 0 = x ∧ src.getD next 0 = x then
-      let rc := if k < si - cand then runLength src x (k + 1) cand
-        else if runLength src x (si - cand) cand < si - cand then runLength src x (si - cand) cand else k + 1
-      match follow src t si x try_ cand next try_ with
-      | (last, next, try_) =>
-        if k < rc then put k cand next try_
-        else if k - rc ≤ cand - last then put (sameLength src (maxLen sn si) (cand - (k - rc)) si) (cand - (k - rc)) next try_
-        else put (rc + cand - last) last next try_
-    else if src.getD (cand + r.1) 0 ≠ src.getD (si + r.1) 0 then runWalk src t si sn x k n next (try_ - 1) r
-    else put (sameLength src (maxLen sn si) cand si) cand next try_
+/-- `m.pos + m.mLen` -/
+@[reducible] def Match.stop (m : Match) : Nat := m.pos + m.len
+/-- `after`: `gap` is never negative. -/
+def Match.after (m m1 : Match) : Match :=
+  let gap := m.pos - m1.pos
+  if gap < 18 then
+    let d := min (min m1.len 18) (gap + m.len - 4) - gap
+    if 0 < d then ⟨m.pos + d, m.len - d, m.off⟩ else m
+  else m
+/-- `until` -/
+def Match.until (m : Match) (pos : Nat) : Match := { m with len := min m.len (pos - m.pos) }
 
 /-- `for ; l >= 0xFF; l -= 0xFF { … }`, and the byte after it. -/
 def extGo (cap : Nat) : Nat → List Byte → Nat → Option (List Byte)
   | 0, _, _ => none
   | n + 1, d, l => if cap ≤ d.length then none else if 255 ≤ l then extGo cap n (d ++ [b 255]) (l - 255) else some (d ++ [b l])
-/-- `encodeHC`, for one match. -/
-def encodeOne (cap : Nat) (src d : List Byte) (anchor : Nat) (m : Match) : Option (List Byte) :=
+/-- `encodeHC` of one match. -/
+def encodeHC (cap : Nat) (src d : List Byte) (anchor : Nat) (m : Match) : Option (List Byte) :=
   let mLen := m.len - 4
   let lLen := m.pos - anchor
   if cap ≤ d.length then none else
@@ -67,52 +35,92 @@ def encodeOne (cap : Nat) (src d : List Byte) (anchor : Nat) (m : Match) : Optio
   if cap < d.length + lLen + 2 then none else
   let d := d ++ piece src anchor lLen ++ [b (m.off % 256), b (m.off / 256)]
   if mLen < 15 then some d else extGo cap (mLen + 1) d (mLen - 15)
-def encodeHC (cap : Nat) (src : List Byte) : List Byte → Nat → List Match → Option (List Byte × Nat)
+
+/-- `encodeHC`, with the new `anchor`. -/
+def encodeAll (cap : Nat) (src : List Byte) : List Byte → Nat → List Match → Option (List Byte × Nat)
   | d, anchor, [] => some (d, anchor)
-  | d, anchor, m :: l => (encodeOne cap src d anchor m).bind fun d => encodeHC cap src d (m.pos + m.len) l
+  | d, anchor, m :: ml => (encodeHC cap src d anchor m).bind fun d => encodeAll cap src d m.stop ml
+
+/-- `hcDepths` -/
+def hcDepths : List Nat := [8, 9, 10, 11, 12, 13, 14, 15, 16]
+/-- `hcDepth`. `bits.Len32(n)` is `Nat.log2 n + 1` if `n` is not 0. -/
+def hcDepth (level : Nat) : Nat × Bool :=
+  if level = 0 then (16, true) else
+  if level < 512 then (level, false) else
+  (hcDepths.getD (min (Nat.log2 (level / 512) + 1) 9 - 1) 0, true)
+
+abbrev Next := List Byte → Tabs → (start si low sn longest depth room : Nat) → Found
+variable (find : Next)
 
 /-- `p - winSize`, or 0. -/
 @[irreducible] def back (p : Nat) : Nat := p - 65536
-theorem back_le (p : Nat) : back p ≤ p := by unfold back; exact Nat.sub_le ..
+/-- `next`: the matches, `from` and the tables. `from` is never negative, so `max` with `si-winSize` is one with that or 0. -/
+def next (src : List Byte) (t : Tabs) (start si low sn longest depth room : Nat) : List Match × Nat × Tabs :=
+  let f := find src t (max start (back si)) si low sn longest depth room
+  (f.ml, f.searched + 1, f.t)
+/-- `longer` -/
+def longer (src : List Byte) (t : Tabs) (start si low sn longest depth : Nat) : Match × Nat × Tabs :=
+  if sn ≤ si then (⟨0, 0, 0⟩, start, t) else
+  match next find src t start si low sn longest depth 1 with
+  | (ml, start, t) => (ml.headD ⟨0, 0, 0⟩, start, t)
 
-variable (next : Next)
+/-- Where the loop of `compressBlockHC` is: at its top, at `search2`, or at `search3`, with the matches that it may still use. -/
+inductive At | top | search2 (m0 m1 : Match) | search3 (m1 m2 : Match)
 
-/-- `for j := si + 1; j <= si+n; j++ { t.chainTable[j&winMask] = T(j - 1) }` -/
-def chainRun (t : Tabs) (si : Nat) : Nat → Tabs | 0 => t | n + 1 => (chainRun t si n).setChain (si + n + 1) (si + n)
-
-/-- What follows a run's match of `mLen` bytes at `si`, which `t` already has: the tables, and `from`. -/
-def afterRun (t : Tabs) (h si k mLen : Nat) : Tabs × Nat :=
-  if si + 1 < back (si + mLen) then (t, back (si + mLen)) else
-  ((chainRun t si (min (k - 4) (mLen - 1))).setHash h (si + min (k - 4) (mLen - 1)), si + 1 + min (k - 4) (mLen - 1))
-
-/-- The loop of `compressBlockHC`, after `sn` and `depth` are set. `none` is a panic. -/
-def loop (src : List Byte) (cap sn depth : Nat) : Nat → List Byte → Tabs → (start si anchor : Nat) → Int → Option (List Byte × Nat)
+/-- The loop of `compressBlockHC`, with `dst[:di]`, `from`, `anchor` and `credit`. `none` is a panic. `fuel` only shows Lean that it ends. -/
+def loop (src : List Byte) (cap sn depth : Nat) (lookahead : Bool) : Nat → List Byte → Tabs → (start anchor credit : Nat) → At → Option (List Byte × Nat)
   | 0, _, _, _, _, _, _ => none
-  | fuel + 1, d, t, start, si, anchor, runAt =>
-    match next src t start si anchor sn depth runAt with
-    | (ml, si, t) =>
-      (encodeHC cap src d anchor ml).bind fun (d, anchor) =>
-      if sn ≤ si then some (d, anchor) else
-      if ml.length = 64 then loop src cap sn depth fuel d t (max ((ml.getLast?.map (·.pos + 1)).getD 0) (back si)) si anchor runAt else
-      let x := src.getD si 0
-      let k := runLength src x (maxLen sn si) si
-      if k < 16 then loop src cap sn depth fuel d t si si anchor si else
-      let h := hashHC (x.toNat * 0x01010101 % 2 ^ 32)
-      let r := runWalk src t si sn x k depth (t.hash h) depth (0, 0)
-      let t := (t.setChain si (t.hash h)).setHash h si
-      if r.1 = 0 then
-        let si := si + 1 + (si - anchor) / 128
-        loop src cap sn depth fuel d t si si anchor runAt
+  | fuel + 1, d, t, start, anchor, credit, .top =>
+    if sn ≤ anchor then some (d, anchor) else
+    if credit = 0 then
+      match next find src t start anchor anchor sn 3 depth 64 with
+      | (ml, start, t) =>
+        (encodeAll cap src d anchor ml).bind fun (d, anchor) =>
+        if ml.length < 64 then some (d, anchor) else
+        loop src cap sn depth lookahead fuel d t start anchor (if lookahead then 1 else 0) .top
+    else
+    match longer find src t start anchor anchor sn 3 depth with
+    | (m1, start, t) =>
+      if m1.len = 0 then some (d, anchor) else
+      loop src cap sn depth lookahead fuel d t start anchor credit (.search2 m1 m1)
+  | fuel + 1, d, t, start, anchor, credit, .search2 m0 m1 =>
+    match longer find src t start (m1.stop - 2) m1.pos sn m1.len depth with
+    | (m2, start, t) =>
+      if m2.len = 0 then
+        (encodeHC cap src d anchor m1).bind fun d =>
+        loop src cap sn depth lookahead fuel d t start m1.stop (credit - 1) .top
       else
-        (encodeHC cap src d anchor [⟨si, r.1, r.2⟩]).bind fun (d, anchor) =>
-        loop src cap sn depth fuel d (afterRun t h si k r.1).1 (afterRun t h si k r.1).2 (si + r.1) anchor runAt
+        let credit := min (credit + 3) 16
+        let m1 := if m0.pos < m1.pos ∧ m2.pos < m1.pos + m0.len then m0 else m1
+        if m2.pos < m1.pos + 3 then loop src cap sn depth lookahead fuel d t start anchor credit (.search2 m0 m2)
+        else loop src cap sn depth lookahead fuel d t start anchor credit (.search3 m1 m2)
+  | fuel + 1, d, t, start, anchor, credit, .search3 m1 m2 =>
+    let m2 := m2.after m1
+    match longer find src t start (m2.stop - 3) m2.pos sn m2.len depth with
+    | (m3, start, t) =>
+      if m3.len = 0 then
+        (encodeAll cap src d anchor [m1.until m2.pos, m2]).bind fun (d, anchor) =>
+        loop src cap sn depth lookahead fuel d t start anchor credit .top
+      else
+        let stop := m1.stop
+        if m3.pos < stop + 3 then
+          if m3.pos < stop then loop src cap sn depth lookahead fuel d t start anchor credit (.search3 m1 m3) else
+          let m2 := if m2.pos < stop then
+              let m2 : Match := ⟨stop, m2.len - (stop - m2.pos), m2.off⟩
+              if m2.len < 4 then m3 else m2
+            else m2
+          (encodeHC cap src d anchor m1).bind fun d =>
+          loop src cap sn depth lookahead fuel d t start stop credit (.search2 m2 m3)
+        else
+          (encodeHC cap src d anchor (m1.until m2.pos)).bind fun d =>
+          loop src cap sn depth lookahead fuel d t start (m1.until m2.pos).stop credit (.search3 m2 m3)
 
 /-- `compressBlockHC` for `len(dst) = cap`. `chain` is what the table was left with; `hashTable` has been cleared. -/
-def compressBlockHC (chain : Nat → Nat) (src : List Byte) (cap depth : Nat) : Result :=
+def compressBlockHC (chain : Nat → Nat) (src : List Byte) (cap level : Nat) : Result :=
   let notCompressible : Bool := decide (cap < bound src.length)
   let sn := src.length - 14
-  let depth := if depth = 0 then 65536 else depth
-  match (if src.length ≤ 14 then some ([], 0) else loop next src cap sn depth (2 * src.length + 2) [] ⟨fun _ => 0, chain⟩ 0 0 0 (-1)) with
+  let depth := (hcDepth level).1
+  match (if src.length ≤ 14 then some ([], 0) else loop find src cap sn depth (hcDepth level).2 (2 * src.length + 2) [] ⟨fun _ => 0, chain⟩ 0 0 (if (hcDepth level).2 then 16 else 0) .top) with
   | none => .short
   | some (d, anchor) =>
     if 14 < src.length ∧ notCompressible ∧ d.length = 0 then .incompressible else
@@ -127,6 +135,8 @@ def compressBlockHC (chain : Nat → Nat) (src : List Byte) (cap depth : Nat) : 
 
 /-! ## Proofs -/
 /-! ### The tables -/
+def Tabs.setHash (t : Tabs) (h p : Nat) : Tabs := { t with hash := fun i => if i = h then p else t.hash i }
+def Tabs.setChain (t : Tabs) (p v : Nat) : Tabs := { t with chain := fun i => if i = p % 65536 then v else t.chain i }
 theorem Tabs.Ok.mono {t S a b'} (h : Tabs.Ok t S a) (hab : a ≤ b') : Tabs.Ok t S b' :=
   ⟨fun p hp => Nat.lt_of_lt_of_le (h.lt p hp) hab, h.hash, fun p hp hl => h.chain p hp (by omega)⟩
 theorem Tabs.Ok.setHash {t S a} (h : Tabs.Ok t S a) {i p} (hp : S p) : Tabs.Ok (t.setHash i p) S a := by
@@ -146,146 +156,6 @@ theorem Tabs.Ok.setChain {t S a} (h : Tabs.Ok t S a) {p v} (hp : a ≤ p) (hv : 
       exact (h.chain q hq (by omega)).imp id fun ⟨a, b⟩ => ⟨.inl a, b⟩
     · subst hq; rw [ite_eq_left rfl]
       exact hv.imp id fun hv => ⟨.inl hv, by have := h.lt v hv; omega⟩
-theorem chainRun_ok {t S si} (h : Tabs.Ok t S (si + 1)) (hs : S si) : ∀ n, ∃ S', Tabs.Ok (chainRun t si n) S' (si + n + 1) ∧ S' (si + n)
-  | 0 => ⟨S, h, hs⟩
-  | n + 1 => by
-    obtain ⟨S', h1, h2⟩ := chainRun_ok h hs n
-    exact ⟨_, h1.setChain (p := si + n + 1) (Nat.le_refl _) (.inr h2), .inr rfl⟩
-
-theorem afterRun_ok {t S si h k mLen} (o : Tabs.Ok t S (si + 1)) (hs : S si) (hm : 1 ≤ mLen) :
-    ∃ S', Tabs.Ok (afterRun t h si k mLen).1 S' (afterRun t h si k mLen).2 ∧ (afterRun t h si k mLen).2 ≤ si + mLen := by
-  unfold afterRun; split
-  · next c => exact ⟨S, o.mono (Nat.le_of_lt c), back_le _⟩
-  · obtain ⟨S2, t1, t2⟩ := chainRun_ok o hs (min (k - 4) (mLen - 1))
-    exact ⟨S2, (t1.setHash t2).mono (by dsimp only; omega), by dsimp only; omega⟩
-
-/-! ### Runs -/
-theorem runLength_le {src x} : ∀ n i, runLength src x n i ≤ n
-  | 0, _ => Nat.le_refl _
-  | n + 1, i => by simp only [runLength]; have := runLength_le (src := src) (x := x) n (i + 1); split <;> omega
-theorem runLength_eq {src x} : ∀ n i j, j < runLength src x n i → src.getD (i + j) 0 = x
-  | 0, _, _, h => by simp [runLength] at h
-  | n + 1, i, j, h => by
-    simp only [runLength] at h; split at h
-    · next e =>
-      cases j with
-      | zero => exact e
-      | succ j => have := runLength_eq (src := src) (x := x) n (i + 1) j (by omega); rwa [show i + 1 + j = i + (j + 1) by omega] at this
-    · omega
-theorem sameLength_le {src} : ∀ n i j, sameLength src n i j ≤ n
-  | 0, _, _ => Nat.le_refl _
-  | n + 1, i, j => by simp only [sameLength]; have := sameLength_le (src := src) n (i + 1) (j + 1); split <;> omega
-theorem sameLength_eq {src} : ∀ n i j q, q < sameLength src n i j → src.getD (i + q) 0 = src.getD (j + q) 0
-  | 0, _, _, _, h => by simp [sameLength] at h
-  | n + 1, i, j, q, h => by
-    simp only [sameLength] at h; split at h
-    · next e =>
-      cases q with
-      | zero => exact e
-      | succ q => have := sameLength_eq (src := src) n (i + 1) (j + 1) q (by omega); rwa [show i + 1 + q = i + (q + 1) by omega, show j + 1 + q = j + (q + 1) by omega] at this
-    · omega
-
-/-- What `findRunMatch` has found so far. -/
-def Good' (src : List Byte) (si sn : Nat) (r : Nat × Nat) : Prop :=
-  r.1 = 0 ∨ (4 ≤ r.1 ∧ r.1 ≤ maxLen sn si ∧ 1 ≤ r.2 ∧ r.2 ≤ 65535 ∧ r.2 ≤ si ∧ ∀ i, i < r.1 → src.getD (si + i) 0 = src.getD (si + i - r.2) 0)
-/-- A candidate, or none: `0`, or added to the tables. -/
-def Cand (S : Nat → Prop) (p : Nat) : Prop := p = 0 ∨ S p
-
-theorem follow_ok {src t S si x} (h : Tabs.Ok t S si) : ∀ n last next try_, Cand S next → S last ∨ next + 1 ≠ last →
-    match follow src t si x n last next try_ with
-    | (last', next', _) => Cand S next' ∧ last' ≤ last ∧ (last' < last → S last' ∧ 0 < last' ∧ si - last' < 65536) ∧ ∀ q, last' ≤ q → q < last → src.getD q 0 = x := by
-  intro n
-  induction n with
-  | zero => intro last next try_ h1 _; exact ⟨h1, Nat.le_refl _, fun h => absurd h (Nat.lt_irrefl _), fun q _ _ => by omega⟩
-  | succ n ih =>
-    intro last next try_ h1 h2
-    simp only [follow]; split
-    · next c =>
-      obtain ⟨_, c1, c2, c3, c4⟩ := c
-      have hs : S next := h1.resolve_left (by omega)
-      have := ih next (t.chain (next % 65536)) (try_ - 1) ((h.chain next hs (by omega)).imp id (·.1)) (.inl hs)
-      revert this
-      generalize follow src t si x n next _ _ = r; obtain ⟨l', n', t'⟩ := r
-      intro ⟨a1, a2, a3, a4⟩
-      refine ⟨a1, by omega, fun _ => ?_, fun q q1 q2 => ?_⟩
-      · by_cases e : l' < next
-        · exact a3 e
-        · have : l' = next := by omega
-          subst this; exact ⟨hs, c1, c2⟩
-      · by_cases e : q = next
-        · subst e; exact c4
-        · exact a4 q q1 (by omega)
-    · exact ⟨h1, Nat.le_refl _, fun h => absurd h (Nat.lt_irrefl _), fun q _ _ => by omega⟩
-
-theorem runWalk_ok {src t S si sn x k} (h : Tabs.Ok t S si) (hk : ∀ i, i < k → src.getD (si + i) 0 = x) (hm : k ≤ maxLen sn si) :
-    ∀ n next try_ r, Cand S next → Good' src si sn r → Good' src si sn (runWalk src t si sn x k n next try_ r) := by
-  intro n
-  induction n with
-  | zero => intro _ _ r _ g; exact g
-  | succ n ih =>
-    intro next try_ r hc g
-    unfold runWalk
-    split
-    · exact g
-    next c =>
-    have c := Classical.not_not.1 c
-    obtain ⟨_, c1, c2⟩ := c
-    have hs : S next := hc.resolve_left (by omega)
-    have hlt := h.lt next hs
-    have hn : Cand S (t.chain (next % 65536)) := (h.chain next hs (by omega)).imp id (·.1)
-    -- A match of `ml` bytes at `cand` is as good as the last.
-    have P : ∀ ml cand next' try', Cand S next' → cand < si → si - cand ≤ 65535 → ml ≤ maxLen sn si →
-        (∀ i, i < ml → src.getD (cand + i) 0 = src.getD (si + i) 0) → Good' src si sn
-          (if ml < 4 ∨ ml ≤ r.1 then runWalk src t si sn x k n next' (try' - 1) r
-            else if maxLen sn si ≤ ml then (ml, si - cand) else runWalk src t si sn x k n next' (try' - 1) (ml, si - cand)) := by
-      intro ml cand next' try' h1 h2 h3 h4 h5
-      split
-      · exact ih _ _ _ h1 g
-      · have G : Good' src si sn (ml, si - cand) := .inr ⟨by dsimp only; omega, h4, by dsimp only; omega, h3, by dsimp only; omega, fun i hi => by
-          dsimp only; rw [show si + i - (si - cand) = cand + i by omega]; exact (h5 i hi).symm⟩
-        split
-        · exact G
-        · exact ih _ _ _ h1 G
-    dsimp only
-    split
-    · next e =>
-      obtain ⟨e1, e2, e3⟩ := e
-      have F := follow_ok (src := src) (x := x) h try_ next (t.chain (next % 65536)) try_ hn (.inl hs)
-      revert F
-      generalize follow src t si x try_ next _ try_ = f; obtain ⟨last, next', try'⟩ := f
-      intro ⟨a1, a2, a3, a4⟩
-      have L : S last ∧ 0 < last ∧ si - last < 65536 := by
-        by_cases q : last < next
-        · exact a3 q
-        · have : last = next := by omega
-          subst this; exact ⟨hs, c1, c2⟩
-      dsimp only
-      -- The run at `next` is of `rc` bytes, or of more than `k`.
-      have R : ∀ rc, rc = (if k < si - next then runLength src x (k + 1) next else if runLength src x (si - next) next < si - next then runLength src x (si - next) next else k + 1) →
-          ∀ i, i < rc → i ≤ k → src.getD (next + i) 0 = x := by
-        intro rc hr i hi hik
-        split at hr
-        · exact runLength_eq _ _ i (hr ▸ hi)
-        · split at hr
-          · exact runLength_eq _ _ i (hr ▸ hi)
-          · by_cases q : i < si - next
-            · exact runLength_eq (si - next) next i (by omega)
-            · rw [show next + i = si + (i - (si - next)) by omega]; exact hk _ (by omega)
-      generalize (if k < si - next then runLength src x (k + 1) next else if runLength src x (si - next) next < si - next then runLength src x (si - next) next else k + 1) = rc at R ⊢
-      have R := R rc rfl
-      split
-      · next q => exact P _ _ _ _ a1 hlt (by omega) hm fun i hi => by rw [R i (by omega) (by omega), hk i hi]
-      · split
-        · next q q2 => exact P _ _ _ _ a1 (by omega) (by omega) (sameLength_le ..) (sameLength_eq _ _ _)
-        · next q q2 =>
-          refine P _ _ _ _ a1 (h.lt _ L.1) (by omega) (by omega) fun i hi => ?_
-          rw [hk i (by omega)]
-          by_cases z : last + i < next
-          · exact a4 _ (by omega) z
-          · rw [show last + i = next + (last + i - next) by omega]; exact R _ (by omega) (by omega)
-    · split
-      · exact ih _ _ _ hn g
-      · exact P _ _ _ _ hn hlt (by omega) (sameLength_le ..) (sameLength_eq _ _ _)
 
 /-! ### What Go writes -/
 theorem extGo_ok {cap} : ∀ n d l, l < n → match extGo cap n d l with
@@ -324,13 +194,13 @@ theorem ext_step {cap d l n} (hn : n = l + 1) (hd : d.length ≤ cap) : match (i
     | some r => dsimp only at this ⊢; unfold ext; rw [ite_eq_right h]; exact this
     | none => dsimp only at this ⊢; omega
 
-theorem encodeOne_ok {cap src d a m} (hl : a ≤ m.pos) (hs : m.pos ≤ src.length) : match encodeOne cap src d a m with
+theorem encodeHC_ok {cap src d a m} (hl : a ≤ m.pos) (hs : m.pos ≤ src.length) : match encodeHC cap src d a m with
     | some r => r = d ++ encSeq (piece src a (m.pos - a)) m.off m.len ∧ r.length ≤ cap
     | none => cap < (d ++ encSeq (piece src a (m.pos - a)) m.off m.len).length := by
   have pl : (piece src a (m.pos - a)).length = m.pos - a := Enc.piece_length (by omega)
   have el : (d ++ encSeq (piece src a (m.pos - a)) m.off m.len).length = d.length + 3 + (m.pos - a) + (ext (m.pos - a)).length + (ext (m.len - 4)).length := by
     rw [List.length_append, Enc.encSeq_length, pl]; omega
-  rw [el]; unfold encodeOne; dsimp only
+  rw [el]; unfold encodeHC; dsimp only
   by_cases c : cap ≤ d.length
   · rw [ite_eq_left c]; dsimp only; omega
   rw [ite_eq_right c]
@@ -359,144 +229,283 @@ theorem encodeOne_ok {cap src d a m} (hl : a ≤ m.pos) (hs : m.pos ≤ src.leng
       refine ⟨?_, e2⟩
       simp only [encSeq, pl, ← htk, List.append_assoc, List.cons_append, List.nil_append]
 
-theorem encodeHC_ok {cap src} : ∀ ml {d a e}, Matches src a ml e → Seqs src d a → match encodeHC cap src d a ml with
-    | some (d', a') => a' = e ∧ Seqs src d' e ∧ (d.length ≤ cap → d'.length ≤ cap)
+/-! ### Matches -/
+theorem Match.Ok.encode {cap src d a m} (h : Match.Ok src m) (s : Seqs src d a) (ha : a ≤ m.pos) : match encodeHC cap src d a m with
+    | some r => Seqs src r m.stop ∧ r.length ≤ cap
     | none => cap < bound src.length := by
-  intro ml
-  induction ml with
-  | nil => intro d a e h s; cases h; exact ⟨rfl, s, id⟩
-  | cons m l ih =>
-    intro d a e h s
-    cases h with
-    | cons h1 h2 h3 h4 h5 h6 h7 h8 h9 =>
-      rename_i p n off
-      have s' := Seqs.snoc s h1 h2 h3 h4 h5 h6 h7 h8
-      have q := encodeOne_ok (cap := cap) (src := src) (d := d) (a := a) (m := ⟨p, n, off⟩) h1 (by dsimp only; omega)
-      simp only [encodeHC]
-      revert q; generalize encodeOne cap src d a ⟨p, n, off⟩ = r; intro q
-      cases r with
-      | none =>
-        dsimp only [Option.bind] at q ⊢
-        have := s'.size; have := s'.le; unfold bound; omega
-      | some r =>
-        obtain ⟨rfl, q⟩ := q
-        simp only [Option.bind_some]
-        have := ih h9 s'
-        revert this; generalize encodeHC cap src _ (p + n) l = r; intro this
-        cases r with
-        | none => exact this
-        | some r => exact ⟨this.1, this.2.1, fun _ => this.2.2 q⟩
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := h
+  have s' := Seqs.snoc s ha h1 h2 h3 h4 h5 h6 h7
+  have q := encodeHC_ok (cap := cap) (src := src) (d := d) ha (by omega)
+  revert q; generalize encodeHC cap src d a m = r; intro q
+  cases r with
+  | none => dsimp only at q ⊢; have := s'.size; have := s'.le; unfold bound; omega
+  | some r => obtain ⟨rfl, q⟩ := q; exact ⟨s', q⟩
+/-- What is left of a match without its first `d` bytes, or from its start. -/
+theorem Match.Ok.drop {src p n o} (h : Match.Ok src ⟨p, n, o⟩) {d} (hd : d + 4 ≤ n) (hs : p + d + 12 ≤ src.length) : Match.Ok src ⟨p + d, n - d, o⟩ := by
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := h
+  dsimp only at *
+  refine ⟨by dsimp only; omega, h2, h3, by dsimp only; omega, fun i hi => ?_, by dsimp only; omega, by dsimp only; omega⟩
+  dsimp only at *
+  rw [Nat.add_assoc]; exact h5 (d + i) (by omega)
+theorem Match.Ok.until {src m} (h : Match.Ok src m) {p} (hp : m.pos + 4 ≤ p) : Match.Ok src (m.until p) := by
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := h
+  refine ⟨?_, h2, h3, h4, fun i hi => h5 i ?_, h6, ?_⟩ <;> simp only [Match.until] at * <;> omega
+/-- `after` moves only the start, and leaves room for `m1`. -/
+theorem after_ok {src m m1} (h : Match.Ok src m) (h1 : Match.Ok src m1) (hp : m1.pos ≤ m.pos) (hg : m1.pos + 8 ≤ m.pos + m.len) (he : m1.stop + 12 ≤ src.length) :
+    Match.Ok src (m.after m1) ∧ (m.after m1).stop = m.stop ∧ m.pos ≤ (m.after m1).pos ∧ m1.pos + 4 ≤ (m.after m1).pos ∧
+      ((m.after m1).pos = m.pos ∧ (m.after m1).len = m.len ∨ (m.after m1).pos ≤ m1.stop) := by
+  obtain ⟨p, n, o⟩ := m
+  have l := h.len; have l1 := h1.len
+  dsimp only [Match.stop] at l hp hg he
+  unfold Match.after; dsimp only [Match.stop]
+  split
+  · split
+    · refine ⟨h.drop (by omega) (by omega), ?_, ?_, ?_, .inr ?_⟩ <;> dsimp only <;> omega
+    · refine ⟨h, rfl, Nat.le_refl _, ?_, .inl ⟨rfl, rfl⟩⟩; dsimp only; omega
+  · refine ⟨h, rfl, Nat.le_refl _, ?_, .inl ⟨rfl, rfl⟩⟩; dsimp only; omega
 
-variable {next}
-theorem last_le {src : List Byte} : ∀ {ml a e}, Matches src a ml e → a ≤ e ∧ ∀ m, ml.getLast? = some m → m.pos + 4 ≤ e := by
-  intro ml
+variable {find}
+/-- Matches in order, encoded. -/
+theorem encodeAll_ok {cap src ml} : ∀ {d a e}, Matches src a ml e → Seqs src d a → d.length ≤ cap → match encodeAll cap src d a ml with
+    | some (r, a') => a' = e ∧ Seqs src r e ∧ r.length ≤ cap
+    | none => cap < bound src.length := by
   induction ml with
-  | nil => intro a e h; cases h; exact ⟨Nat.le_refl _, fun m h => by cases h⟩
-  | cons x l ih =>
-    intro a e h
-    cases h with
-    | cons h1 h2 h3 h4 h5 h6 h7 h8 h9 =>
-      have ⟨i1, i2⟩ := ih h9
-      refine ⟨by omega, fun m hm => ?_⟩
-      cases l with
-      | nil => cases hm; cases h9; exact Nat.add_le_add_left h2 _
-      | cons y l => rw [List.getLast?_cons_cons] at hm; exact i2 m hm
+  | nil => intro d a e m s h; cases m; exact ⟨rfl, s, h⟩
+  | cons x ml ih =>
+    intro d a e m s h
+    cases m with
+    | cons m1 m2 m3 =>
+    have E := m2.encode (cap := cap) s m1
+    simp only [encodeAll]
+    revert E; generalize encodeHC cap src d a x = r; intro E
+    cases r with
+    | none => exact E
+    | some r => exact ih m3 E.1 E.2
 
-theorem loop_ok {max} (hn : NextOk max next) {src cap sn depth} (hm : src.length ≤ max) (hs : sn + 14 ≤ src.length) (hd : 1 ≤ depth) :
-    ∀ fuel d t S start si a runAt, Seqs src d a → d.length ≤ cap → t.Ok S start → start ≤ si → a ≤ si → si ≤ 2 * src.length →
-      2 * (sn - si) + (if (si : Int) = runAt then 0 else 1) < fuel →
-      match loop next src cap sn depth fuel d t start si a runAt with
+/-- What `next` leaves: `from` is past what it searched. -/
+theorem next_ok {max_ src t S start si low sn longest depth room} (hn : NextOk max_ find) (hm : src.length ≤ max_) (hs : sn + 14 ≤ src.length) (o : t.Ok S start)
+    (h1 : start ≤ si) (h2 : low ≤ si) (h3 : 3 ≤ longest) (h4 : low + longest + 5 ≤ src.length) (hd : 1 ≤ depth) (hr : 1 ≤ room) (h5 : longest ≠ 3 → room = 1) (c : si < sn) :
+    match next find src t start si low sn longest depth room with
+    | (ml, start', t') => start < start' ∧ start' ≤ sn ∧ Found.Ok src si low sn longest room ⟨ml, start' - 1, t'⟩ ∧ ∃ S', t'.Ok S' start' := by
+  unfold next
+  have b : back si ≤ si := by unfold back; exact Nat.sub_le ..
+  have F := hn src t S (max start (back si)) si low sn longest depth room hm hs (o.mono (Nat.le_max_left ..)) (Nat.max_le.2 ⟨h1, b⟩) h2 c h3 h4 hd hr h5
+  dsimp only
+  generalize find src t (max start (back si)) si low sn longest depth room = f at F
+  have := F.ge; have := F.lt
+  exact ⟨by omega, by omega, F, F.tabs⟩
+/-- And `longer`: a match that it found has at least 4 bytes from there on. -/
+theorem longer_ok {max_ src t S start si low sn longest depth} (hn : NextOk max_ find) (hm : src.length ≤ max_) (hs : sn + 14 ≤ src.length) (o : t.Ok S start)
+    (h1 : start ≤ si) (h2 : low ≤ si) (h3 : 3 ≤ longest) (h4 : low + longest + 5 ≤ src.length) (hd : 1 ≤ depth) :
+    match longer find src t start si low sn longest depth with
+    | (m, start', t') => (∃ S', t'.Ok S' start') ∧ start ≤ start' ∧ (longest ≠ 3 → start' ≤ si + 1) ∧
+        (m.len = 0 ∧ sn ≤ si ∧ start' = start ∨ si < sn ∧ start < start' ∧ start' ≤ sn ∧ (m.len ≠ 0 → m.Ok src ∧ low ≤ m.pos ∧ longest < m.len ∧ m.pos < start' ∧ start' + 3 ≤ m.stop)) := by
+  unfold longer
+  by_cases c : sn ≤ si
+  · rw [ite_eq_left c]; exact ⟨⟨S, o⟩, Nat.le_refl _, fun _ => by omega, .inl ⟨rfl, c, rfl⟩⟩
+  · rw [ite_eq_right c]
+    have N := next_ok (room := 1) hn hm hs o h1 h2 h3 h4 hd (Nat.le_refl _) (fun _ => rfl) (by omega)
+    revert N; generalize next find src t start si low sn longest depth 1 = r; obtain ⟨ml, start', t'⟩ := r
+    intro ⟨n1, n2, F, T⟩
+    dsimp only at n1 n2 F T ⊢
+    refine ⟨T, by omega, fun h => by have := F.at_ h; dsimp only at this; omega, .inr ⟨by omega, n1, n2, fun h => ?_⟩⟩
+    obtain ⟨_, _, _, _, _, f1, e, f2, f3⟩ := F
+    dsimp only at f1 f2 f3
+    cases f2 with
+    | nil => exact absurd rfl h
+    | @cons _ m l _ p1 p2 p3 =>
+      have g := f1 m (List.mem_cons_self ..)
+      have z : l = [] := by
+        have : (m :: l).length ≤ 1 := by assumption
+        cases l with
+        | nil => rfl
+        | cons => simp at this
+      subst z
+      cases p3
+      have := f3 rfl
+      exact ⟨p2, p1, g.1, by dsimp only [List.headD]; omega, by dsimp only [List.headD, Match.stop]; omega⟩
+
+/-- What holds of the matches at each place in the loop. `stop` is the end of the last one, which the tables do not reach. -/
+def At.Ok (src : List Byte) (sn start anchor : Nat) : At → Prop
+  | .top => start ≤ anchor
+  | .search2 m0 m1 => m0.Ok src ∧ m1.Ok src ∧ anchor ≤ m0.pos ∧ m0.pos ≤ m1.pos ∧ m1.pos ≤ m0.pos + 2 ∧ (m0 = m1 ∨ m0.len < m1.len) ∧ start + 3 ≤ m1.stop
+  | .search3 m1 m2 => m1.Ok src ∧ m2.Ok src ∧ anchor ≤ m1.pos ∧ m1.pos ≤ m2.pos ∧ m1.pos + 8 ≤ m2.stop ∧
+      (m2.pos ≤ m1.stop ∨ m2.pos ≤ m1.stop + 1 ∧ 6 ≤ m2.len) ∧ start + 3 ≤ m2.stop ∧ m1.stop + 12 ≤ src.length
+/-- Enough steps to finish. -/
+def At.fuel (sn start : Nat) : At → Nat | .top => 2 * (sn - start) + 1 | _ => 2 * (sn - start) + 2
+
+theorem loop_ok {max_} (hn : NextOk max_ find) {src cap sn depth look} (hm : src.length ≤ max_) (hs : sn + 14 ≤ src.length) (hd : 1 ≤ depth) :
+    ∀ fuel d t S start a credit (w : At), Seqs src d a → d.length ≤ cap → t.Ok S start → start ≤ sn → w.Ok src sn start a → w.fuel sn start ≤ fuel →
+      match loop find src cap sn depth look fuel d t start a credit w with
       | some (d', a') => Seqs src d' a' ∧ d'.length ≤ cap | none => cap < bound src.length := by
   intro fuel
   induction fuel with
-  | zero => intro d t S start si a runAt _ _ _ _ _ _ h; omega
+  | zero => intro d t S start a credit w _ _ _ _ _ h; cases w <;> simp only [At.fuel] at h <;> omega
   | succ fuel ih =>
-    intro d t S start si a runAt s hc ht h1 h2 h3 hf
-    have N := hn src t S start si a sn depth runAt hm hs ht h1 h2 h3 hd
-    simp only [loop]
-    generalize loop next src cap sn depth fuel = L at ih ⊢
-    revert N; generalize next src t start si a sn depth runAt = r; obtain ⟨ml, pos, t'⟩ := r
-    intro ⟨e, n1, n2, n3, n4, n7, _, n5, n6⟩
-    have E := encodeHC_ok (cap := cap) ml n2 s
-    revert E; generalize encodeHC cap src d a ml = r; intro E
-    cases r with
-    | none => exact E
-    | some r =>
-    obtain ⟨d', a'⟩ := r
-    obtain ⟨rfl, E1, E2⟩ := E
-    simp only [Option.bind_some]
-    have hc' := E2 hc
-    by_cases c : sn ≤ pos
-    · rw [ite_eq_left c]; exact ⟨E1, hc'⟩
-    rw [ite_eq_right c]
-    obtain ⟨S', T⟩ := n6 (by omega)
-    have M := last_le n2
-    by_cases c2 : ml.length = 64
-    · rw [ite_eq_left c2]
-      cases g : ml.getLast? with
-      | none => rw [List.getLast?_eq_none_iff] at g; subst g; simp at c2
-      | some m =>
-        have := M.2 m g
-        have := n7 (fun q => by subst q; cases g)
-        simp only [lim, c2, ite_true, g, Option.map_some, Option.getD_some] at T
-        rw [show ((some m).map (fun m : Match => m.pos + 1)).getD 0 = m.pos + 1 from rfl]
-        exact ih _ _ S' _ _ _ _ E1 hc' (T.mono (Nat.le_max_left ..)) (Nat.max_le.2 ⟨by omega, back_le ..⟩) n3 (by omega) (by split <;> split at hf <;> omega)
-    rw [ite_eq_right c2]
-    have T : t'.Ok S' pos := by simpa only [lim, c2, ite_false] using T
-    have ml_ : maxLen sn pos ≤ sn - pos + 7 := by unfold maxLen; omega
-    generalize hx : src.getD pos 0 = x
-    generalize hk : runLength src x (maxLen sn pos) pos = k
-    by_cases c3 : k < 16
-    · rw [ite_eq_left c3]
-      have n5 := n5.resolve_left (by omega)
-      have ne : (pos : Int) ≠ runAt := (n5.resolve_left (by omega)).2
-      refine ih _ _ S' _ _ _ _ E1 hc' T (Nat.le_refl _) n3 (by omega) ?_
-      rw [ite_eq_left rfl]
-      by_cases z : si = pos
-      · subst z; rw [ite_eq_right ne] at hf; omega
-      · omega
-    rw [ite_eq_right c3]
-    generalize hh : hashHC (x.toNat * 0x01010101 % 2 ^ 32) = h
-    have hl : h < 65536 := by rw [← hh]; unfold hashHC; omega
-    have G := runWalk_ok (src := src) (sn := sn) (x := x) (k := k) T (fun i hi => runLength_eq _ _ i (by rw [hk]; exact hi)) (by rw [← hk]; exact runLength_le ..)
-      depth (t'.hash h) depth (0, 0) (T.hash h hl) (.inl rfl)
-    revert G; generalize runWalk src t' pos sn x k depth (t'.hash h) depth (0, 0) = r; intro G
-    have T1 := (T.setChain (p := pos) (v := t'.hash h) (Nat.le_refl _) (T.hash h hl)).setHash (i := h) (p := pos) (.inr rfl)
-    by_cases c4 : r.1 = 0
-    · rw [ite_eq_left c4]
-      exact ih _ _ _ _ _ _ _ E1 hc' (T1.mono (by omega)) (Nat.le_refl _) (by omega) (by omega) (by split <;> split at hf <;> omega)
-    rw [ite_eq_right c4]
-    obtain ⟨g1, g2, g3, g4, g5, g6⟩ := G.resolve_left c4
-    obtain ⟨n, o⟩ := r
-    dsimp only at g1 g2 g3 g4 g5 g6 c4 ⊢
-    have e1 : pos + 12 ≤ src.length := by omega
-    have e2 : pos + n + 5 ≤ src.length := by omega
-    have M1 : Matches src a' [⟨pos, n, o⟩] (pos + n) := Matches.cons n3 g1 g3 g4 g5 g6 e1 e2 .nil
-    have E := encodeHC_ok (cap := cap) (src := src) [⟨pos, n, o⟩] (d := d') M1 E1
-    revert E; generalize encodeHC cap src d' a' [⟨pos, n, o⟩] = q; intro E
-    cases q with
-    | none => exact E
-    | some q =>
-    obtain ⟨d2, a2⟩ := q
-    dsimp only at E
-    have F0 := E.1; have F1 := E.2.1; have F2 := E.2.2
-    subst F0
-    simp only [Option.bind_some]
-    have hc2 := F2 hc'
-    obtain ⟨S2, t1, t2⟩ := afterRun_ok (h := h) (k := k) (mLen := n) T1 (.inr rfl) (by omega)
-    exact ih _ _ S2 _ _ _ _ F1 hc2 t1 t2 (Nat.le_refl _) (by omega) (by split <;> split at hf <;> omega)
+    intro d t S start a credit w s hc ht h2 hw hf
+    cases w with
+    | top =>
+      simp only [At.Ok, At.fuel] at hw hf
+      simp only [loop]
+      by_cases c0 : sn ≤ a
+      · rw [ite_eq_left c0]; exact ⟨s, hc⟩
+      rw [ite_eq_right c0]
+      by_cases c1 : credit = 0
+      · rw [ite_eq_left c1]
+        have N := next_ok (longest := 3) (low := a) (room := 64) hn hm hs ht hw (Nat.le_refl _) (Nat.le_refl _) (by omega) hd (by decide) (fun h => absurd rfl h) (by omega)
+        revert N; generalize next find src t start a a sn 3 depth 64 = r; obtain ⟨ml, start', t'⟩ := r
+        intro ⟨n1, n2, F, S', T⟩
+        obtain ⟨e, f2, f3⟩ := F.ml
+        dsimp only at n1 n2 f2 f3 T ⊢
+        have E := encodeAll_ok (cap := cap) f2 s hc
+        revert E; generalize encodeAll cap src d a ml = r; intro E
+        cases r with
+        | none => exact E
+        | some r =>
+        obtain ⟨d', a'⟩ := r
+        obtain ⟨rfl, E⟩ := E
+        simp only [Option.bind_some]
+        by_cases c2 : ml.length < 64
+        · rw [ite_eq_left c2]; exact E
+        · rw [ite_eq_right c2]
+          have := f3 (Nat.le_antisymm F.size (by omega))
+          exact ih _ _ S' _ _ _ _ E.1 E.2 T n2 (show start' ≤ a' by omega) (by simp only [At.fuel]; omega)
+      rw [ite_eq_right c1]
+      have N := longer_ok (longest := 3) (low := a) hn hm hs ht hw (Nat.le_refl _) (Nat.le_refl _) (by omega) hd
+      revert N; generalize longer find src t start a a sn 3 depth = r; obtain ⟨m, start', t'⟩ := r
+      intro ⟨⟨S', n1⟩, n2, _, n4⟩
+      dsimp only
+      by_cases c : m.len = 0
+      · rw [ite_eq_left c]; exact ⟨s, hc⟩
+      rw [ite_eq_right c]
+      obtain ⟨_, n5, n6, n7⟩ := n4.resolve_left fun z => c z.1
+      obtain ⟨p1, p2, p3, p4, p5⟩ := n7 c
+      exact ih _ _ S' _ _ _ _ s hc n1 n6 ⟨p1, p1, p2, Nat.le_refl _, by omega, .inl rfl, p5⟩ (by simp only [At.fuel]; omega)
+    | search2 m0 m1 =>
+      obtain ⟨o0, o1, w1, w2, w3, w4, w5⟩ := hw
+      simp only [At.fuel] at hf
+      have l0 := o0.len; have l1 := o1.len; have e1 := o1.end_
+      dsimp only [Match.stop] at w5
+      simp only [loop]
+      have N : match longer find src t start (m1.stop - 2) m1.pos sn m1.len depth with
+          | (m, start', t') => (∃ S', t'.Ok S' start') ∧ start ≤ start' ∧ start' ≤ sn ∧ start' + 1 ≤ m1.stop ∧
+              (m.len ≠ 0 → m1.stop + 12 ≤ src.length ∧ start < start' ∧ m.Ok src ∧ m1.pos ≤ m.pos ∧ m1.len < m.len ∧ m.pos < start' ∧ start' + 3 ≤ m.stop) := by
+        have N := longer_ok (longest := m1.len) (low := m1.pos) (si := m1.stop - 2) hn hm hs ht (by dsimp only [Match.stop]; omega) (by dsimp only [Match.stop]; omega) (by omega) (by omega) hd
+        revert N; generalize longer find src t start (m1.stop - 2) m1.pos sn m1.len depth = r; obtain ⟨m, start', t'⟩ := r
+        intro ⟨n1, n2, n3, n4⟩
+        have n3 := n3 (by omega)
+        dsimp only [Match.stop] at n3 n4 ⊢
+        refine ⟨n1, n2, by omega, by omega, fun c => ?_⟩
+        obtain ⟨n0, n5, n6, n7⟩ := n4.resolve_left fun z => c z.1
+        exact ⟨by omega, n5, n7 c⟩
+      revert N; generalize longer find src t start (m1.stop - 2) m1.pos sn m1.len depth = r; obtain ⟨m2, start', t'⟩ := r
+      intro ⟨⟨S', n1⟩, n2, n3, n4, n5⟩
+      dsimp only at n1 n2 n3 n4 n5 ⊢
+      by_cases c : m2.len = 0
+      · rw [ite_eq_left c]
+        have E := o1.encode (cap := cap) s (Nat.le_trans w1 w2)
+        revert E; generalize encodeHC cap src d a m1 = r; intro E
+        cases r with
+        | none => exact E
+        | some r => exact ih _ _ S' _ _ _ _ E.1 E.2 n1 n3 (show start' ≤ m1.stop by omega) (by simp only [At.fuel]; omega)
+      rw [ite_eq_right c]
+      obtain ⟨n0, n6, p1, p2, p3, p4, p5⟩ := n5 c
+      have l2 := p1.len
+      dsimp only [Match.stop] at n0 n4 p5
+      by_cases c1 : m0.pos < m1.pos ∧ m2.pos < m1.pos + m0.len
+      · rw [ite_eq_left c1]
+        have w4 := w4.resolve_left fun e => by subst e; omega
+        by_cases c2 : m2.pos < m0.pos + 3
+        · rw [ite_eq_left c2]; exact ih _ _ S' _ _ _ _ s hc n1 n3 ⟨o0, p1, w1, by omega, by omega, .inr (by omega), p5⟩ (by simp only [At.fuel]; omega)
+        · rw [ite_eq_right c2]; exact ih _ _ S' _ _ _ _ s hc n1 n3 ⟨o0, p1, w1, by omega, by dsimp only [Match.stop]; omega, by dsimp only [Match.stop]; omega, p5, by dsimp only [Match.stop]; omega⟩ (by simp only [At.fuel]; omega)
+      · rw [ite_eq_right c1]
+        have w4 : m0.len ≤ m1.len := by rcases w4 with e | e; · rw [e]; exact Nat.le_refl _
+                                        · omega
+        by_cases c2 : m2.pos < m1.pos + 3
+        · rw [ite_eq_left c2]; exact ih _ _ S' _ _ _ _ s hc n1 n3 ⟨o0, p1, w1, by omega, by omega, .inr (by omega), p5⟩ (by simp only [At.fuel]; omega)
+        · rw [ite_eq_right c2]; exact ih _ _ S' _ _ _ _ s hc n1 n3 ⟨o1, p1, by omega, by omega, by dsimp only [Match.stop]; omega, by dsimp only [Match.stop]; omega, p5, by dsimp only [Match.stop]; omega⟩ (by simp only [At.fuel]; omega)
+    | search3 m1 m2 =>
+      obtain ⟨o1, o2', w1, w2, w3, w4, w5, w6⟩ := hw
+      simp only [At.fuel] at hf
+      obtain ⟨o2, a1, a2, a3, a4⟩ := after_ok o2' o1 w2 w3 w6
+      simp only [loop]
+      dsimp only [Match.stop] at w4 w5 w6 a1 a4
+      generalize m2.after m1 = m at *
+      have l1 := o1.len; have l2 := o2.len; have e2 := o2.end_
+      have N := longer_ok (longest := m.len) (low := m.pos) (si := m.stop - 3) hn hm hs ht (by dsimp only [Match.stop]; omega) (by dsimp only [Match.stop]; omega) (by omega) (by omega) hd
+      revert N; generalize longer find src t start (m.stop - 3) m.pos sn m.len depth = r; obtain ⟨m3, start', t'⟩ := r
+      intro ⟨⟨S', n1⟩, n2, n3, n4⟩
+      have n3 := n3 (by omega)
+      dsimp only [Match.stop] at n3 n4
+      dsimp only
+      have u : ∀ d, Seqs src d a → match encodeHC cap src d a (m1.until m.pos) with
+          | some r => Seqs src r (m1.until m.pos).stop ∧ r.length ≤ cap | none => cap < bound src.length := fun d s => (o1.until a3).encode s w1
+      have us : (m1.until m.pos).stop ≤ m.pos := by simp only [Match.until, Match.stop]; omega
+      by_cases c : m3.len = 0
+      · rw [ite_eq_left c]
+        have M : Matches src a [m1.until m.pos, m] (m.pos + m.len) := .cons w1 (o1.until a3) (.cons us o2 .nil)
+        have E := encodeAll_ok (cap := cap) M s hc
+        revert E; generalize encodeAll cap src d a [m1.until m.pos, m] = r; intro E
+        cases r with
+        | none => exact E
+        | some r =>
+        obtain ⟨d2, a2⟩ := r
+        obtain ⟨rfl, E⟩ := E
+        exact ih _ _ S' _ _ _ _ E.1 E.2 n1 (by omega) (show start' ≤ m.pos + m.len by omega) (by simp only [At.fuel]; omega)
+      rw [ite_eq_right c]
+      obtain ⟨n0, n6, n7, n8⟩ := n4.resolve_left fun z => c z.1
+      obtain ⟨p1, p2, p3, p4, p5⟩ := n8 c
+      have l3 := p1.len
+      by_cases c2 : m3.pos < m1.pos + m1.len + 3
+      · rw [ite_eq_left c2]
+        by_cases c3 : m3.pos < m1.pos + m1.len
+        · rw [ite_eq_left c3]; exact ih _ _ S' _ _ _ _ s hc n1 n7 ⟨o1, p1, w1, by omega, by dsimp only [Match.stop]; omega, .inl (by dsimp only [Match.stop]; omega), p5, w6⟩ (by simp only [At.fuel]; omega)
+        rw [ite_eq_right c3]
+        have E := o1.encode (cap := cap) s w1
+        revert E; generalize encodeHC cap src d a m1 = r; intro E
+        cases r with
+        | none => exact E
+        | some d1 =>
+        simp only [Option.bind_some]
+        refine ih _ _ S' _ _ _ _ E.1 E.2 n1 n7 ?_ (by simp only [At.fuel]; omega)
+        have e1 : m1.stop = m1.pos + m1.len := rfl
+        by_cases c4 : m.pos < m1.pos + m1.len
+        · rw [ite_eq_left c4]
+          by_cases c5 : m.len - (m1.pos + m1.len - m.pos) < 4
+          · rw [ite_eq_left c5]; exact ⟨p1, p1, by dsimp only [Match.stop]; omega, Nat.le_refl _, by omega, .inl rfl, p5⟩
+          · rw [ite_eq_right c5]
+            have := o2.drop (d := m1.pos + m1.len - m.pos) (by omega) (by omega)
+            rw [show m.pos + (m1.pos + m1.len - m.pos) = m1.pos + m1.len by omega] at this
+            exact ⟨this, p1, Nat.le_refl _, by dsimp only; omega, by dsimp only; omega, .inr (by dsimp only; omega), p5⟩
+        · rw [ite_eq_right c4]; exact ⟨o2, p1, by dsimp only [Match.stop]; omega, p2, by omega, .inr p3, p5⟩
+      · rw [ite_eq_right c2]
+        have E := u d s
+        revert E; generalize encodeHC cap src d a (m1.until m.pos) = r; intro E
+        cases r with
+        | none => exact E
+        | some d1 =>
+        exact ih _ _ S' _ _ _ _ E.1 E.2 n1 n7 ⟨o2, p1, us, p2, by dsimp only [Match.stop]; omega, .inl (by dsimp only [Match.stop]; omega), p5, by dsimp only [Match.stop]; omega⟩ (by simp only [At.fuel]; omega)
+
+theorem hcDepth_pos (level : Nat) : 1 ≤ (hcDepth level).1 := by
+  unfold hcDepth; split
+  · decide
+  · split
+    · dsimp only; omega
+    · dsimp only
+      have : ∀ i : Fin 9, 1 ≤ hcDepths.getD i.val 0 := by decide
+      exact this ⟨min (Nat.log2 (level / 512) + 1) 9 - 1, by omega⟩
 
 /-- **If the assembly does its part, `CompressBlockHC` keeps the promise of `Good`**, for `src` of up to `max` bytes, whatever the
 chain table was left with. -/
-theorem compressBlockHC_ok {max} (hn : NextOk max next) (chain src cap depth) (hm : src.length ≤ max) : Good src cap (compressBlockHC next chain src cap depth) := by
+theorem compressBlockHC_ok {max_} (hn : NextOk max_ find) (chain src cap level) (hm : src.length ≤ max_) : Good src cap (compressBlockHC find chain src cap level) := by
   unfold compressBlockHC; dsimp only
-  have core : match (if src.length ≤ 14 then some ([], 0) else loop next src cap (src.length - 14) (if depth = 0 then 65536 else depth) (2 * src.length + 2) []
-      ⟨fun _ => 0, chain⟩ 0 0 0 (-1)) with | some (d, a) => Seqs src d a ∧ d.length ≤ cap | none => cap < bound src.length := by
+  have core : match (if src.length ≤ 14 then some ([], 0) else loop find src cap (src.length - 14) (hcDepth level).1 (hcDepth level).2 (2 * src.length + 2) []
+      ⟨fun _ => 0, chain⟩ 0 0 (if (hcDepth level).2 then 16 else 0) .top) with | some (d, a) => Seqs src d a ∧ d.length ≤ cap | none => cap < bound src.length := by
     by_cases h14 : src.length ≤ 14
     · rw [ite_eq_left h14]; exact ⟨.nil, Nat.zero_le _⟩
     · rw [ite_eq_right h14]
-      exact loop_ok hn hm (by omega) (by split <;> omega) _ _ _ (fun _ => False) _ _ _ _ .nil (Nat.zero_le _) ⟨fun _ h => h.elim, fun _ _ => .inl rfl, fun _ h => h.elim⟩
-        (Nat.le_refl _) (Nat.le_refl _) (Nat.zero_le _) (by split <;> omega)
+      exact loop_ok hn hm (by omega) (hcDepth_pos _) _ _ _ (fun _ => False) _ _ _ _ .nil (Nat.zero_le _) ⟨fun _ h => h.elim, fun _ _ => .inl rfl, fun _ h => h.elim⟩
+        (Nat.zero_le _) (Nat.le_refl 0) (by simp only [At.fuel]; omega)
   revert core
   generalize (if src.length ≤ 14 then _ else _ : Option (List Byte × Nat)) = r
   intro core
@@ -546,10 +555,7 @@ theorem compressBlockHC_ok {max} (hn : NextOk max next) (chain src cap depth) (h
       rw [List.length_append, List.length_drop]; omega
 
 /-- `NextOk` can be met, if only by finding nothing. -/
-example {max} : NextOk max fun _ t _ si _ sn _ _ => ([], Nat.max si sn, t) := by
-  intro src t S start si anchor sn depth runAt _ _ _ _ h _ _
-  have a : si ≤ Nat.max si sn := Nat.le_max_left ..
-  have c : sn ≤ Nat.max si sn := Nat.le_max_right ..
-  exact ⟨anchor, by simp, .nil, by omega, a, fun h => absurd rfl h, Nat.max_le.2 ⟨by omega, by omega⟩, .inl c, fun h => by omega⟩
+example {max_} : NextOk max_ fun _ t _ si _ _ _ _ _ => ⟨[], si, t⟩ :=
+  fun _ _ S _ _ _ _ _ _ _ _ _ o h _ hs _ _ _ hr _ => ⟨Nat.le_refl _, hs, fun _ => rfl, ⟨S, o.mono (Nat.le_succ_of_le h)⟩, Nat.zero_le _, fun _ m => (nomatch m), ⟨_, .nil, fun z => absurd z (Nat.ne_of_lt hr)⟩⟩
 #print axioms compressBlockHC_ok
 end Lz4.Hc

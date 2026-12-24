@@ -215,7 +215,7 @@ def absSt (L : Layout A) (E : Env A) (F : Nat) (g : N → Nat) (x : V → Nat �
   let o (r : Out) : Nat := le m (F + L.p + L.na + r.pos) 8
   { ax := n .ax, bx := n .bx, cx := n .cx, dx := n .dx, si := n .si, di := n .di, r8 := n .r8, r9 := n .r9, r10 := n .r10, r11 := n .r11,
     r12 := n .r12, r13 := n .r13, r14 := n .r14, r4 := n .r4, one := n .one, ptr := n .ptr, end_ := n .end_, sn := n .sn, anc := n .anc,
-    off := n .off, mb := n .mb, ll := n .ll, stop := n .stop, hash := n .hash, pos := n .pos, depth := n .depth, mx := n .mx,
+    off := n .off, mb := n .mb, ll := n .ll, stop := n .stop, pos := n .pos, mx := n .mx, best := n .best, back := n .back,
     mto := n .mto, mfrom := n .mfrom, mlen := n .mlen, k0 := n .k0, k1 := n .k1, k2 := n .k2, k3 := n .k3, k4 := n .k4, k5 := n .k5, k6 := n .k6, k7 := n .k7, tail := n .tail,
     x0 := x .x0, x1 := x .x1, x2 := x .x2, x3 := x .x3, o0 := o .o0, o1 := o .o1, o2 := o .o2, zf := none, cf := none, lt := none, m := m,
     t := fun h => le m (E.base .t + E.size .t * h) (E.size .t), u := fun h => le m (E.base .u + E.size .u * h) (E.size .u),

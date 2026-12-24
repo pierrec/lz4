@@ -19,5 +19,5 @@ def dump (f : String) (n : Nat) (of : Nat → L) (code : L → List (Lz4.Line VI
   IO.print (s!"== {f}\n" ++ String.join (((List.range n).filter fun n => !(code (of n)).isEmpty).map fun n => s!"L {name (of n)}\n" ++ String.join ((code (of n)).map (line · ++ "\n"))))
 #eval dump "decodeBlock" 88 Lz4.Decode.Lab.ofNat (Decode.vcode true true)
 #eval dump "compressBlockChunk" 41 Lz4.Fast.Lab.ofNat Fast.vcode
-#eval dump "hcNext16" 15 Lz4.HC.Lab.ofNat HC.vcode16
-#eval dump "hcNext32" 15 Lz4.HC.Lab.ofNat HC.vcode32
+#eval dump "hcNext16" 22 Lz4.HC.Lab.ofNat HC.vcode16
+#eval dump "hcNext32" 22 Lz4.HC.Lab.ofNat HC.vcode32

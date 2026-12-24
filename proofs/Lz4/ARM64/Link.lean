@@ -580,6 +580,10 @@ theorem sim (ro : Regs R L) (X : Fx L E F v0.rd v0.wr) (h : Rel R L E F v0 v s) 
     have g : (v.read .x r).toNat = s.get d := gx h hr
     refine ⟨v.write .x r (v.read .x r).reverse.clz, by simp only [Cpu.execs, exec, Option.bind_some, read_write, write_write], (h.set ro hr (sz := .x) ?_).un⟩
     exact (rbit_clz (x := v.read .x r) (g ▸ o)).trans (congrArg low g)
+  | clz d =>
+    obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.1 t
+    have g : (v.read .x r).toNat = s.get d := gx h hr
+    exact one (v' := v.write .x r (v.read .x r).clz) rfl (h.set ro hr (sz := .x) ((clz_high (v.read .x r)).trans (congrArg high g))).un
   | cmp a x =>
     obtain ⟨_, q, w, y, _, hq, hw, rfl, e⟩ := bin_eq h t (P := fun _ q w y => exec y v = some (v.flagsAdd (v.read .x q) (~~~w) true)) (fun _ _ _ => rfl)
       (fun _ _ _ hn => by simp only [exec, hn, ite_true]) (fun _ _ _ hn => by simp only [exec, hn, ite_true])

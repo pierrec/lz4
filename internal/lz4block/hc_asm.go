@@ -5,20 +5,23 @@ package lz4block
 import "unsafe"
 
 //go:noescape
-func hcNext16(src *byte, hash, chain *[htSize]uint16, seqs *[hcSeqs]hcSeq, from, si, anchor, sn, depth, runAt int) (size, pos int)
+func hcNext16(src *byte, hash, chain *[htSize]uint16, seqs *hcSeq, from, si, low, sn, longest, depth, room int) (size, searched int)
 
 //go:noescape
-func hcNext32(src *byte, hash, chain *[htSize]uint32, seqs *[hcSeqs]hcSeq, from, si, anchor, sn, depth, runAt int) (size, pos int)
+func hcNext32(src *byte, hash, chain *[htSize]uint32, seqs *hcSeq, from, si, low, sn, longest, depth, room int) (size, searched int)
 
-// next is nextGo in assembly.
-func (t *hcTables[T]) next(src []byte, seqs *[hcSeqs]hcSeq, from, si, anchor, sn int, depth CompressionLevel, runAt int) (n, pos int) {
+// next is nextGo in assembly, but skips positions that are already out of the
+// window, and returns the next position to add to the tables.
+func (t *hcTables[T]) next(src []byte, seqs []hcSeq, from, si, low, sn, longest, depth int) (int, int) {
+	const seqSize = int(unsafe.Sizeof(hcSeq{}))
+	from = max(from, si-winSize)
 	hash, chain := unsafe.Pointer(&t.hashTable), unsafe.Pointer(&t.chainTable)
-	var size int
+	var size, searched int
 	// The size of T is a constant in each instantiation.
 	if unsafe.Sizeof(T(0)) == 2 {
-		size, pos = hcNext16(&src[0], (*[htSize]uint16)(hash), (*[winSize]uint16)(chain), seqs, from, si, anchor, sn, int(depth), runAt)
+		size, searched = hcNext16(&src[0], (*[htSize]uint16)(hash), (*[winSize]uint16)(chain), &seqs[0], from, si, low, sn, longest, depth, len(seqs)*seqSize)
 	} else {
-		size, pos = hcNext32(&src[0], (*[htSize]uint32)(hash), (*[winSize]uint32)(chain), seqs, from, si, anchor, sn, int(depth), runAt)
+		size, searched = hcNext32(&src[0], (*[htSize]uint32)(hash), (*[winSize]uint32)(chain), &seqs[0], from, si, low, sn, longest, depth, len(seqs)*seqSize)
 	}
-	return size / int(unsafe.Sizeof(hcSeq{})), pos
+	return size / seqSize, searched + 1
 }

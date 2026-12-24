@@ -1,8 +1,8 @@
 import Lz4.Spec.Encode
 /-! # What lz4's HC match finder, `hcNext16` and `hcNext32`, must do
 
-Trusted. The assembly only finds matches and keeps two tables; Go writes the block. `Lz4/Go/HC.lean` proves that this is
-enough for `CompressBlockHC` to keep the promise of `Good`, in `Encode.lean`. -/
+Trusted. The assembly only finds matches and keeps two tables; Go chooses among the matches and writes the block. `Lz4/Go/HC.lean`
+proves that this is enough for `CompressBlockHC` to keep the promise of `Good`, in `Encode.lean`. -/
 namespace Lz4.Hc
 open Lz4.Block (Byte)
 
@@ -13,14 +13,21 @@ structure Match where
   off : Nat
   deriving Repr, DecidableEq
 
+/-- It is a true copy, and obeys the format's limits and its rules for the end of a block. -/
+structure Match.Ok (src : List Byte) (m : Match) : Prop where
+  len : 4 ≤ m.len
+  off1 : 1 ≤ m.off
+  off2 : m.off ≤ 65535
+  off3 : m.off ≤ m.pos
+  eq : ∀ i, i < m.len → src.getD (m.pos + i) 0 = src.getD (m.pos + i - m.off) 0
+  start : m.pos + 12 ≤ src.length
+  end_ : m.pos + m.len + 5 ≤ src.length
+
 /-- `ml` are matches in order: the first starts at `a` or later, each starts where the one before ends or later, and the last
-ends at `e`. Every one is a true copy, and obeys the format's limits and its rules for the end of a block. -/
+ends at `e`. -/
 inductive Matches (src : List Byte) : Nat → List Match → Nat → Prop
   | nil {a} : Matches src a [] a
-  | cons {a p n off l e} : a ≤ p → 4 ≤ n → 1 ≤ off → off ≤ 65535 → off ≤ p →
-      (∀ i, i < n → src.getD (p + i) 0 = src.getD (p + i - off) 0) →
-      p + 12 ≤ src.length → p + n + 5 ≤ src.length →
-      Matches src (p + n) l e → Matches src a (⟨p, n, off⟩ :: l) e
+  | cons {a m l e} : a ≤ m.pos → m.Ok src → Matches src (m.pos + m.len) l e → Matches src a (m :: l) e
 
 /-- `hash[h]` is the last position added with hash `h`, or 0. `chain[p % 65536]` is the one before `p` with its hash, or 0. -/
 structure Tabs where
@@ -34,21 +41,29 @@ structure Tabs.Ok (t : Tabs) (S : Nat → Prop) (lim : Nat) : Prop where
   hash : ∀ h, h < 65536 → t.hash h = 0 ∨ S (t.hash h)
   chain : ∀ p, S p → lim ≤ p + 65536 → t.chain (p % 65536) = 0 ∨ (S (t.chain (p % 65536)) ∧ t.chain (p % 65536) < p)
 
-/-- The first position that Go adds next, after a call that found `ml` and stopped at `pos`. -/
-def lim (ml : List Match) (pos : Nat) : Nat := if ml.length = 64 then (ml.getLast?.map (·.pos + 1)).getD pos else pos
+/-- What a call returns: the matches, the last position that it searched, and the tables. -/
+structure Found where
+  ml : List Match
+  searched : Nat
+  t : Tabs
 
-/-- What a call returns: the matches, where it stopped, and the tables. -/
-abbrev Next := List Byte → Tabs → (start si anchor sn depth : Nat) → (runAt : Int) → List Match × Nat × Tabs
+/-- What a call that was to search from `si`, for up to `room` matches, must return. -/
+structure Found.Ok (src : List Byte) (si low sn longest room : Nat) (f : Found) : Prop where
+  ge : si ≤ f.searched
+  lt : f.searched < sn
+  /-- It searches later positions only if it was to find any match at all. -/
+  at_ : longest ≠ 3 → f.searched = si
+  /-- The tables have no position after it. -/
+  tabs : ∃ S, f.t.Ok S (f.searched + 1)
+  size : f.ml.length ≤ room
+  longer : ∀ m ∈ f.ml, longest < m.len ∧ m.pos ≤ f.searched
+  /-- No match starts before `low`. If there are `room`, the last has at least 4 bytes from `searched` on. -/
+  ml : ∃ e, Matches src low f.ml e ∧ (f.ml.length = room → f.searched + 4 ≤ e)
 
-/-- **What the assembly must do**, for `src` of up to `max` bytes: 65,536 for `hcNext16` and 2^31 - 1 for `hcNext32`. -/
-def NextOk (max : Nat) (next : Next) : Prop :=
-  ∀ src t S start si anchor sn depth runAt, src.length ≤ max → sn + 14 ≤ src.length → t.Ok S start →
-    start ≤ si → anchor ≤ si → si ≤ 2 * src.length → 1 ≤ depth →
-    match next src t start si anchor sn depth runAt with
-    | (ml, pos, t') => ∃ e, ml.length ≤ 64 ∧ Matches src anchor ml e ∧ e ≤ pos ∧ si ≤ pos ∧ (ml ≠ [] → si < pos) ∧
-        -- So it is never negative to Go, which reads it as signed.
-        pos ≤ 2 * src.length ∧
-        -- It is done, or `ml` is full, or it stopped at what may be a run, which is not one that Go said to pass over.
-        (sn ≤ pos ∨ (ml.length = 64 ∧ pos = e) ∨ (ml.length < 64 ∧ (pos : Int) ≠ runAt)) ∧
-        (pos < sn → ∃ S', t'.Ok S' (lim ml pos))
+/-- **What the assembly must do**, for `src` of up to `max` bytes: 65,536 for `hcNext16` and 2^31 - 1 for `hcNext32`. `start` is
+the first position that is not in the tables, and `depth` the most candidates to compare. -/
+def NextOk (max : Nat) (next : List Byte → Tabs → (start si low sn longest depth room : Nat) → Found) : Prop :=
+  ∀ src t S start si low sn longest depth room, src.length ≤ max → sn + 14 ≤ src.length → t.Ok S start →
+    start ≤ si → low ≤ si → si < sn → 3 ≤ longest → low + longest + 5 ≤ src.length → 1 ≤ depth → 1 ≤ room → (longest ≠ 3 → room = 1) →
+    (next src t start si low sn longest depth room).Ok src si low sn longest room
 end Lz4.Hc

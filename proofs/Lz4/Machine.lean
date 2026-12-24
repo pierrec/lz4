@@ -11,7 +11,7 @@ open Lz4.Fast (low xor64 bit upd slt)
 
 inductive N
   | ax | bx | cx | dx | si | di | r8 | r9 | r10 | r11 | r12 | r13 | r14 | r4 | one
-  | ptr | end_ | sn | anc | off | mb | ll | stop | hash | pos | depth | mx
+  | ptr | end_ | sn | anc | off | mb | ll | stop | pos | mx | best | back
   /-- The arguments of `memmove`, what is kept in the frame while it runs, and what the copy of a match has left for its end. -/
   | mto | mfrom | mlen | k0 | k1 | k2 | k3 | k4 | k5 | k6 | k7 | tail
   deriving DecidableEq
@@ -41,8 +41,8 @@ inductive Op (A : Type)
   | and (d a : N) (n : Nat) | ands (d a : N) (n : Nat) | or (d a : N) (s : Opd)
   | mul (d a b : N) | shl (d a : N) (n : Nat) | shr (d a : N) (n : Nat)
   | mulw (d a b : N) | shrw (d a : N) (n : Nat) | rolw (d a : N) (n : Nat) | uxtw (d a : N) | uxth (d a : N)
-  /-- The lowest bit set. -/
-  | ctz (d : N)
+  /-- The lowest bit set, and how many are clear above the highest. -/
+  | ctz (d : N) | clz (d : N)
   | cmp (a : N) (s : Opd) | cmpw (a b : N) | cmpm (a : N) (m : Ea) | test (a : N) | tst (a : N) (s : Opd)
   /-- ZF is set if the CPU does not have `f`. -/
   | feat (f : Feat)
@@ -82,7 +82,7 @@ structure Env (A : Type) where
 
 structure St where
   (ax bx cx dx si di r8 r9 r10 r11 r12 r13 r14 r4 one : Nat)
-  (ptr end_ sn anc off mb ll stop hash pos depth mx : Nat)
+  (ptr end_ sn anc off mb ll stop pos mx best back : Nat)
   (mto mfrom mlen k0 k1 k2 k3 k4 k5 k6 k7 tail : Nat)
   (x0 x1 x2 x3 : Nat → Byte)
   (o0 o1 o2 : Nat)
@@ -103,6 +103,8 @@ def shr32 (x n : Nat) : Nat := shrw'.1 x n
 def rol32 (x n : Nat) : Nat := rolw'.1 x n
 def lo32 (x : Nat) : Nat := lo32'.1 x
 def less (a b : Nat) : Bool := less'.1 a b
+/-- How many of 64 bits are clear above the highest one set. -/
+@[irreducible] def high (x : Nat) : Nat := (BitVec.ofNat 64 x).clz.toNat
 /-- `x`, or `z` if bit `h % 32` of `w` is clear. -/
 @[irreducible] def ent (w h x z : Nat) : Nat := if w.testBit (h % 32) = true then x else z
 @[reducible] def subv (a b : Nat) : Nat := (((a : Int) - b) % W64).toNat
@@ -146,12 +148,14 @@ theorem ctz_low {x : BitVec 64} (h : x.toNat ≠ 0) : x.ctz.toNat = low x.toNat 
   · exact l
   · have := BitVec.getLsbD_false_of_lt_ctz l; simp [e] at this
 
+theorem clz_high (x : BitVec 64) : x.clz.toNat = high x.toNat := by unfold high; rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
+
 namespace St
 @[reducible] def get (s : St) : N → Nat
   | .ax => s.ax | .bx => s.bx | .cx => s.cx | .dx => s.dx | .si => s.si | .di => s.di | .r8 => s.r8 | .r9 => s.r9 | .r10 => s.r10
   | .r11 => s.r11 | .r12 => s.r12 | .r13 => s.r13 | .r14 => s.r14 | .r4 => s.r4 | .one => s.one | .ptr => s.ptr | .end_ => s.end_
-  | .sn => s.sn | .anc => s.anc | .off => s.off | .mb => s.mb | .ll => s.ll | .stop => s.stop | .hash => s.hash | .pos => s.pos
-  | .depth => s.depth | .mx => s.mx
+  | .sn => s.sn | .anc => s.anc | .off => s.off | .mb => s.mb | .ll => s.ll | .stop => s.stop | .pos => s.pos
+  | .mx => s.mx | .best => s.best | .back => s.back
   | .mto => s.mto | .mfrom => s.mfrom | .mlen => s.mlen | .k0 => s.k0 | .k1 => s.k1 | .k2 => s.k2 | .k3 => s.k3 | .k4 => s.k4 | .k5 => s.k5 | .k6 => s.k6 | .k7 => s.k7 | .tail => s.tail
 @[reducible] def set (s : St) (r : N) (v : Nat) : St := match r with
   | .ax => { s with ax := v } | .bx => { s with bx := v } | .cx => { s with cx := v } | .dx => { s with dx := v }
@@ -159,8 +163,8 @@ namespace St
   | .r10 => { s with r10 := v } | .r11 => { s with r11 := v } | .r12 => { s with r12 := v } | .r13 => { s with r13 := v }
   | .r14 => { s with r14 := v } | .r4 => { s with r4 := v } | .one => { s with one := v } | .ptr => { s with ptr := v }
   | .end_ => { s with end_ := v } | .sn => { s with sn := v } | .anc => { s with anc := v } | .off => { s with off := v }
-  | .mb => { s with mb := v } | .ll => { s with ll := v } | .stop => { s with stop := v } | .hash => { s with hash := v }
-  | .pos => { s with pos := v } | .depth => { s with depth := v } | .mx => { s with mx := v }
+  | .mb => { s with mb := v } | .ll => { s with ll := v } | .stop => { s with stop := v }
+  | .pos => { s with pos := v } | .mx => { s with mx := v } | .best => { s with best := v } | .back => { s with back := v }
   | .mto => { s with mto := v } | .mfrom => { s with mfrom := v } | .mlen => { s with mlen := v } | .k0 => { s with k0 := v }
   | .k1 => { s with k1 := v } | .k2 => { s with k2 := v } | .k3 => { s with k3 := v } | .k4 => { s with k4 := v }
   | .k5 => { s with k5 := v } | .k6 => { s with k6 := v } | .k7 => { s with k7 := v } | .tail => { s with tail := v }
@@ -212,6 +216,7 @@ variable {A : Type}
   | .uxtw d a => s.set d (lo32 (s.get a))
   | .uxth d a => s.set d (s.get a % 65536)
   | .ctz d => (s.set d (low (s.get d))).fl none none none
+  | .clz d => (s.set d (high (s.get d))).fl none none none
   | .cmp a x => cmpfl s (s.get a) (s.src x)
   | .cmpw a b => zfl s (s.get a % 4294967296 = s.get b % 4294967296)
   | .cmpm a x => zfl s (s.get a % 4294967296 = le s.m (s.ea x) 4)
@@ -250,7 +255,7 @@ variable {A : Type}
   | .stx2 a _ _ => E.wr (s.ea a) 16 ∧ E.wr (s.ea a + 16) 16
   | .copy64 d r => (E.rd (s.get r) 32 ∧ E.rd (s.get r + 32) 32) ∧ E.wr (s.get d) 32 ∧ E.wr (s.get d + 32) 32
   | .csel c _ _ _ => (holds s c).isSome = true
-  | .ctz d => s.get d ≠ 0
+  | .ctz d | .clz d => s.get d ≠ 0
   | .tget k _ b h | .tput k b h _ => s.get b = E.base k ∧ s.get h < E.len k
   -- arm64 makes the bit from a register that holds 1.
   | .seen _ _ _ _ t | .mark _ _ t => t.isSome = true → s.one = 1

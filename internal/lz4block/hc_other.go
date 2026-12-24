@@ -2,6 +2,9 @@
 
 package lz4block
 
-func (t *hcTables[T]) next(src []byte, seqs *[hcSeqs]hcSeq, from, si, anchor, sn int, depth CompressionLevel, runAt int) (n, pos int) {
-	return t.nextGo(src, seqs, from, si, anchor, sn, depth, runAt)
+// next is nextGo, but skips positions that are already out of the window, and
+// returns the next position to add to the tables.
+func (t *hcTables[T]) next(src []byte, seqs []hcSeq, from, si, low, sn, longest, depth int) (int, int) {
+	n, searched := t.nextGo(src, seqs, max(from, si-winSize), si, low, sn, longest, depth)
+	return n, searched + 1
 }

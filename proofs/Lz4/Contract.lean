@@ -91,18 +91,21 @@ structure FDone (S : Nat) (v t : Call) (dst src dict : Addr) (dlen slen klen : N
   keeps : v.Keeps S t
 
 /-! ### `compressBlockChunk(dst, src []byte, table *[65536]uint16, inUse *[2048]uint32, si, stop, di, anchor int) (int, int, int)` -/
-/-- The state of the compressor as memory holds it: `dst[:di]`, `si`, `anchor`, and the table at `tab` and `use`. -/
+/-- `inUse` may be nil, and then has no memory. -/
+def useLen (use : Addr) : Nat := if use = 0 then 0 else 8192
+/-- The state of the compressor as memory holds it: `dst[:di]`, `si`, `anchor`, and the table at `tab` and `use`. If `inUse` is nil, all of
+the table is in use. -/
 def stOf (m : Mem) (dst tab use : Addr) (si di anchor : Nat) : Enc.State where
   out := bytes m dst di
   si := si
   anchor := anchor
   t := { pos := fun h => (m.readW (tab + BitVec.ofNat 64 (2 * h)) 16).toNat
-         used := fun h => (m.readW (use + BitVec.ofNat 64 (4 * (h / 32))) 32).toNat.testBit (h % 32) }
+         used := fun h => decide (use = 0) || (m.readW (use + BitVec.ofNat 64 (4 * (h / 32))) 32).toNat.testBit (h % 32) }
 
 /-- What it is given. -/
 structure EPre (v : Call) (dst src tab use : Addr) (dlen slen si stop di anchor : Nat) : Prop where
   rd : v.rd = [⟨src, slen⟩, ⟨v.fp 0, 96⟩]
-  wr : v.wr = [⟨dst, dlen⟩, ⟨tab, 131072⟩, ⟨use, 8192⟩] ++ v.frame ++ [⟨v.fp 96, 24⟩]
+  wr : v.wr = [⟨dst, dlen⟩, ⟨tab, 131072⟩, ⟨use, useLen use⟩] ++ v.frame ++ [⟨v.fp 96, 24⟩]
   a0 : v.word 0 = dst
   a8 : v.word 8 = BitVec.ofNat 64 dlen
   a24 : v.word 24 = src
@@ -121,19 +124,19 @@ structure EPre (v : Call) (dst src tab use : Addr) (dlen slen si stop di anchor 
   dhi : dst.toNat + dlen < 2 ^ 48
   shi : src.toNat + slen < 2 ^ 48
   thi : tab.toNat + 131072 < 2 ^ 63
-  uhi : use.toNat + 8192 < 2 ^ 63
+  uhi : use.toNat + useLen use < 2 ^ 63
   sphi : v.sp.toNat + v.up + 120 < 2 ^ 63
   /-- `dst`, `src`, the tables and the stack in use are all apart. -/
   ds : Region.Disjoint ⟨src, slen⟩ ⟨dst, dlen⟩
   dt : Region.Disjoint ⟨tab, 131072⟩ ⟨dst, dlen⟩
-  du : Region.Disjoint ⟨use, 8192⟩ ⟨dst, dlen⟩
+  du : Region.Disjoint ⟨use, useLen use⟩ ⟨dst, dlen⟩
   st : Region.Disjoint ⟨tab, 131072⟩ ⟨src, slen⟩
-  su : Region.Disjoint ⟨use, 8192⟩ ⟨src, slen⟩
-  tu : Region.Disjoint ⟨tab, 131072⟩ ⟨use, 8192⟩
+  su : Region.Disjoint ⟨use, useLen use⟩ ⟨src, slen⟩
+  tu : Region.Disjoint ⟨tab, 131072⟩ ⟨use, useLen use⟩
   kd : Region.Disjoint ⟨v.sp, v.up + 120⟩ ⟨dst, dlen⟩
   ks : Region.Disjoint ⟨v.sp, v.up + 120⟩ ⟨src, slen⟩
   kt : Region.Disjoint ⟨v.sp, v.up + 120⟩ ⟨tab, 131072⟩
-  ku : Region.Disjoint ⟨v.sp, v.up + 120⟩ ⟨use, 8192⟩
+  ku : Region.Disjoint ⟨v.sp, v.up + 120⟩ ⟨use, useLen use⟩
 
 /-- What the three results say: -1 for the new `di` is `none`. -/
 def resOf (t : Call) (dst tab use : Addr) : Option Enc.State :=

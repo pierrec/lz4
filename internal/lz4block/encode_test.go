@@ -7,6 +7,15 @@ import (
 	"testing"
 )
 
+// lines returns n bytes with many short matches.
+func lines(n int) []byte {
+	b := make([]byte, 0, n+16)
+	for i := 0; len(b) < n; i++ {
+		b = fmt.Appendf(b, "line %d\n", i*i)
+	}
+	return b[:n]
+}
+
 // TestCompressBlockDifferential verifies that compressBlockCore (assembly on
 // amd64/arm64) produces bit-for-bit identical output, return values, and bounds
 // behavior to compressBlockCoreGo across edge cases, tight dst buffers, and
@@ -50,6 +59,11 @@ func TestCompressBlockDifferential(t *testing.T) {
 		{"len131072_zeros", make([]byte, 131072)},
 		{"len65536_random", makeRandom(65536)},
 		{"len131072_random", makeRandom(131072)},
+		{"len262143_lines", lines(262143)},
+		{"len262144_lines", lines(262144)},
+		{"len262144_zeros", make([]byte, 262144)},
+		{"len262144_random", makeRandom(262144)},
+		{"len300000_lines_random_lines", append(append(lines(100000), makeRandom(100000)...), lines(100000)...)},
 		{"len512_overlap1", bytes.Repeat([]byte("A"), 512)},
 		{"len512_overlap2", bytes.Repeat([]byte("AB"), 256)},
 		{"len512_overlap3", bytes.Repeat([]byte("ABC"), 171)[:512]},
@@ -111,7 +125,7 @@ func TestCompressBlockDifferential(t *testing.T) {
 			}
 
 			// Guard-page-terminated src and dst (zero OOB read/write check).
-			if len(tc.src) > 0 && len(tc.src) <= 131072 {
+			if len(tc.src) > 0 && len(tc.src) <= 300000 {
 				gSrc := guardedTail(t, len(tc.src))
 				copy(gSrc, tc.src)
 				gDst := guardedTail(t, n)
@@ -147,25 +161,36 @@ func FuzzCompressBlockDifferential(f *testing.F) {
 		f.Add(b, uint32(len(b)/2))
 	}
 
+	// The start of a large block that compresses, then zeros to keep it quick.
+	prefix := append(lines(8<<10), make([]byte, 248<<10)...)
+
 	var cAsm, cGo Compressor
+	prefixLen, _ := compressBlockCoreGo(make([]byte, len(prefix)), prefix, &cGo.table, &cGo.inUse)
 	f.Fuzz(func(t *testing.T, src []byte, dstLen uint32) {
 		bound := CompressBlockBound(len(src))
 		if int(dstLen) > bound {
 			dstLen = uint32(bound)
 		}
 
-		// 1. Differential check at fuzzed dstLen (including tight/short dst).
-		dstAsm := make([]byte, dstLen)
-		dstGo := make([]byte, dstLen)
-		cAsm.reset()
-		cGo.reset()
-		diAsm, anchorAsm := compressBlockCore(dstAsm, src, &cAsm.table, &cAsm.inUse)
-		diGo, anchorGo := compressBlockCoreGo(dstGo, src, &cGo.table, &cGo.inUse)
-		if diAsm != diGo || anchorAsm != anchorGo {
-			t.Fatalf("len(src)=%d dstLen=%d: asm=(%d,%d) != go=(%d,%d)", len(src), dstLen, diAsm, anchorAsm, diGo, anchorGo)
-		}
-		if diAsm > 0 && !bytes.Equal(dstAsm[:diAsm], dstGo[:diGo]) {
-			t.Fatalf("len(src)=%d dstLen=%d: output bytes differ", len(src), dstLen)
+		// 1. Differential check at fuzzed dstLen (including tight/short dst),
+		// alone and at the end of a large block, which is compressed without inUse.
+		large := append(prefix[:len(prefix):len(prefix)], src...)
+		for _, in := range []struct {
+			src    []byte
+			dstLen int
+		}{{src, int(dstLen)}, {large, prefixLen + int(dstLen)}} {
+			dstAsm := make([]byte, in.dstLen)
+			dstGo := make([]byte, in.dstLen)
+			cAsm.reset()
+			cGo.reset()
+			diAsm, anchorAsm := compressBlockCore(dstAsm, in.src, &cAsm.table, &cAsm.inUse)
+			diGo, anchorGo := compressBlockCoreGo(dstGo, in.src, &cGo.table, &cGo.inUse)
+			if diAsm != diGo || anchorAsm != anchorGo {
+				t.Fatalf("len(src)=%d dstLen=%d: asm=(%d,%d) != go=(%d,%d)", len(in.src), in.dstLen, diAsm, anchorAsm, diGo, anchorGo)
+			}
+			if diAsm > 0 && !bytes.Equal(dstAsm[:diAsm], dstGo[:diGo]) {
+				t.Fatalf("len(src)=%d dstLen=%d: output bytes differ", len(in.src), in.dstLen)
+			}
 		}
 
 		// 2. Full round-trip with bound dst.

@@ -20,7 +20,7 @@ structure Ext (arch : Arch) (W : World) (src enc : List Byte) (M : Nat → Byte)
   hi : s.si ≤ s.sn + 5
   p : p < s.si
   eqs : Eqs src q d (s.si - q)
-  t : Tab s.t s.u s.si
+  t : Tab (W.use = 0) s.t s.u s.si
 
 abbrev DoneK (arch : Arch) (W : World) (src : List Byte) (M : Nat → Byte) (Q : St → Prop) (enc : List Byte) (a p d q : Nat) : Prop :=
   ∀ s, Ext arch W src enc M a p d q s → At arch W Q .L_fwd_done s
@@ -198,7 +198,7 @@ structure Back (arch : Arch) (W : World) (src enc : List Byte) (M : Nat → Byte
   hi : s.si + 4 + n ≤ s.sn + 5
   p : p < s.si + 4 + n
   eqs : Eqs src s.si d (4 + n)
-  t : Tab s.t s.u (s.si + 4 + n)
+  t : Tab (W.use = 0) s.t s.u (s.si + 4 + n)
 
 theorem back_done (c : Ctx W src M) (D : ∀ q, DoneK arch W src M Q enc a p d q) {s n} (h : Back arch W src enc M a p d n s) :
     At arch W Q .L_back_done s := by

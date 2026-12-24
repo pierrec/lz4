@@ -10,9 +10,9 @@ variable {src : List Byte}
 
 inductive Arg | dstBase | dstLen | srcBase | srcLen | table | inUse | si | stop | di | anchor
 
-/-- What does not change: `dst`, `src`, the two tables' addresses, and the other arguments. -/
+/-- What does not change: `dst`, `src`, the two tables' addresses, the other arguments, and how many entries `use` has: none if it is nil. -/
 structure World where
-  (dlo dhi slo shi tab use si stop di anc : Nat)
+  (dlo dhi slo shi tab use si stop di anc ul : Nat)
 def World.arg (W : World) : Arg → Nat
   | .dstBase => W.dlo | .dstLen => W.dhi - W.dlo | .srcBase => W.slo | .srcLen => W.shi - W.slo
   | .table => W.tab | .inUse => W.use | .si => W.si | .stop => W.stop | .di => W.di | .anchor => W.anc
@@ -104,9 +104,9 @@ theorem xor_bytes {m : Nat → Byte} {a b : Nat} (h : le m a 8 ≠ le m b 8) :
   simpa using this
 
 /-! ### The hash table -/
-/-- No entry in use is past `p`. -/
-def Tab (t u : Nat → Nat) (p : Nat) : Prop := ∀ h, h < 65536 → (u (h / 32)).testBit (h % 32) = true → t h ≤ p
-theorem Tab.mono {t u p q} (h : Tab t u p) (hq : p ≤ q) : Tab t u q := fun i a b => Nat.le_trans (h i a b) hq
+/-- No entry in use is past `p`. If `n`, there is no bitmap, and all are in use. -/
+def Tab (n : Prop) (t u : Nat → Nat) (p : Nat) : Prop := ∀ h, h < 65536 → n ∨ (u (h / 32)).testBit (h % 32) = true → t h ≤ p
+theorem Tab.mono {n t u p q} (h : Tab n t u p) (hq : p ≤ q) : Tab n t u q := fun i a b => Nat.le_trans (h i a b) hq
 theorem and_bit (w h : Nat) : (w &&& bit h != 0) = w.testBit (h % 32) := by
   unfold bit
   cases e : w.testBit (h % 32)
@@ -120,14 +120,22 @@ theorem and_bit (w h : Nat) : (w &&& bit h != 0) = w.testBit (h % 32) := by
       have := congrArg (·.testBit (h % 32)) z
       simp [Nat.testBit_and, e, Nat.testBit_two_pow] at this
     simpa using this
-theorem Tab.put {t u p} (h : Tab t u p) {k v : Nat} (hv : v ≤ p) :
-    Tab (upd t k (v % 256 ^ 2)) (upd u (k / 32) ((u (k / 32) ||| bit k) % 4294967296 % 256 ^ 4)) p := by
+/-- The bitmap with entry `k` in use. `z` is for the search loop that leaves it alone. -/
+@[reducible] def updu (z : Bool) (u : Nat → Nat) (k : Nat) : Nat → Nat := match z with
+  | false => upd u (k / 32) ((u (k / 32) ||| bit k) % 4294967296 % 256 ^ 4)
+  | true => u
+theorem Tab.put {n t u p} (h : Tab n t u p) (z : Bool) (hz : z = true → n) {k v : Nat} (hv : v ≤ p) :
+    Tab n (upd t k (v % 256 ^ 2)) (updu z u k) p := by
   intro i hi b
   simp only [upd] at b ⊢
   by_cases e : i = k
   · rw [ite_eq_left e]; have := Nat.mod_le v (256 ^ 2); omega
   · rw [ite_eq_right e]
     refine h i hi ?_
+    cases z
+    case true => exact .inl (hz rfl)
+    refine b.imp id fun b => ?_
+    simp only [updu, upd] at b
     by_cases e2 : i / 32 = k / 32
     · rw [ite_eq_left e2, show 256 ^ 4 = 4294967296 from rfl, Nat.mod_mod, show 4294967296 = 2 ^ 32 from rfl, Nat.testBit_mod_two_pow, Nat.testBit_or] at b
       unfold bit at b
@@ -149,6 +157,7 @@ structure Ctx (W : World) (src : List Byte) (M : Nat → Byte) : Prop where
   stop' : W.stop + 14 ≤ src.length
   shi' : W.shi < 281474976710656
   dhi' : W.dhi < 281474976710656
+  ul : W.use ≠ 0 → W.ul = 2048
   apart : ∀ a, W.slo ≤ a → a < W.shi → ¬ (W.dlo ≤ a ∧ a < W.dhi)
 
 /-- `n` bytes of `src` from `p` are those `off` before them. -/

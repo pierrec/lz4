@@ -7,7 +7,7 @@ so that `go get` does not download it.
 | Assembly | What is proved | Statement |
 |---|---|---|
 | `decodeBlock` | It writes what the block decodes to, or returns an error if the block is invalid or `dst` is too short. | `decodeBlock_vg` |
-| `compressBlockChunk` (`Fast`) | What it has written so far decodes to the input so far. | `compress_vg` |
+| `compressBlockChunk` (`Fast`) | What it has written so far decodes to the input so far, with or without `inUse`. | `compress_vg` |
 | `hcNext16`, `hcNext32` (HC) | Every match it lists is a true copy within the format's limits, in order, and its tables stay sound. | `hcNext16_vg`, `hcNext32_vg` |
 
 Each is proved for both architectures. Each also says that the function returns, and reads and writes nothing but the memory it is

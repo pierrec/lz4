@@ -19,10 +19,22 @@ def resume (src : List Byte) (s : State) : State :=
 
 variable (chunk : List Byte → Nat → Nat → State → Option State)
 
-/-- `for si := 0; si < sn && di >= 0; { … }`. `none` is `di < 0`. The first argument only shows Lean that it ends. -/
+/-- `for si < sn && di >= 0 { … }`. `none` is `di < 0`. The first argument only shows Lean that it ends. -/
 def loop (src : List Byte) (cap sn : Nat) : Nat → State → Option State
   | 0, s => some s
   | n + 1, s => if s.si < sn then (chunk src cap (min sn (s.si + 65536)) (resume src s)).bind (loop src cap sn n) else some s
+
+/-- A block's first state, with an empty table. `used` is `inUse`: all false, or if it is nil, all true, for a table that `clear` has
+filled with zeros. -/
+def start (used : Bool) : State := ⟨[], 0, 0, ⟨fun _ => 0, fun _ => used⟩⟩
+
+/-- `compressBlockCore`: from `minLarge` on, it first compresses `probeSize` bytes, and then may start again without `inUse`. -/
+def core (src : List Byte) (cap : Nat) : Option State :=
+  let sn := src.length - 14
+  if 262144 ≤ src.length then
+    (chunk src cap 2048 (resume src (start false))).bind fun s =>
+      loop chunk src cap sn src.length (if s.si - s.anchor < 512 ∧ s.si < 4096 then start true else s)
+  else loop chunk src cap sn src.length (start false)
 
 /-- `for lLen -= 0xF; lLen >= 0xFF && di < len(dst); lLen -= 0xFF { … }`, and the byte after it. -/
 def lastExt (cap : Nat) : Nat → List Byte → Nat → Option (List Byte)
@@ -33,8 +45,7 @@ def lastExt (cap : Nat) : Nat → List Byte → Nat → Option (List Byte)
 
 def compressBlock (src : List Byte) (cap : Nat) : Result :=
   let notCompressible : Bool := decide (cap < bound src.length)
-  let s0 : State := ⟨[], 0, 0, ⟨fun _ => 0, fun _ => false⟩⟩
-  match (if 14 < src.length then loop chunk src cap (src.length - 14) src.length s0 else some s0) with
+  match (if 14 < src.length then core chunk src cap else some (start false)) with
   | none => .short
   | some s =>
     if notCompressible ∧ s.anchor = 0 then .incompressible else
@@ -96,6 +107,20 @@ theorem loop_ok (hc : ChunkOk chunk) {src cap sn} (hs : sn + 14 ≤ src.length) 
       | some s' => rw [e] at this; exact ih s' this.1 (by omega)
     · rw [ite_eq_right lt]; exact h
 
+theorem start_inv {src cap u} : Inv src cap (start u) := ⟨.nil, Nat.zero_le _, Nat.le_refl _, fun _ _ _ => Nat.zero_le _⟩
+
+theorem core_ok (hc : ChunkOk chunk) {src cap} (h : 14 < src.length) :
+    match core chunk src cap with | some s' => Inv src cap s' | none => cap < bound src.length := by
+  have go : ∀ s, Inv src cap s → _ := fun s i => loop_ok hc (sn := src.length - 14) (by omega) src.length s i (by omega)
+  unfold core; dsimp only
+  by_cases l : 262144 ≤ src.length
+  · rw [ite_eq_left l]
+    have := hc src cap 2048 (resume src (start false)) (resume_inv start_inv) (by rw [resume_si]; decide) (by omega)
+    cases e : chunk src cap 2048 (resume src (start false)) with
+    | none => rw [e] at this; exact this
+    | some s => rw [e] at this; rw [Option.bind_some]; exact go _ (by split <;> first | exact start_inv | exact this.1)
+  · rw [ite_eq_right l]; exact go _ start_inv
+
 theorem lastExt_ok {cap} : ∀ n d l, l < n → d.length ≤ cap →
     match lastExt cap n d l with
     | some r => r = d ++ (List.replicate (l / 255) (b 255) ++ [b (l % 255)]) ∧ r.length ≤ cap
@@ -125,13 +150,11 @@ theorem lastExt_ok {cap} : ∀ n d l, l < n → d.length ≤ cap →
 theorem compressBlock_ok (hc : ChunkOk chunk) (src : List Byte) (cap : Nat) : Good src cap (compressBlock chunk src cap) := by
   unfold compressBlock
   dsimp only
-  have h0 : Inv src cap ⟨[], 0, 0, ⟨fun _ => 0, fun _ => false⟩⟩ :=
-    ⟨.nil, Nat.zero_le _, Nat.le_refl _, fun _ _ h => by cases h⟩
-  have core : match (if 14 < src.length then loop chunk src cap (src.length - 14) src.length ⟨[], 0, 0, ⟨fun _ => 0, fun _ => false⟩⟩
-      else some ⟨[], 0, 0, ⟨fun _ => 0, fun _ => false⟩⟩) with | some s' => Inv src cap s' | none => cap < bound src.length := by
+  have core : match (if 14 < src.length then core chunk src cap else some (start false)) with
+      | some s' => Inv src cap s' | none => cap < bound src.length := by
     by_cases h : 14 < src.length
-    · rw [ite_eq_left h]; exact loop_ok hc (by omega) _ _ h0 (by simp)
-    · rw [ite_eq_right h]; exact h0
+    · rw [ite_eq_left h]; exact core_ok hc h
+    · rw [ite_eq_right h]; exact start_inv
   revert core
   generalize (if 14 < src.length then _ else _ : Option State) = r
   intro core

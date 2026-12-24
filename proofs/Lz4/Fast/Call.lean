@@ -9,7 +9,9 @@ open Lz4.Enc (Inv)
 variable {v t : Call} {dst src tab use : Addr} {dlen slen si stop di anchor : Nat}
 
 def world (dst src tab use : Addr) (dlen slen si stop di anchor : Nat) : World :=
-  ⟨dst.toNat, dst.toNat + dlen, src.toNat, src.toNat + slen, tab.toNat, use.toNat, si, stop, di, anchor⟩
+  ⟨dst.toNat, dst.toNat + dlen, src.toNat, src.toNat + slen, tab.toNat, use.toNat, si, stop, di, anchor, useLen use / 4⟩
+theorem useLen_cases (use : Addr) : (use = 0 ∧ useLen use = 0) ∨ (use ≠ 0 ∧ useLen use = 8192) := by
+  unfold useLen; split <;> simp_all
 
 /-- Where the function has its arguments and results. `p` and `slots` are the architecture's. -/
 def lay (p : Nat) (slots : List N) : Layout Arg := ⟨p, slots, Arg.off, 96, 24, 0, 0⟩
@@ -25,8 +27,11 @@ theorem call_fx (l : Lay (lay p slots) v) (e : EPre v dst src tab use dlen slen 
   dsimp only [lay] at up pq
   have f0 := fp_eq (v := v) (off := 0) (by omega); have f96 := fp_eq (v := v) (off := 96) (by omega)
   rw [Nat.add_zero, up] at f0; rw [up] at f96
+  -- Where the bitmap is, if there is one.
+  have U := useLen_cases use
+  have um : useLen use = 4 * (useLen use / 4) := by omega
   have H {b : Addr} {n : Nat} (hb : b.toNat + n < 2 ^ 48) (k : Region.Disjoint ⟨v.sp, v.up + 120⟩ ⟨b, n⟩) (s : Region.Disjoint ⟨tab, 131072⟩ ⟨b, n⟩)
-      (u : Region.Disjoint ⟨use, 8192⟩ ⟨b, n⟩) {a : Nat} (h1 : b.toNat ≤ a) (h2 : a < b.toNat + n) :
+      (u : Region.Disjoint ⟨use, useLen use⟩ ⟨b, n⟩) {a : Nat} (h1 : b.toNat ≤ a) (h2 : a < b.toNat + n) :
       ¬ Hid (lay p slots) (world dst src tab use dlen slen si stop di anchor).env v.sp.toNat a := by
     unfold Hid; rw [hq]; dsimp only [lay, World.env, world, size]
     rintro (⟨q1, q2⟩ | ⟨q1, q2⟩ | ⟨q1, q2⟩ | ⟨q1, q2⟩ | ⟨q1, q2⟩ | ⟨q1, q2⟩)
@@ -37,8 +42,16 @@ theorem call_fx (l : Lay (lay p slots) v) (e : EPre v dst src tab use dlen slen 
     · omega
     · omega
   have self (x : Addr) : BitVec.ofNat 64 x.toNat = x := by rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
-  have at' := apart' kt (by omega) (by omega) (by omega) (by omega); have au := apart' ku (by omega) (by omega) (by omega) (by omega)
-  have tu := apart' tu (by omega) (by omega) (by omega) (by omega)
+  have at' := apart' kt (by omega) (by omega) (by omega) (by omega)
+  have z : use = 0 → use.toNat = 0 := fun h => by rw [h]; rfl
+  have au : Dj v.sp.toNat (v.up + 120) use.toNat (useLen use) := by
+    rcases U with ⟨h, _⟩ | _
+    · have := z h; omega
+    · exact apart' ku (by omega) (by omega) (by omega) (by omega)
+  have tu : Dj tab.toNat 131072 use.toNat (useLen use) := by
+    rcases U with ⟨h, _⟩ | _
+    · have := z h; omega
+    · exact apart' tu (by omega) (by omega) (by omega) (by omega)
   refine ⟨l, fun k => by cases k <;> simp [World.env, size], ?_, ?_, by simp [World.env], ?_, ?_, ?_, ?_, ?_, ?_, fun h => absurd h (Nat.lt_irrefl 0), ?_, ?_, fun h => absurd h (Nat.lt_irrefl 0),
     fun h => absurd h (Nat.lt_irrefl 0)⟩ <;> (try rw [hq])
   all_goals try dsimp only [lay, World.env, world, size]
@@ -52,8 +65,10 @@ theorem call_fx (l : Lay (lay p slots) v) (e : EPre v dst src tab use dlen slen 
   · rw [rd, f0]; simp
   · rw [wr, f96]; simp
   · intro h; rw [wr, self]; simp [fr h]
-  · intro k; cases k <;> dsimp only <;> rw [wr, self] <;> simp
-  · simpa using tu
+  · intro k; cases k <;> dsimp only <;> rw [wr, self]
+    · simp
+    · rw [← um]; simp
+  · change Dj tab.toNat (2 * 65536) use.toNat (4 * _); rw [← um]; omega
   · intro k; cases k <;> dsimp only <;> omega
 
 /-- The arguments. -/
@@ -83,13 +98,22 @@ theorem call_pre (e : EPre v dst src tab use dlen slen si stop di anchor) {s : S
   have ⟨_, _, _, _, _, _, _, _, _, _, _, _, inv, lt, stop', dhi, shi, thi, uhi, _, ds, _, _, _, _, _, _, _, _, _⟩ := e
   have fits := inv.fits; have ia := inv.anchor
   simp only [stOf, bytes_length] at fits ia
-  refine ⟨⟨by simp [world, bytes_length], fun i hi => ?_, by simp [world], by rw [bytes_length]; exact stop', shi, dhi, fun a h1 h2 h3 => ?_⟩, inv.seqs,
+  refine ⟨⟨by simp [world, bytes_length], fun i hi => ?_, by simp [world], by rw [bytes_length]; exact stop', shi, dhi, fun h => ?_, fun a h1 h2 h3 => ?_⟩, inv.seqs,
     by simp [world, bytes_length], by simp only [world, bytes_length]; omega, fun i hi => ?_, ia, lt, hm, ?_⟩
   · rw [bytes_length] at hi; rw [bytes_getD hi]; exact mm_at _ src i
+  · rcases useLen_cases use with ⟨z, _⟩ | ⟨_, n⟩
+    · exact absurd (by rw [z]; rfl) h
+    · simp only [world]; omega
   · exact apart ds (by omega) (by omega) h1 h2 h3.1 h3.2
   · rw [bytes_length] at hi; rw [bytes_getD hi]; exact mm_at _ dst i
   · rw [ht, hu]; intro i hi h
-    have := inv.table i hi (by simp only [stOf]; rw [rw32 (n := use.toNat + 4 * (i / 32)) (by bv_omega)]; exact h)
+    have := inv.table i hi (by
+      simp only [stOf, Bool.or_eq_true, decide_eq_true_eq]
+      by_cases z : use = 0
+      · exact .inl z
+      · have := useLen_cases use
+        rw [rw32 (n := use.toNat + 4 * (i / 32)) (by bv_omega)]
+        exact .inr (h.resolve_left fun e => z (BitVec.eq_of_toNat_eq e)))
     simp only [stOf] at this; rw [rw16 (n := tab.toNat + 2 * i) (by bv_omega)] at this; exact this
 
 /-! ### After -/
@@ -130,10 +154,15 @@ theorem call_done (l : Lay (lay p slots) v) (e : EPre v dst src tab use dlen sle
       rw [r1, r2, r3, q3]
       refine ⟨⟨by simp only [stOf, eo]; exact q2, by simp only [stOf, eo]; omega, q5, fun i hi hu => ?_⟩, q6, by rw [bytes_length] at q9; exact q9⟩
       simp only [stOf] at hu ⊢
-      rw [rw16 (n := tab.toNat + 2 * i) (by bv_omega)]; rw [rw32 (n := use.toNat + 4 * (i / 32)) (by bv_omega)] at hu
-      have a := mr.tab .t i hi; have b := mr.tab .u (i / 32) (by show _ < 2048; omega)
-      dsimp only [World.env, world, size, St.tab] at a b; rw [a]; rw [b] at hu
-      exact q8 i hi hu
+      rw [rw16 (n := tab.toNat + 2 * i) (by bv_omega)]
+      have a := mr.tab .t i hi
+      dsimp only [World.env, world, size, St.tab] at a; rw [a]
+      rcases useLen_cases use with ⟨z, _⟩ | ⟨z, n⟩
+      · exact q8 i hi (.inl (by simp only [world]; rw [z]; rfl))
+      · rw [decide_eq_false z, Bool.false_or, rw32 (n := use.toNat + 4 * (i / 32)) (by bv_omega)] at hu
+        have b := mr.tab .u (i / 32) (by simp only [world]; omega)
+        dsimp only [World.env, world, size, St.tab] at b; rw [b] at hu
+        exact q8 i hi (.inr hu)
   · have f96 := fp_at (v := v) (off := 96) (by omega)
     have N {r : Region} (hr : r ∈ v.wr) (h1 : r.base.toNat ≤ x.toNat) (h2 : x.toNat < r.base.toNat + r.len) : False :=
       h r hr (by simp only [Region.Contains]; bv_omega)
@@ -145,29 +174,35 @@ theorem call_done (l : Lay (lay p slots) v) (e : EPre v dst src tab use dlen sle
       · exact N (r := ⟨v.sp, q⟩) (by rw [w]; simp [fr (by omega)]) h1 h2
       · exact N (r := ⟨v.fp 96, 24⟩) (by rw [w]; simp) (by rw [f96, up]; exact h1) (by rw [f96, up]; exact h2)
       · exact N (r := ⟨tab, 131072⟩) (by rw [w]; simp) h1 (by dsimp only; omega)
-      · exact N (r := ⟨use, 8192⟩) (by rw [w]; simp) h1 (by dsimp only; omega)
+      · have := useLen_cases use
+        exact N (r := ⟨use, useLen use⟩) (by rw [w]; simp) h1 (by dsimp only; omega)
       · omega
       · omega
 
 /-! ### `EPre` can be met: 15 zeros to compress into 32 bytes, with an empty table -/
-def exMem (p : Nat) : Mem := fun a => match a.toNat - p with
+def exMem (p : Nat) (u : VG.Byte) : Mem := fun a => match a.toNat - p with
   | 65537 => 0x80 | 65544 => 32               -- dst = 32768, len 32
   | 65561 => 0xa0 | 65568 => 15               -- src = 40960, len 15
-  | 65586 => 0x10 | 65594 => 0x20             -- table = 1048576, inUse = 2097152
+  | 65586 => 0x10 | 65594 => u                -- table = 1048576, inUse = 2097152 if `u` is 0x20, nil if it is 0
   | 65608 => 1                                -- stop = 1; si, di and anchor are 0
   | _ => 0
-theorem ex_zero {p n : Nat} (hp : p ≤ 1000) (h : 2097152 ≤ n) (h' : n < 2105344) : exMem p (BitVec.ofNat 64 n) = 0 := by
+theorem ex_zero {p n : Nat} {u} (hp : p ≤ 1000) (h : 1048576 ≤ n) (h' : n < 2105344) : exMem p u (BitVec.ofNat 64 n) = 0 := by
   have : (BitVec.ofNat 64 n).toNat = n := by rw [BitVec.toNat_ofNat]; omega
   unfold exMem; rw [this]; split <;> first | omega | rfl
-theorem ex_inv {p : Nat} (hp : p ≤ 1000) (hs : bytes (exMem p) 40960 15 = List.replicate 15 0) :
-    Inv (bytes (exMem p) 40960 15) 32 (stOf (exMem p) 32768 1048576 2097152 0 0 0) := by
+theorem ex_inv {p : Nat} (hp : p ≤ 1000) (hs : bytes (exMem p 0x20) 40960 15 = List.replicate 15 0) :
+    Inv (bytes (exMem p 0x20) 40960 15) 32 (stOf (exMem p 0x20) 32768 1048576 2097152 0 0 0) := by
   refine ⟨.nil, Nat.zero_le _, Nat.le_refl _, fun h hh u => ?_⟩
   have e : ((2097152 : Addr) + BitVec.ofNat 64 (4 * (h / 32))).toNat = 2097152 + 4 * (h / 32) := by bv_omega
-  have z : ((exMem p).read (2097152 + BitVec.ofNat 64 (4 * (h / 32))) 4).toNat = 0 := by
+  have z : ((exMem p 0x20).read (2097152 + BitVec.ofNat 64 (4 * (h / 32))) 4).toNat = 0 := by
     rw [mread e 4]; simp only [le, mm]
     rw [ex_zero hp (by omega) (by omega), ex_zero hp (by omega) (by omega), ex_zero hp (by omega) (by omega), ex_zero hp (by omega) (by omega)]; rfl
-  simp only [stOf, Mem.readW, BitVec.toNat_setWidth] at u
+  simp only [stOf, Mem.readW, BitVec.toNat_setWidth, show ((2097152 : Addr) = 0) = False by decide, decide_false, Bool.false_or] at u
   rw [z] at u; simp at u
+theorem ex_inv_nil {p : Nat} (hp : p ≤ 1000) : Inv (bytes (exMem p 0) 40960 15) 32 (stOf (exMem p 0) 32768 1048576 0 0 0 0) := by
+  refine ⟨.nil, Nat.zero_le _, Nat.le_refl _, fun h hh _ => ?_⟩
+  have e : ((1048576 : Addr) + BitVec.ofNat 64 (2 * h)).toNat = 1048576 + 2 * h := by bv_omega
+  simp only [stOf]; rw [rw16 e]; simp only [le, mm]
+  rw [ex_zero hp (by omega) (by omega), ex_zero hp (by omega) (by omega)]; decide
 /-- There the compressor returns with `Inv` still true and `si` at 1 or more: 32 bytes are more than `CompressBlockBound`. -/
 theorem ex_done (hs : bytes v.mem 40960 15 = List.replicate 15 0) (h : EDone v t 32768 40960 1048576 2097152 32 15 1) :
     ∃ s', resOf t 32768 1048576 2097152 = some s' ∧ Inv (List.replicate 15 0) 32 s' ∧ 1 ≤ s'.si := by

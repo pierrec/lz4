@@ -28,6 +28,10 @@ func main() {
 // fast block compression algorithm as compressBlockCoreGo in block.go and
 // producing bit-for-bit identical output.
 //
+// If inUse is nil, all entries of the table count as set. The search loop is
+// emitted twice, with and without the bitmap, and the rest is shared: a test of
+// inUse at each lookup slows both down.
+//
 // One generator serves both amd64 and arm64, through honeycombio/avo's
 // experimental arm64 lowering printer; where the two differ, Target chooses.
 // State that the search loop does not update (dstPtr, dstEnd, sn, anchor,
@@ -93,79 +97,93 @@ func genCompressBlockChunk() {
 	tok := GP64()
 
 	// Constants for the hash table lookups.
-	zero := GP64()
-	XORQ(zero, zero)
-	var one reg.GPVirtual
+	b := bits{inUse: inUse, zero: GP64()}
+	XORQ(b.zero, b.zero)
 	if Target() == "arm64" {
-		one = GP64()
-		MOVL(U32(1), one.As32())
+		b.one = GP64()
+		MOVL(U32(1), b.one.As32())
 	}
+	TESTQ(inUse, inUse)
+	JZ(LabelRef("loop_nobits"))
 
-	Comment("Every jump to loop has checked that si < sn.")
-	Label("loop")
+	search := func(suffix string, b bits) {
+		Comment("Every jump to loop has checked that si < sn.")
+		Label("loop" + suffix)
 
-	Comment("Load 8 bytes at src[si] for 3-way hash and match check.")
-	match := GP64()
-	MOVQ(Mem{Base: srcBase, Index: si, Scale: 1}, match)
+		Comment("Load 8 bytes at src[si] for 3-way hash and match check.")
+		match := GP64()
+		MOVQ(Mem{Base: srcBase, Index: si, Scale: 1}, match)
 
-	Comment("h1 = blockHash(match), h2 = blockHash(match >> 8).")
-	h1 := GP64()
-	MOVQ(match, h1)
-	emitBlockHashInPlace(h1, prime)
+		Comment("h1 = blockHash(match), h2 = blockHash(match >> 8).")
+		h1 := GP64()
+		MOVQ(match, h1)
+		emitBlockHashInPlace(h1, prime)
 
-	h2 := GP64()
-	MOVQ(match, h2)
-	SHRQ(U8(8), h2)
-	emitBlockHashInPlace(h2, prime)
+		h2 := GP64()
+		MOVQ(match, h2)
+		SHRQ(U8(8), h2)
+		emitBlockHashInPlace(h2, prime)
 
-	Comment("entry1 = get(h1), put(h1, si).")
-	b := bits{inUse: inUse, zero: zero, one: one}
-	entry1, entry2 := GP64(), GP64()
-	MOVWQZX(Mem{Base: table, Index: h1, Scale: 2}, entry1)
-	b.getPut(h1, entry1)
+		Comment("entry1 = get(h1), put(h1, si).")
+		entry1, entry2 := GP64(), GP64()
+		MOVWQZX(Mem{Base: table, Index: h1, Scale: 2}, entry1)
+		b.getPut(h1, entry1)
 
-	Comment("entry2 = get(h2) as it was before put(h1): if h2 is h1, that is entry1. Then put(h2, si+1).")
-	MOVWQZX(Mem{Base: table, Index: h2, Scale: 2}, entry2)
-	MOVW(si.As16(), Mem{Base: table, Index: h1, Scale: 2})
-	b.getPut(h2, entry2)
-	CMPQ(h1, h2)
-	CMOVQEQ(entry1, entry2)
-	siPlus1 := GP64()
-	LEAQ(Mem{Base: si, Disp: 1}, siPlus1)
-	MOVW(siPlus1.As16(), Mem{Base: table, Index: h2, Scale: 2})
+		Comment("entry2 = get(h2) as it was before put(h1): if h2 is h1, that is entry1. Then put(h2, si+1).")
+		MOVWQZX(Mem{Base: table, Index: h2, Scale: 2}, entry2)
+		MOVW(si.As16(), Mem{Base: table, Index: h1, Scale: 2})
+		b.getPut(h2, entry2)
+		if b.inUse != nil {
+			// Without the bitmap, both have loaded the same entry.
+			CMPQ(h1, h2)
+			CMOVQEQ(entry1, entry2)
+		}
+		siPlus1 := GP64()
+		LEAQ(Mem{Base: si, Disp: 1}, siPlus1)
+		MOVW(siPlus1.As16(), Mem{Base: table, Index: h2, Scale: 2})
 
-	Comment("Check match 1 at si.")
-	emitCheckMatch(match, si, entry1, srcBase, offset, "try_match2", "match_found")
+		Comment("Check match 1 at si.")
+		emitCheckMatch(match, si, entry1, srcBase, offset, "try_match2"+suffix, "match_found")
 
-	Label("try_match2")
-	SHRQ(U8(8), match)
-	emitCheckMatch(match, siPlus1, entry2, srcBase, offset, "try_match3", "match_found_2")
+		Label("try_match2" + suffix)
+		SHRQ(U8(8), match)
+		emitCheckMatch(match, siPlus1, entry2, srcBase, offset, "try_match3"+suffix, "match_found_2")
 
-	Label("try_match3")
-	SHRQ(U8(8), match)
+		Label("try_match3" + suffix)
+		SHRQ(U8(8), match)
 
-	Comment("h3 = blockHash(match >> 16); combined get(h3) + put(h3, si+2).")
-	h3 := GP64()
-	MOVQ(match, h3)
-	emitBlockHashInPlace(h3, prime)
+		Comment("h3 = blockHash(match >> 16); combined get(h3) + put(h3, si+2).")
+		h3 := GP64()
+		MOVQ(match, h3)
+		emitBlockHashInPlace(h3, prime)
 
-	siPlus2 := GP64()
-	LEAQ(Mem{Base: si, Disp: 2}, siPlus2)
-	entry3 := GP64()
-	MOVWQZX(Mem{Base: table, Index: h3, Scale: 2}, entry3)
-	MOVW(siPlus2.As16(), Mem{Base: table, Index: h3, Scale: 2})
-	b.getPut(h3, entry3)
+		siPlus2 := GP64()
+		LEAQ(Mem{Base: si, Disp: 2}, siPlus2)
+		entry3 := GP64()
+		MOVWQZX(Mem{Base: table, Index: h3, Scale: 2}, entry3)
+		MOVW(siPlus2.As16(), Mem{Base: table, Index: h3, Scale: 2})
+		b.getPut(h3, entry3)
 
-	emitCheckMatch(match, siPlus2, entry3, srcBase, offset, "no_match", "match_found_3")
+		emitCheckMatch(match, siPlus2, entry3, srcBase, offset, "no_match"+suffix, "match_found_3")
 
-	Label("no_match")
-	Comment("si += 4 + ((si + 2) - anchor) >> 7 (reusing siPlus2).")
-	SUBQ(anchorSlot, siPlus2)
-	SHRQ(U8(7), siPlus2)
-	LEAQ(Mem{Base: si, Index: siPlus2, Scale: 1, Disp: 4}, si)
-	CMPQ(si, stopSlot)
-	JB(LabelRef("loop"))
-	JMP(LabelRef("done"))
+		Label("no_match" + suffix)
+		Comment("si += 4 + ((si + 2) - anchor) >> 7 (reusing siPlus2).")
+		SUBQ(anchorSlot, siPlus2)
+		SHRQ(U8(7), siPlus2)
+		LEAQ(Mem{Base: si, Index: siPlus2, Scale: 1, Disp: 4}, si)
+		CMPQ(si, stopSlot)
+		JB(LabelRef("loop" + suffix))
+		JMP(LabelRef("done"))
+	}
+	// Where the loop starts is worth up to 2.7% in blocks of 4 KiB on Neoverse
+	// V3 and 1.3% on Sapphire Rapids. Of the offsets tried, 32 bytes was best on
+	// arm64 and 64 bytes on amd64.
+	if Target() == "arm64" {
+		PCALIGN(U8(32))
+	} else {
+		PCALIGN(U8(64))
+	}
+	search("", b)
 
 	Label("match_found_2")
 	INCQ(si)
@@ -315,6 +333,8 @@ func genCompressBlockChunk() {
 	siMinus2 := GP64()
 	LEAQ(Mem{Base: si, Disp: -2}, siMinus2)
 	MOVW(siMinus2.As16(), Mem{Base: table, Index: hEnd, Scale: 2})
+	TESTQ(inUse, inUse)
+	JZ(LabelRef("loop_nobits"))
 	b.getPut(hEnd, nil)
 	JMP(LabelRef("loop"))
 
@@ -533,6 +553,8 @@ func genCompressBlockChunk() {
 	INCQ(dstPtr)
 	JMP(LabelRef("mlen_done"))
 
+	search("_nobits", bits{})
+
 	// This aligns the function to 64 bytes, so that where the linker puts it
 	// does not move its loops across cache lines. At the end, after a jump,
 	// the padding moves no instructions and never executes.
@@ -550,6 +572,7 @@ func emitBlockHashInPlace(r, prime reg.GPVirtual) {
 // bits reads and updates inUse, the bitmap of the hash table entries that are
 // set. amd64 tests and sets a bit of a word in one instruction; arm64 has
 // none for that, but shifts by a register cheaply, so it uses a mask there.
+// Its zero value is for a table without a bitmap.
 type bits struct {
 	inUse, zero, one reg.GPVirtual
 }
@@ -557,6 +580,9 @@ type bits struct {
 // getPut sets the bit for h in inUse. If entry is not nil, it first zeroes
 // entry unless the bit was set.
 func (b bits) getPut(h, entry reg.GPVirtual) {
+	if b.inUse == nil {
+		return
+	}
 	wordIdx, word := GP64(), GP64()
 	MOVQ(h, wordIdx)
 	SHRQ(U8(5), wordIdx)

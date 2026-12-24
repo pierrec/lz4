@@ -14,6 +14,15 @@ end of `dst`, and where the next one is. -/
 @[reducible] def left : Arch → St → Nat | .amd64, s => s.r9 | .arm64, s => s.ll
 @[reducible] def lim : Arch → St → Nat | .amd64, s => s.r12 | .arm64, s => s.end_
 @[reducible] def next1 : Arch → St → Nat | .amd64, s => s.di | .arm64, s => s.anc
+/-! The search is there twice, and the copy without the bitmap has `true`. -/
+@[reducible] def loop : Bool → Lab | false => .L_loop | true => .L_loop_nobits
+@[reducible] def match2 : Bool → Lab | false => .L_try_match2 | true => .L_try_match2_nobits
+@[reducible] def match3 : Bool → Lab | false => .L_try_match3 | true => .L_try_match3_nobits
+@[reducible] def miss : Bool → Lab | false => .L_no_match | true => .L_no_match_nobits
+/-- When each is taken. -/
+structure Copy (W : World) (z : Bool) : Prop where
+  nil : z = true → W.use = 0
+  ul : z = false → W.ul = 2048
 /-- arm64 keeps 1 in a register. -/
 @[reducible] def One : Arch → St → Prop | .amd64, _ => True | .arm64, s => s.one = 1
 end Lz4.Fast

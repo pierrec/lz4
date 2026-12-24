@@ -45,6 +45,7 @@ def exState (w : Nat) : State where
   wr := [⟨1048576, w * 65536⟩, ⟨2097152, w * 65536⟩, ⟨3145728, 12⟩, ⟨65712, 16⟩]
 theorem ex_pre {w : Nat} (hw : w = 2 ∨ w = 4) : HPre w (call (exState w)) 40960 1048576 2097152 3145728 15 0 0 0 1 3 1 1 := by
   constructor
+  case' toHAt => constructor
   case tabs => exact ex_tabs (by decide) hw
   all_goals rcases hw with rfl | rfl
   all_goals first

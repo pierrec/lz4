@@ -13,6 +13,12 @@ so that `go get` does not download it.
 Each is proved for both architectures. Each also says that the function returns, and reads and writes nothing but the memory it is
 given: not one byte past `src` or `dst`.
 
+`Lz4/Spec/Go.lean` says the same in Go's terms, with lists in place of memory and integers in place of registers. `Lz4/Go/Asm.lean`
+proves that the assembly keeps those contracts too (`decodeBlock_go`, `compress_go`, `hcNext16_go`, `hcNext32_go`), whenever its
+arguments and buffers are where `FPre` in `Lz4/Contract.lean` and `Enc.Vars.At` and `Hc.Vars.At` in `Lz4/Go/Call.lean` say. Those two
+ask only that whole Go objects are apart. That the two tables in a `Compressor` or an `hcTables` are apart from each other follows from
+where the struct has them.
+
 `compressBlock_ok` and `compressBlockHC_ok` prove that a copy in Lean of the Go code around the two encoders then writes a block
 that decodes to its input, without a dictionary.
 
@@ -27,6 +33,8 @@ A proof is worth no more than the statement it proves. Lean checks everything el
   memory the function writes overlaps anything else that it is given, so `dst` overlaps neither `src` nor the dictionary, and
   that addresses are ones that an operating system gives a program: `dst` is not in the first 32 bytes, and `src`, `dst` and
   the dictionary end below 2^48.
+- For the `_go` theorems, also the contracts in Go's terms, `Lz4/Spec/Go.lean`, and where a call finds Go's objects, `Vars.At` in
+  `Lz4/Go/Call.lean`.
 - What the instructions do: the models of x86-64 and arm64 in
   [pyca/verified-garbage](https://github.com/pyca/verified-garbage), which `check.py` fetches at the commit that it names.
   Three that they lack on x86-64 are ours, in `Lz4/AMD64/Vg.lean`: `PREFETCHW`, and Go's test of each of two feature flags. So
@@ -72,7 +80,7 @@ Garbage's machine. So nothing about the small machine has to be trusted.
 
 | Part of `Lz4/` | About |
 |---|---|
-| `Spec`, `Go` | What LZ4 needs, and the copies in Lean of the Go code |
+| `Spec`, `Go` | What LZ4 needs, the contracts in Go's terms, and the copies in Lean of the Go code |
 | `Machine`, `Memory`, `Link` | The small machine, how memory holds its state, and how a proof on it becomes one on another machine |
 | `Decode`, `Fast`, `HC` | The proofs about `decodeBlock`, `compressBlockChunk`, and `hcNext16` and `hcNext32`, each for both architectures |
 | `AMD64`, `ARM64` | `Vg.lean` and `Link.lean`, and for each function the listing `Code.lean`, which is not in git, and `Theorem.lean`, which has the theorems of the table at the top |

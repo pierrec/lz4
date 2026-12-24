@@ -102,8 +102,8 @@ def stOf (m : Mem) (dst tab use : Addr) (si di anchor : Nat) : Enc.State where
   t := { pos := fun h => (m.readW (tab + BitVec.ofNat 64 (2 * h)) 16).toNat
          used := fun h => decide (use = 0) || (m.readW (use + BitVec.ofNat 64 (4 * (h / 32))) 32).toNat.testBit (h % 32) }
 
-/-- What it is given. -/
-structure EPre (v : Call) (dst src tab use : Addr) (dlen slen si stop di anchor : Nat) : Prop where
+/-- Where its arguments are, and that memory is as Go lays it out. -/
+structure EAt (v : Call) (dst src tab use : Addr) (dlen slen : Nat) : Prop where
   rd : v.rd = [⟨src, slen⟩, ⟨v.fp 0, 96⟩]
   wr : v.wr = [⟨dst, dlen⟩, ⟨tab, 131072⟩, ⟨use, useLen use⟩] ++ v.frame ++ [⟨v.fp 96, 24⟩]
   a0 : v.word 0 = dst
@@ -112,14 +112,6 @@ structure EPre (v : Call) (dst src tab use : Addr) (dlen slen si stop di anchor 
   a32 : v.word 32 = BitVec.ofNat 64 slen
   a48 : v.word 48 = tab
   a56 : v.word 56 = use
-  a64 : v.word 64 = BitVec.ofNat 64 si
-  a72 : v.word 72 = BitVec.ofNat 64 stop
-  a80 : v.word 80 = BitVec.ofNat 64 di
-  a88 : v.word 88 = BitVec.ofNat 64 anchor
-  /-- What `ChunkOk` assumes. -/
-  inv : Enc.Inv (bytes v.mem src slen) dlen (stOf v.mem dst tab use si di anchor)
-  lt : si < stop
-  stop' : stop + 14 ≤ slen
   /-- User addresses. -/
   dhi : dst.toNat + dlen < 2 ^ 48
   shi : src.toNat + slen < 2 ^ 48
@@ -137,6 +129,17 @@ structure EPre (v : Call) (dst src tab use : Addr) (dlen slen si stop di anchor 
   ks : Region.Disjoint ⟨v.sp, v.up + 120⟩ ⟨src, slen⟩
   kt : Region.Disjoint ⟨v.sp, v.up + 120⟩ ⟨tab, 131072⟩
   ku : Region.Disjoint ⟨v.sp, v.up + 120⟩ ⟨use, useLen use⟩
+
+/-- What it is given. -/
+structure EPre (v : Call) (dst src tab use : Addr) (dlen slen si stop di anchor : Nat) : Prop extends EAt v dst src tab use dlen slen where
+  a64 : v.word 64 = BitVec.ofNat 64 si
+  a72 : v.word 72 = BitVec.ofNat 64 stop
+  a80 : v.word 80 = BitVec.ofNat 64 di
+  a88 : v.word 88 = BitVec.ofNat 64 anchor
+  /-- What `ChunkOk` assumes. -/
+  inv : Enc.Inv (bytes v.mem src slen) dlen (stOf v.mem dst tab use si di anchor)
+  lt : si < stop
+  stop' : stop + 14 ≤ slen
 
 /-- What the three results say: -1 for the new `di` is `none`. -/
 def resOf (t : Call) (dst tab use : Addr) : Option Enc.State :=
@@ -160,15 +163,36 @@ def seqsOf (m : Mem) (seqs : Addr) (k : Nat) : List Hc.Match := (List.range k).m
   ⟨(m.read (seqs + BitVec.ofNat 64 (4 * (3 * i))) 4).toNat, (m.read (seqs + BitVec.ofNat 64 (4 * (3 * i + 1))) 4).toNat,
     (m.read (seqs + BitVec.ofNat 64 (4 * (3 * i + 2))) 4).toNat⟩
 
-/-- What `hcNext16` (`w` is 2) or `hcNext32` (`w` is 4) is given. `start` is its argument `from`, and its argument `room` is the size of
-`room` matches. -/
-structure HPre (w : Nat) (v : Call) (src hash chain seqs : Addr) (slen start si low sn longest depth room : Nat) : Prop where
+/-- Where the arguments of `hcNext16` (`w` is 2) or `hcNext32` (`w` is 4) are, and that memory is as Go lays it out. `room` is how many
+matches the list has room for. -/
+structure HAt (w : Nat) (v : Call) (src hash chain seqs : Addr) (slen room : Nat) : Prop where
   rd : v.rd = [⟨src, slen⟩, ⟨v.fp 0, 88⟩]
   wr : v.wr = [⟨hash, w * 65536⟩, ⟨chain, w * 65536⟩, ⟨seqs, 12 * room⟩] ++ v.frame ++ [⟨v.fp 88, 16⟩]
   a0 : v.word 0 = src
   a8 : v.word 8 = hash
   a16 : v.word 16 = chain
   a24 : v.word 24 = seqs
+  /-- User addresses. -/
+  shi : src.toNat + slen < 2 ^ 48
+  hhi : hash.toNat + w * 65536 < 2 ^ 63
+  chi : chain.toNat + w * 65536 < 2 ^ 63
+  qhi : seqs.toNat + 12 * room < 2 ^ 63
+  sphi : v.sp.toNat + v.up + 104 < 2 ^ 63
+  /-- `src`, the tables, the list and the stack in use are all apart. -/
+  hs : Region.Disjoint ⟨hash, w * 65536⟩ ⟨src, slen⟩
+  cs : Region.Disjoint ⟨chain, w * 65536⟩ ⟨src, slen⟩
+  qs : Region.Disjoint ⟨seqs, 12 * room⟩ ⟨src, slen⟩
+  hc : Region.Disjoint ⟨hash, w * 65536⟩ ⟨chain, w * 65536⟩
+  hq : Region.Disjoint ⟨hash, w * 65536⟩ ⟨seqs, 12 * room⟩
+  cq : Region.Disjoint ⟨chain, w * 65536⟩ ⟨seqs, 12 * room⟩
+  ks : Region.Disjoint ⟨v.sp, v.up + 104⟩ ⟨src, slen⟩
+  kh : Region.Disjoint ⟨v.sp, v.up + 104⟩ ⟨hash, w * 65536⟩
+  kc : Region.Disjoint ⟨v.sp, v.up + 104⟩ ⟨chain, w * 65536⟩
+  kq : Region.Disjoint ⟨v.sp, v.up + 104⟩ ⟨seqs, 12 * room⟩
+
+/-- What they are given. `start` is the argument `from`, and the argument `room` is the size of `room` matches. -/
+structure HPre (w : Nat) (v : Call) (src hash chain seqs : Addr) (slen start si low sn longest depth room : Nat) : Prop
+    extends HAt w v src hash chain seqs slen room where
   a32 : v.word 32 = BitVec.ofNat 64 start
   a40 : v.word 40 = BitVec.ofNat 64 si
   a48 : v.word 48 = BitVec.ofNat 64 low
@@ -190,23 +214,6 @@ structure HPre (w : Nat) (v : Call) (src hash chain seqs : Addr) (slen start si 
   r2 : longest ≠ 3 → room = 1
   /-- `depth` is a Go `int`. -/
   d2 : depth < 2 ^ 63
-  /-- User addresses. -/
-  shi : src.toNat + slen < 2 ^ 48
-  hhi : hash.toNat + w * 65536 < 2 ^ 63
-  chi : chain.toNat + w * 65536 < 2 ^ 63
-  qhi : seqs.toNat + 12 * room < 2 ^ 63
-  sphi : v.sp.toNat + v.up + 104 < 2 ^ 63
-  /-- `src`, the tables, the list and the stack in use are all apart. -/
-  hs : Region.Disjoint ⟨hash, w * 65536⟩ ⟨src, slen⟩
-  cs : Region.Disjoint ⟨chain, w * 65536⟩ ⟨src, slen⟩
-  qs : Region.Disjoint ⟨seqs, 12 * room⟩ ⟨src, slen⟩
-  hc : Region.Disjoint ⟨hash, w * 65536⟩ ⟨chain, w * 65536⟩
-  hq : Region.Disjoint ⟨hash, w * 65536⟩ ⟨seqs, 12 * room⟩
-  cq : Region.Disjoint ⟨chain, w * 65536⟩ ⟨seqs, 12 * room⟩
-  ks : Region.Disjoint ⟨v.sp, v.up + 104⟩ ⟨src, slen⟩
-  kh : Region.Disjoint ⟨v.sp, v.up + 104⟩ ⟨hash, w * 65536⟩
-  kc : Region.Disjoint ⟨v.sp, v.up + 104⟩ ⟨chain, w * 65536⟩
-  kq : Region.Disjoint ⟨v.sp, v.up + 104⟩ ⟨seqs, 12 * room⟩
 
 /-- What it promises. -/
 structure HDone (w : Nat) (v t : Call) (src hash chain seqs : Addr) (slen si low sn longest room : Nat) : Prop where

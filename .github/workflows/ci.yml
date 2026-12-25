@@ -125,7 +125,7 @@ jobs:
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - run: python3 proofs/check/check.py
+      - run: python3 -u proofs/check/check.py # -u shows each line at once
   silesia:
     # Round-trip and decoder tests on the Silesia corpus (testdata/silesia.tar,
     # the same bytes klauspost/compress tests), on both assembly decoders. The

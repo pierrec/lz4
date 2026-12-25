@@ -13,7 +13,7 @@ import (
 )
 
 // testdata/ccompat.golden and ccompathc.golden hold digests of the output of
-// lz4 1.10.0's LZ4_compress_fast and LZ4_compress_HC for the cases below,
+// lz4 1.12.0's LZ4_compress_fast and LZ4_compress_HC for the cases below,
 // showing that CompressorCCompat and CompressorCCompatHC produce the same
 // output as the reference implementation. Each digest covers every block's
 // compressed size (0 when it did not fit in dst) and data, so it also shows
@@ -132,7 +132,7 @@ func (g ccompatGoldenSet) check(t *testing.T, compress func(src, dst []byte, par
 			return compress(src, dst, param)
 		})
 		if got := fmt.Sprintf("%d %s", total, digest); got != want[name] {
-			t.Errorf("%s: got %s, want %s from lz4 1.10.0", name, got, want[name])
+			t.Errorf("%s: got %s, want %s from lz4 1.12.0", name, got, want[name])
 		}
 		n++
 	})

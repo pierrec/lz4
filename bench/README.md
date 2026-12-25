@@ -53,6 +53,11 @@ When a change alters the output on purpose, regenerate the file with
 `go test -run TestCompressGolden -update .`: the sizes it records show the
 effect on compression.
 
+`TestCCompatMatchesC`, `TestCCompatHCMatchesC` and `FuzzCCompatMatchesC` check
+that `CompressorCCompat` and `CompressorCCompatHC` write the same bytes as
+liblz4. They need lz4 1.12, whose output they match, and fail with 1.10. `go
+test -a` rebuilds the cgo code after a change of version.
+
 ## Dictionaries
 
 `TestDictCommand` in the `lz4` package checks frames compressed with a

@@ -21,7 +21,7 @@ README describes the package itself.
   and `CompressorHC` against `testdata/compress.golden`. Regenerate it with
   `-update` only when the output changes on purpose, and report the size
   change it records. `CompressorCCompat` must produce the same bytes as the C
-  library; `testdata/ccompat.golden` holds digests of lz4 1.10.0's output.
+  library; `testdata/ccompat.golden` holds digests of lz4 1.12.0's output.
 - Raising the Go version in the root `go.mod` breaks the nested `bench`
   module until you run `go mod tidy` there; CI doesn't build it.
 

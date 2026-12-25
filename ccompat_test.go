@@ -141,7 +141,7 @@ func TestCompressorCCompatHCLevel(t *testing.T) {
 }
 
 // A Writer at CCompatFast or a CCompatLevel writes a block that compresses to
-// exactly its size raw, as the lz4 1.10.0 command does at levels 1, 9 and 12:
+// exactly its size raw, as the lz4 1.12.0 command does at levels 1, 9 and 12:
 // the frame below is its output for this input with -BI.
 func TestWriterCCompatExactSizeBlock(t *testing.T) {
 	// A 4-byte match costs as much as it saves: 13 bytes for the first

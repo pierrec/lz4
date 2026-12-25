@@ -1,4 +1,4 @@
-// This file is a port of lib/lz4hc.c from lz4 1.10.0,
+// This file is a port of lib/lz4hc.c from lz4 1.12.0,
 // Copyright (C) 2011-2020, Yann Collet, under the BSD 2-Clause License in
 // LICENSE-lz4 at the root of this repository.
 
@@ -57,7 +57,7 @@ var hcLevels = [hcLevelMax + 1]struct {
 }
 
 // CompressorCCompatHC is a port of LZ4_compress_HC from the reference
-// implementation (lz4 1.10), and produces the same output at each of its
+// implementation (lz4 1.12), and produces the same output at each of its
 // levels: level 2 (lz4mid) looks up one 4-byte and one 8-byte hash per
 // position, levels 3 to 9 search a hash chain and look ahead at overlapping
 // matches before choosing one, and levels 10 to 12 search for the cheapest
@@ -80,7 +80,7 @@ type CompressorCCompatHC struct {
 }
 
 type hcOptimal struct {
-	price, off, mlen, litlen int32
+	price, off, mlen, litlen int32 // mlen is 1 for a literal
 }
 
 var compressorCCompatHCPool = sync.Pool{New: func() any { return new(CompressorCCompatHC) }}
@@ -143,7 +143,7 @@ func (c *CompressorCCompatHC) CompressBlock(src, dst []byte, level int) (int, er
 	if c.opt == nil {
 		c.opt = make([]hcOptimal, hcOptNum+hcTrailingLits)
 	}
-	return h.compressOptimal(p.nbSearches, p.targetLength, level >= hcLevelMax), nil
+	return h.compressOptimal(p.nbSearches, p.targetLength, level), nil
 }
 
 // hcCtx is the state of one call. Positions in src are ints; indexes, as
@@ -210,6 +210,18 @@ func (h *hcCtx) reverseCountPattern(ip, iLow int, pattern uint32) int {
 	return start - ip
 }
 
+// hcPattern says when getWiderMatch measures runs of a repeated byte or pair of
+// bytes, to jump over them rather than follow the chain through them.
+type hcPattern int
+
+const (
+	hcPatternOff  hcPattern = iota
+	hcPatternLong           // if the run at ip has at least hcPatternMin bytes
+	hcPatternAll
+
+	hcPatternMin = 24 // LZ4HC_PA_RUN_MIN
+)
+
 type hcMatch struct {
 	off, len int
 	back     int // <= 0
@@ -218,7 +230,7 @@ type hcMatch struct {
 // getWiderMatch is LZ4HC_InsertAndGetWiderMatch without dictionaries and
 // favorDecSpeed: it returns the longest match than longest found starting
 // at ip, or before it down to iLowLimit, and ending by iHighLimit.
-func (h *hcCtx) getWiderMatch(ip, iLowLimit, iHighLimit, longest, maxNbAttempts int, patternAnalysis, chainSwap bool) hcMatch {
+func (h *hcCtx) getWiderMatch(ip, iLowLimit, iHighLimit, longest, maxNbAttempts int, patternAnalysis hcPattern, chainSwap bool) hcMatch {
 	const (
 		repUntested = iota
 		repNot
@@ -241,6 +253,12 @@ func (h *hcCtx) getWiderMatch(ip, iLowLimit, iHighLimit, longest, maxNbAttempts 
 
 	h.insert(ip)
 	matchIndex := c.hashTable[hcHash(pattern)]
+
+	// No match can be longer than maxLength, and only longer ones count.
+	maxLength := iHighLimit - iLowLimit
+	if longest >= maxLength {
+		nbAttempts = 0
+	}
 
 	// A candidate must match the 2 bytes that end the longest match so far:
 	// tail, at tailOff from the candidate.
@@ -305,6 +323,9 @@ func (h *hcCtx) getWiderMatch(ip, iLowLimit, iHighLimit, longest, maxNbAttempts 
 				longest = matchLength
 				offset = int(ipIndex - matchIndex)
 				sBack = back
+				if longest >= maxLength {
+					break
+				}
 				tail = r.load16(src, iLowLimit+longest-1)
 				tailOff = longest - 1 - lookBackLength
 			}
@@ -334,14 +355,15 @@ func (h *hcCtx) getWiderMatch(ip, iLowLimit, iHighLimit, longest, maxNbAttempts 
 			}
 		}
 
-		if distNextMatch := c.chainTable[uint16(matchIndex)]; patternAnalysis && distNextMatch == 1 && matchChainPos == 0 {
+		if distNextMatch := c.chainTable[uint16(matchIndex)]; patternAnalysis != hcPatternOff && distNextMatch == 1 && matchChainPos == 0 {
 			// Maybe a repeated pattern.
 			matchCandidateIdx := matchIndex - 1
 			if repeat == repUntested {
 				if pattern&0xFFFF == pattern>>16 && pattern&0xFF == pattern>>24 {
 					repeat = repConfirmed
 					srcPatternLength = h.countPattern(ip+4, iHighLimit, pattern) + 4
-				} else {
+				}
+				if repeat == repUntested || patternAnalysis == hcPatternLong && srcPatternLength < hcPatternMin {
 					repeat = repNot
 				}
 			}
@@ -367,6 +389,9 @@ func (h *hcCtx) getWiderMatch(ip, iLowLimit, iHighLimit, longest, maxNbAttempts 
 								}
 								longest = maxML
 								offset = int(ipIndex - matchIndex)
+								if longest >= maxLength {
+									break
+								}
 								tail = r.load16(src, iLowLimit+longest-1)
 								tailOff = longest - 1 - lookBackLength
 							}
@@ -384,11 +409,10 @@ func (h *hcCtx) getWiderMatch(ip, iLowLimit, iHighLimit, longest, maxNbAttempts 
 	return hcMatch{off: offset, len: longest, back: sBack}
 }
 
-// findLongerMatch is LZ4HC_FindLongerMatch: a match from ip longer than
-// minLen, or none.
-func (h *hcCtx) findLongerMatch(ip, iHighLimit, minLen, nbSearches int) hcMatch {
-	m := h.getWiderMatch(ip, ip, iHighLimit, minLen, nbSearches, true, true)
-	if m.len <= minLen {
+// findLongestMatch is LZ4HC_FindLongestMatch: a match from ip, or none.
+func (h *hcCtx) findLongestMatch(ip, iHighLimit, nbSearches int, patternAnalysis hcPattern) hcMatch {
+	m := h.getWiderMatch(ip, ip, iHighLimit, minMatch-1, nbSearches, patternAnalysis, true)
+	if m.len < minMatch {
 		return hcMatch{}
 	}
 	return m
@@ -488,64 +512,59 @@ func (h *hcCtx) compressMid() int {
 	}
 
 	// A match is only used from minMatch bytes, so its first 4 bytes are
-	// compared before counting the rest: most candidates fail there.
+	// compared before counting the rest: most candidates fail there. Entries
+	// are never below prefixIdx: older ones are out of reach.
 	for ip <= mflimit {
 		ipIndex := uint32(ip) + prefixIdx
 		v := r.load32(src, ip)
-		// Search a long match.
-		{
-			h8 := hcMidHash7(r.load64(src, ip))
-			pos8 := hash8Table[h8]
-			hash8Table[h8] = ipIndex
-			// Never below prefixIdx: older entries are out of reach.
-			if m := int(pos8 - prefixIdx); ipIndex-pos8 <= distanceMax && r.load32(src, m) == v {
-				matchLength = countMatch(r, src, ip, m, matchlimit)
-				matchDistance = ipIndex - pos8
-				goto encode
-			}
-		}
-		// Search a short match.
-		{
+		h8 := hcMidHash7(r.load64(src, ip))
+		pos8 := hash8Table[h8]
+		hash8Table[h8] = ipIndex
+		if m := int(pos8 - prefixIdx); ipIndex-pos8 <= distanceMax && r.load32(src, m) == v {
+			// A long match.
+			matchLength = countMatch(r, src, ip, m, matchlimit)
+			matchDistance = ipIndex - pos8
+		} else {
+			// Search a short match.
 			h4 := hcMidHash4(v)
 			pos4 := hash4Table[h4]
 			hash4Table[h4] = ipIndex
-			if m := int(pos4 - prefixIdx); ipIndex-pos4 <= distanceMax && r.load32(src, m) == v {
-				matchLength = countMatch(r, src, ip, m, matchlimit)
-				{
-					// Check ip+1 for a longer match.
-					h8 := hcMidHash7(r.load64(src, ip+1))
-					pos8 := hash8Table[h8]
-					m2Distance := ipIndex + 1 - pos8
-					matchDistance = ipIndex - pos4
-					m2 := int(pos8 - prefixIdx)
-					if m2Distance <= distanceMax && pos8 >= prefixIdx && ip < mflimit && r.load32(src, m2) == r.load32(src, ip+1) {
-						if ml2 := countMatch(r, src, ip+1, m2, matchlimit); ml2 > matchLength {
-							hash8Table[h8] = ipIndex + 1
-							ip++
-							matchLength = ml2
-							matchDistance = m2Distance
-						}
-					}
-					goto encode
+			m := int(pos4 - prefixIdx)
+			if ipIndex-pos4 > distanceMax || r.load32(src, m) != v {
+				// No match: skip faster over incompressible data.
+				ip += 1 + (ip-anchor)>>9
+				continue
+			}
+			matchLength = countMatch(r, src, ip, m, matchlimit)
+			matchDistance = ipIndex - pos4
+		}
+
+		if matchLength < 8 && ip < mflimit {
+			// Check ip+1 for a longer match, except at ip itself.
+			h8 := hcMidHash7(r.load64(src, ip+1))
+			pos8 := hash8Table[h8]
+			m := int(pos8 - prefixIdx)
+			if ipIndex+1-pos8 <= distanceMax && pos8 != ipIndex && r.load32(src, m) == r.load32(src, ip+1) {
+				if ml := countMatch(r, src, ip+1, m, matchlimit); ml > matchLength {
+					hash8Table[h8] = ipIndex + 1
+					ip++
+					matchLength = ml
+					matchDistance = ipIndex + 1 - pos8
 				}
 			}
 		}
-		// No match: skip faster over incompressible data.
-		ip += 1 + (ip-anchor)>>9
-		continue
 
-	encode:
 		// Catch back.
 		for ip > anchor && uint32(ip) > matchDistance && src[ip-1] == src[ip-int(matchDistance)-1] {
 			ip--
 			matchLength++
 		}
 
-		// Fill the tables with the beginning of the match. As in lz4hc.c,
-		// the indexes are from before the catch back and ip++ above.
-		addPos8(ip+1, ipIndex+1)
-		addPos8(ip+2, ipIndex+2)
-		addPos4(ip+1, ipIndex+1)
+		// Fill the tables with the beginning of the match.
+		startIdx := uint32(ip) + prefixIdx
+		addPos8(ip+1, startIdx+1)
+		addPos8(ip+2, startIdx+2)
+		addPos4(ip+1, startIdx+1)
 
 		if op = h.encodeSequence(ip, op, anchor, matchLength, int(matchDistance)); op < 0 {
 			return 0
@@ -570,7 +589,10 @@ func (h *hcCtx) compressMid() int {
 
 // compressHashChain is LZ4HC_compress_hashChain, for levels 3 to 9.
 func (h *hcCtx) compressHashChain(maxNbAttempts int) int {
-	patternAnalysis := maxNbAttempts > 128 // level 9
+	patternAnalysis := hcPatternOff
+	if maxNbAttempts > 128 { // level 9
+		patternAnalysis = hcPatternLong
+	}
 	ip, anchor, op := 0, 0, 0
 	mflimit := len(h.src) - ccompatMFLimit
 	matchlimit := len(h.src) - lastLiterals
@@ -727,8 +749,8 @@ func hcLiteralsPrice(litlen int) int {
 }
 
 // LZ4HC_sequencePrice(litlen, mlen) is hcSequenceBasePrice(litlen) +
-// hcMatchLenPrice(mlen), split so that loops over mlen compute the first
-// part once.
+// hcMatchLenPrice(mlen), split so that a loop over mlen computes the first
+// part once. Without favorDecSpeed, prices need no fractions of a byte.
 
 // hcSequenceBasePrice is the price of the token, offset and literals.
 func hcSequenceBasePrice(litlen int) int { return 1 + 2 + hcLiteralsPrice(litlen) }
@@ -742,173 +764,123 @@ func hcMatchLenPrice(mlen int) int {
 	return 0
 }
 
+// hcPricedLitlen is LZ4HC_pricedLitlen: a shorter run for a long one of llen
+// literals at the start, which has the same price differences after it.
+func hcPricedLitlen(llen int) int {
+	const reduceFrom = runMask + 255
+	if llen < reduceFrom {
+		return llen
+	}
+	return reduceFrom + (llen-runMask)%255
+}
+
+// hcAddMatch is LZ4HC_addMatch: it updates the prices of the positions that m
+// reaches from cur, and returns the end of the furthest match, which was last.
+func hcAddMatch(opt []hcOptimal, cur int, m hcMatch, last int) int {
+	// The price before the literals that end at cur, or 0 if they start
+	// before position 0.
+	ll, basePrice := int(opt[cur].litlen), 0
+	if ll <= cur {
+		basePrice = int(opt[cur-ll].price)
+	}
+	basePrice += hcSequenceBasePrice(ll)
+	for ml := minMatch; ml <= m.len; ml++ {
+		pos := cur + ml
+		price := basePrice + hcMatchLenPrice(ml)
+		if pos > last+hcTrailingLits || price <= int(opt[pos].price) {
+			opt[pos] = hcOptimal{mlen: int32(ml), off: int32(m.off), price: int32(price)}
+			if ml == m.len && last < pos {
+				last = pos
+			}
+		}
+	}
+	// Complete the following positions with literals.
+	for addLit := 1; addLit <= hcTrailingLits; addLit++ {
+		opt[last+addLit] = hcOptimal{
+			mlen:   1,
+			litlen: int32(addLit),
+			price:  opt[last].price + int32(hcLiteralsPrice(addLit)),
+		}
+	}
+	return last
+}
+
 // compressOptimal is LZ4HC_compress_optimal without favorDecSpeed, for
 // levels 10 to 12.
-func (h *hcCtx) compressOptimal(nbSearches, sufficientLen int, fullUpdate bool) int {
+func (h *hcCtx) compressOptimal(nbSearches, sufficientLen, level int) int {
 	opt := h.c.opt[:hcOptNum+hcTrailingLits]
 	ip, anchor, op := 0, 0, 0
 	mflimit := len(h.src) - ccompatMFLimit
 	matchlimit := len(h.src) - lastLiterals
 	sufficientLen = min(sufficientLen, hcOptNum-1)
+	patternAnalysis := hcPatternAll
+	if level == 10 {
+		patternAnalysis = hcPatternLong
+	}
+	if len(h.src) < ccompatMinLength {
+		return h.encodeLastLiterals(op, anchor)
+	}
 
 	for ip <= mflimit {
-		llen := ip - anchor
-		var bestMLen, bestOff, cur int
-
-		firstMatch := h.findLongerMatch(ip, matchlimit, minMatch-1, nbSearches)
-		if firstMatch.len == 0 {
+		seq := h.findLongestMatch(ip, matchlimit, nbSearches, patternAnalysis)
+		if seq.len == 0 {
 			ip++
 			continue
 		}
 
-		if firstMatch.len > sufficientLen {
-			// Good enough: encode it immediately.
-			if op = h.encodeSequence(ip, op, anchor, firstMatch.len, firstMatch.off); op < 0 {
-				return 0
+		// The last sequence to encode is seq, at seqPos from ip.
+		seqPos := 0
+		if seq.len <= sufficientLen {
+			// Set prices for the first positions (literals).
+			llen := hcPricedLitlen(ip - anchor)
+			for rPos := range minMatch {
+				opt[rPos] = hcOptimal{
+					mlen:   1,
+					litlen: int32(llen + rPos),
+					price:  int32(hcLiteralsPrice(llen + rPos)),
+				}
 			}
-			ip += firstMatch.len
-			anchor = ip
-			continue
-		}
+			last := hcAddMatch(opt, 0, seq, 0)
 
-		// Set prices for the first positions (literals).
-		for rPos := range minMatch {
-			opt[rPos] = hcOptimal{
-				mlen:   1,
-				litlen: int32(llen + rPos),
-				price:  int32(hcLiteralsPrice(llen + rPos)),
-			}
-		}
-		// Set prices using the first match.
-		basePrice := hcSequenceBasePrice(llen)
-		for mlen := minMatch; mlen <= firstMatch.len; mlen++ {
-			opt[mlen] = hcOptimal{
-				mlen:   int32(mlen),
-				off:    int32(firstMatch.off),
-				litlen: int32(llen),
-				price:  int32(basePrice + hcMatchLenPrice(mlen)),
-			}
-		}
-		lastMatchPos := firstMatch.len
-		for addLit := 1; addLit <= hcTrailingLits; addLit++ {
-			opt[lastMatchPos+addLit] = hcOptimal{
-				mlen:   1,
-				litlen: int32(addLit),
-				price:  opt[lastMatchPos].price + int32(hcLiteralsPrice(addLit)),
-			}
-		}
-
-		// Check further positions.
-		for cur = 1; cur < lastMatchPos; cur++ {
-			curPtr := ip + cur
-			if curPtr > mflimit {
-				break
-			}
-			if fullUpdate {
-				// Not worth searching if the next position costs the
-				// same or less, unless the cost rises sharply after it.
-				if opt[cur+1].price <= opt[cur].price && opt[cur+minMatch].price < opt[cur].price+3 {
+			// Check further positions.
+			cur := 1
+			for ; cur < last && ip+cur <= mflimit; cur++ {
+				if opt[cur+1].price <= opt[cur].price {
+					// Not worth searching if the next position costs the
+					// same or less.
 					continue
 				}
-			} else if opt[cur+1].price <= opt[cur].price {
-				continue
-			}
-
-			var newMatch hcMatch
-			if fullUpdate {
-				newMatch = h.findLongerMatch(curPtr, matchlimit, minMatch-1, nbSearches)
-			} else {
-				// Only test matches of minimum length.
-				newMatch = h.findLongerMatch(curPtr, matchlimit, lastMatchPos-cur, nbSearches)
-			}
-			if newMatch.len == 0 {
-				continue
-			}
-
-			if newMatch.len > sufficientLen || newMatch.len+cur >= hcOptNum {
-				// Encode immediately.
-				bestMLen = newMatch.len
-				bestOff = newMatch.off
-				lastMatchPos = cur + 1
-				goto encode
-			}
-
-			// Before the match: set prices with literals at the beginning.
-			{
-				baseLitlen := int(opt[cur].litlen)
-				for litlen := 1; litlen < minMatch; litlen++ {
-					price := int(opt[cur].price) - hcLiteralsPrice(baseLitlen) + hcLiteralsPrice(baseLitlen+litlen)
-					if pos := cur + litlen; price < int(opt[pos].price) {
-						opt[pos] = hcOptimal{
-							mlen:   1,
-							litlen: int32(baseLitlen + litlen),
-							price:  int32(price),
-						}
-					}
+				m := h.findLongestMatch(ip+cur, matchlimit, nbSearches, patternAnalysis)
+				if m.len == 0 {
+					continue
 				}
-			}
-
-			// Set prices using the match at cur: after the literals that
-			// end at cur, or after the match that does.
-			ll, basePrice := 0, int(opt[cur].price)
-			if opt[cur].mlen == 1 {
-				ll, basePrice = int(opt[cur].litlen), 0
-				if cur > ll {
-					basePrice = int(opt[cur-ll].price)
+				if m.len > sufficientLen || m.len+cur >= hcOptNum {
+					// Good enough: encode it immediately.
+					seq, seqPos = m, cur
+					goto encode
 				}
+				last = hcAddMatch(opt, cur, m, last)
 			}
-			basePrice += hcSequenceBasePrice(ll)
-			for ml := minMatch; ml <= newMatch.len; ml++ {
-				pos := cur + ml
-				price := basePrice + hcMatchLenPrice(ml)
-				if pos > lastMatchPos+hcTrailingLits || price <= int(opt[pos].price) {
-					if ml == newMatch.len && lastMatchPos < pos {
-						lastMatchPos = pos
-					}
-					opt[pos] = hcOptimal{
-						mlen:   int32(ml),
-						off:    int32(newMatch.off),
-						litlen: int32(ll),
-						price:  int32(price),
-					}
-				}
-			}
-			// Complete the following positions with literals.
-			for addLit := 1; addLit <= hcTrailingLits; addLit++ {
-				opt[lastMatchPos+addLit] = hcOptimal{
-					mlen:   1,
-					litlen: int32(addLit),
-					price:  opt[lastMatchPos].price + int32(hcLiteralsPrice(addLit)),
-				}
-			}
+			seq.len, seq.off = int(opt[last].mlen), int(opt[last].off)
+			seqPos = last - seq.len
 		}
 
-		bestMLen = int(opt[lastMatchPos].mlen)
-		bestOff = int(opt[lastMatchPos].off)
-		cur = lastMatchPos - bestMLen
-
 	encode:
-		// Reverse traversal, to find the shortest path.
+		// opt[pos] describes the step that ends at pos. Go back along the
+		// path, moving each step to where it starts.
 		{
-			candidatePos := cur
-			selectedMatchLength := int32(bestMLen)
-			selectedOffset := int32(bestOff)
-			for {
-				nextMatchLength := opt[candidatePos].mlen // 1 for a literal
-				nextOffset := opt[candidatePos].off
-				opt[candidatePos].mlen = selectedMatchLength
-				opt[candidatePos].off = selectedOffset
-				selectedMatchLength = nextMatchLength
-				selectedOffset = nextOffset
-				if int(nextMatchLength) > candidatePos {
-					break // the first match to encode
-				}
-				candidatePos -= int(nextMatchLength)
+			pos, mlen, off := seqPos, int32(seq.len), int32(seq.off)
+			for pos > 0 {
+				o := &opt[pos]
+				o.mlen, mlen = mlen, o.mlen
+				o.off, off = off, o.off
+				pos -= int(mlen)
 			}
+			opt[0].mlen, opt[0].off = mlen, off
 		}
 
 		// Encode the sequences in order.
-		for rPos := 0; rPos < lastMatchPos; {
+		for rPos := 0; rPos <= seqPos; {
 			ml, offset := int(opt[rPos].mlen), int(opt[rPos].off)
 			if ml == 1 {
 				// A literal.

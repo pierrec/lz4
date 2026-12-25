@@ -287,7 +287,12 @@ func TestCompressBlockDstBoundaries(t *testing.T) {
 			if err != nil || fn <= 0 {
 				t.Fatalf("%s %s: with CompressBlockBound got n=%d err=%v", c.name, name, fn, err)
 			}
-			for _, dstLen := range []int{0, 1, fn - 1, fn, fn + 1, len(src) - 1, len(src), len(src) + 1, bound - 1, bound} {
+			dstLens := []int{fn - 1, fn, fn + 1, len(src) - 1, len(src), len(src) + 1, bound - 1, bound}
+			// Every short dst, so that it ends before each part of a small block.
+			for n := range 64 {
+				dstLens = append(dstLens, n)
+			}
+			for _, dstLen := range dstLens {
 				if dstLen < 0 || dstLen > bound {
 					continue
 				}

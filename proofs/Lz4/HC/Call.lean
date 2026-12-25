@@ -6,17 +6,17 @@ namespace Lz4.HC
 open VG (Mem Addr Region)
 open Lz4.Hc (Match Matches Tabs Found)
 
-variable {w : Nat} {v t : Call} {src hash chain seqs : Addr} {slen start si low sn longest depth room : Nat}
+variable {w : Nat} {v t : Call} {src hash chain seqs : Addr} {slen start si low sn longest depth room : Nat} {was : Prop}
 
-def world (w : Nat) (src hash chain seqs : Addr) (slen start si low sn longest depth room : Nat) : World :=
-  ⟨w, src.toNat, src.toNat + slen, hash.toNat, chain.toNat, seqs.toNat, start, si, low, sn, longest, depth, room, si, low, longest, 0, fun _ => 0⟩
+def world (was : Prop) (w : Nat) (src hash chain seqs : Addr) (slen start si low sn longest depth room : Nat) : World :=
+  ⟨w, src.toNat, src.toNat + slen, hash.toNat, chain.toNat, seqs.toNat, start, si, low, sn, longest, depth, room, si, low, longest, 0, fun _ => 0, was⟩
 
 /-- Where the functions have their arguments and results. `p` and `slots` are the architecture's. -/
 def lay (p : Nat) (slots : List N) : Layout Arg := ⟨p, slots, Arg.off, 88, 16, 0, 0⟩
 variable {p : Nat} {slots : List N}
 
 theorem call_fx (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v src hash chain seqs slen start si low sn longest depth room) :
-    Fx (lay p slots) (world w src hash chain seqs slen start si low sn longest depth room).env v.sp.toNat v.rd v.wr := by
+    Fx (lay p slots) (world was w src hash chain seqs slen start si low sn longest depth room).env v.sp.toNat v.rd v.wr := by
   obtain ⟨up, fr, l⟩ := l
   have pq := l.pq
   have ⟨rd, wr⟩ : v.rd = _ ∧ v.wr = _ := ⟨e.rd, e.wr⟩
@@ -91,7 +91,7 @@ theorem max_le (hw : w = 2 ∨ w = 4) (e : HPre w v src hash chain seqs slen sta
 
 /-- The arguments. -/
 theorem call_args (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v src hash chain seqs slen start si low sn longest depth room) (a : Arg) :
-    le (mm v.mem) (v.sp.toNat + (lay p slots).p + (lay p slots).off a) 8 = (world w src hash chain seqs slen start si low sn longest depth room).env.arg a := by
+    le (mm v.mem) (v.sp.toNat + (lay p slots).p + (lay p slots).off a) 8 = (world was w src hash chain seqs slen start si low sn longest depth room).env.arg a := by
   rw [← l.up]; dsimp only [lay, World.env]
   have := a.off_le; have := e.sphi; have := max_le hw e; have := e.sn'; have := e.st; have := e.lo; have := e.si'; have := e.l5; have := e.d2; have := e.qhi
   rw [← word_at (by omega)]
@@ -117,20 +117,24 @@ theorem entry (hw : w = 2 ∨ w = 4) (m : Mem) {T : Addr} (hT : T.toNat + w * 65
 theorem ok_congr {t t' : Tabs} {S a} (e1 : ∀ i, i < 65536 → t'.hash i = t.hash i) (e2 : ∀ i, i < 65536 → t'.chain i = t.chain i) (o : t.Ok S a) : t'.Ok S a :=
   ⟨o.lt, fun i hi => by rw [e1 i hi]; exact o.hash i hi, fun p hp hl => by rw [e2 _ (Nat.mod_lt _ (by decide))]; exact o.chain p hp hl⟩
 
+theorem hashed_congr {src : List Lz4.Block.Byte} {t t' : Tabs} (e : ∀ i, i < 65536 → t'.hash i = t.hash i) (o : t.Hashed src) : t'.Hashed src := fun i hi => by
+  rw [e i hi]; exact o i hi
+
 theorem call_pre (hw : w = 2 ∨ w = 4) (e : HPre w v src hash chain seqs slen start si low sn longest depth room) {s : St}
     (ht : s.t = fun h => le (mm v.mem) (hash.toNat + w * h) w) (hu : s.u = fun h => le (mm v.mem) (chain.toNat + w * h) w) (hm : s.m = mm v.mem) :
-    Pre (world w src hash chain seqs slen start si low sn longest depth room) (bytes v.mem src slen) s := by
+    Pre (world ((tabsOf w v.mem hash chain).Hashed (bytes v.mem src slen)) w src hash chain seqs slen start si low sn longest depth room) (bytes v.mem src slen) s := by
   have mx := max_le hw e; have := e.sn'
   refine ⟨⟨by simp [world, bytes_length], e.shi, e.qhi, by rw [bytes_length]; exact e.sn', by rw [bytes_length]; omega,
     by rw [bytes_length]; exact mx.2, e.d1, e.d2, e.lo, e.si', e.l3, by rw [bytes_length]; exact e.l5, e.r1, e.r2⟩, rfl, rfl, rfl, rfl, e.st, ?_, fun i hi => ?_⟩
   · obtain ⟨S, o⟩ := e.tabs
     rw [ht, hu]
-    exact ⟨S, ok_congr (t := tabsOf w v.mem hash chain) (fun i hi => (entry hw v.mem e.hhi hi).symm) (fun i hi => (entry hw v.mem e.chi hi).symm) o⟩
+    exact ⟨S, ok_congr (t := tabsOf w v.mem hash chain) (fun i hi => (entry hw v.mem e.hhi hi).symm) (fun i hi => (entry hw v.mem e.chi hi).symm) o,
+      hashed_congr (t := tabsOf w v.mem hash chain) fun i hi => (entry hw v.mem e.hhi hi).symm⟩
   · rw [bytes_length] at hi; rw [hm, bytes_getD hi]; exact mm_at _ src i
 
 theorem call_done (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v src hash chain seqs slen start si low sn longest depth room) {u : St}
-    (h : Post (world w src hash chain seqs slen start si low sn longest depth room) (bytes v.mem src slen) u)
-    (mr : Mr (lay p slots) (world w src hash chain seqs slen start si low sn longest depth room).env v.sp.toNat (mm t.mem) u) (hm : u.m = mm v.mem)
+    (h : Post (world ((tabsOf w v.mem hash chain).Hashed (bytes v.mem src slen)) w src hash chain seqs slen start si low sn longest depth room) (bytes v.mem src slen) u)
+    (mr : Mr (lay p slots) (world was w src hash chain seqs slen start si low sn longest depth room).env v.sp.toNat (mm t.mem) u) (hm : u.m = mm v.mem)
     (sp : t.sp = v.sp) (tup : t.up = v.up) (kept : t.kept = v.kept) : HDone w v t src hash chain seqs slen si low sn longest room := by
   obtain ⟨up, fr, _⟩ := l
   generalize hq : (lay p slots).q = q at fr
@@ -152,8 +156,9 @@ theorem call_done (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v
     rw [L _ (by omega), L _ (by omega), L _ (by omega), Nat.zero_add]
   refine ⟨⟨k, BitVec.eq_of_toNat_eq (by rw [r0, q1, BitVec.toNat_ofNat]; omega), ?_⟩, ⟨fun x h _ => ?_, sp, kept⟩⟩
   · rw [sq, r1]
-    obtain ⟨h1, h2, h3, ⟨S, o⟩, h5, h6, h7⟩ := h
-    exact ⟨h1, h2, h3, ⟨S, ok_congr (t := ⟨u.t, u.u⟩) (fun i hi => (entry hw t.mem hhi hi).trans (mr.tab .t i hi)) (fun i hi => (entry hw t.mem chi hi).trans (mr.tab .u i hi)) o⟩, h5, h6, h7⟩
+    obtain ⟨h1, h2, h3, ⟨S, o⟩, h4, h5, h6, h7⟩ := h
+    exact ⟨h1, h2, h3, ⟨S, ok_congr (t := ⟨u.t, u.u⟩) (fun i hi => (entry hw t.mem hhi hi).trans (mr.tab .t i hi)) (fun i hi => (entry hw t.mem chi hi).trans (mr.tab .u i hi)) o⟩,
+      fun q => hashed_congr (t := ⟨u.t, u.u⟩) (fun i hi => (entry hw t.mem hhi hi).trans (mr.tab .t i hi)) (h4 q), h5, h6, h7⟩
   · have f88 := fp_at (v := v) (off := 88) (by omega)
     have ew := e.wr
     have N {r : Region} (hr : r ∈ v.wr) (h1 : r.base.toNat ≤ x.toNat) (h2 : x.toNat < r.base.toNat + r.len) : False :=

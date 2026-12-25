@@ -94,10 +94,11 @@ func cleared(c *Compressor) bool { return true }
 //lean:def if di.toInt < 0 then 0 else sn.toInt - si.toInt + 1
 func rest(sn, si, di int) int { return 0 }
 
-// sound is that t has positions before from: Tabs.Ok of proofs/Lz4/Spec/HC.lean. There is no dictionary.
+// sound is that t has positions of src before from, each in the entry for its hash: Tabs.Ok and Tabs.Hashed of
+// proofs/Lz4/Spec/HC.lean. There is no dictionary.
 //
-//lean:def t ≠ none ∧ (t.getD default).start = 0 ∧ HcGo.Sound (t.getD default).hashTable (t.getD default).chainTable start.toInt
-func sound[T hcPosition](t *hcTables[T], start int) bool { return true }
+//lean:def t ≠ none ∧ (t.getD default).start = 0 ∧ HcGo.Sound (Bridge.bytes src) (t.getD default).hashTable (t.getD default).chainTable start.toInt
+func sound[T hcPosition](t *hcTables[T], src []byte, start int) bool { return true }
 
 // asks is what the assembly asks for, with table entries of w bytes: Hc.Vars.Ok of proofs/Lz4/Spec/Go.lean.
 //
@@ -175,6 +176,21 @@ func matchRun(dst, src []byte, s hcSeq, di, l int) bool { return true }
 //
 //lean:def t ≠ none ∧ HcGo.Ready (t.getD default).hashTable (t.getD default).chainTable (t.getD default).start.toInt true
 func usable[T hcPosition](t *hcTables[T]) bool { return true }
+
+// placed is that each entry in the hashTable of t is 0, or the position of 4 bytes of src from i on, and is where their hash puts it.
+//
+//lean:def HcGo.Placed (Bridge.bytes src) (t.getD default).hashTable i.toInt
+func placed[T hcPosition](t *hcTables[T], src []byte, i int) bool { return true }
+
+// hashes is that h is the hash of the 4 bytes in x.
+//
+//lean:def h.toNat = x.toNat * 2654435761 % 4294967296 / 65536
+func hashes(x, h uint32) bool { return true }
+
+// empty is that t is usable, and has only zeros in hashTable.
+//
+//lean:def t ≠ none ∧ HcGo.Ready (t.getD default).hashTable (t.getD default).chainTable (t.getD default).start.toInt false
+func empty[T hcPosition](t *hcTables[T]) bool { return true }
 
 // readyHC is that the tables in c have the lengths of their types and no dictionary, and only zeros in hashTable if not dirty.
 //

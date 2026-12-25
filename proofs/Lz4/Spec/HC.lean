@@ -34,6 +34,13 @@ structure Tabs where
   hash : Nat → Nat
   chain : Nat → Nat
 
+/-- The hash of the 4 bytes of `src` at `p`: the top 16 bits of a 32-bit product. -/
+def hashAt (src : List Byte) (p : Nat) : Nat :=
+  ((src.getD p 0).toNat + 256 * ((src.getD (p + 1) 0).toNat + 256 * ((src.getD (p + 2) 0).toNat + 256 * (src.getD (p + 3) 0).toNat))) * 2654435761 % 4294967296 / 65536
+
+/-- Each position in `hash` is in the entry for its hash. That is not so if a dictionary was changed after it was added. -/
+def Tabs.Hashed (src : List Byte) (t : Tabs) : Prop := ∀ h, h < 65536 → t.hash h = 0 ∨ hashAt src (t.hash h) = h
+
 /-- The tables hold the positions in `S`, all before `lim`. Following them from any entry goes back through `S`, for as long as
 the positions are in the window. The `chain` entry of a position that was never added may be anything. -/
 structure Tabs.Ok (t : Tabs) (S : Nat → Prop) (lim : Nat) : Prop where
@@ -47,14 +54,15 @@ structure Found where
   searched : Nat
   t : Tabs
 
-/-- What a call that was to search from `si`, for up to `room` matches, must return. -/
-structure Found.Ok (src : List Byte) (si low sn longest room : Nat) (f : Found) : Prop where
+/-- What a call that was to search from `si`, for up to `room` matches, must return. `was` is that its tables were `Hashed`. -/
+structure Found.Ok (was : Prop) (src : List Byte) (si low sn longest room : Nat) (f : Found) : Prop where
   ge : si ≤ f.searched
   lt : f.searched < sn
   /-- It searches later positions only if it was to find any match at all. -/
   at_ : longest ≠ 3 → f.searched = si
   /-- The tables have no position after it. -/
   tabs : ∃ S, f.t.Ok S (f.searched + 1)
+  hashed : was → f.t.Hashed src
   size : f.ml.length ≤ room
   longer : ∀ m ∈ f.ml, longest < m.len ∧ m.pos ≤ f.searched
   /-- No match starts before `low`. If there are `room`, the last has at least 4 bytes from `searched` on. -/

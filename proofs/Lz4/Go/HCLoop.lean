@@ -356,7 +356,7 @@ theorem lenH (s : Slice hcSeq) : s.len.toInt = s.data.size := Slice.toInt_len s
 theorem sn_len' (h : (src.data.size : Int) ≤ 2147483647) : (src.len - 14).toInt = src.data.size - 14 := by
   have L := len64 src
   rw [sub64, L, i14] <;> rw [L, i14] <;> omega
-theorem start0 {T : Type} [Inhabited T] [DecidableEq T] [GoInteger T] {t : hcTables T} (h : sound (some t) 0) : t.start = 0 := h.2.1
+theorem start0 {T : Type} [Inhabited T] [DecidableEq T] [GoInteger T] {t : hcTables T} {src : Slice UInt8} (h : sound (some t) src 0) : t.start = 0 := h.2.1
 theorem written0 : written dst src 0 0 := ⟨Int.le_refl _, Int.le_refl _, Int.natCast_nonneg _, .nil⟩
 theorem ends_at (h : n.toInt = m.pos.toInt + m.mLen.toInt) (N : Nums src m) :
     (n - 2).toInt = m.pos.toInt + m.mLen.toInt - 2 ∧ (n - 3).toInt = m.pos.toInt + m.mLen.toInt - 3 := by
@@ -421,12 +421,14 @@ theorem block_copy {part tail r : Slice UInt8} (v : heads d src n an) (z : (src.
   · rw [ite_eq_right c, ite_eq_right (by omega)]
 end
 section
-variable {T : Type} [Inhabited T] [DecidableEq T] [GoInteger T] {t : hcTables T} {a : Int64}
-theorem start_of (h : sound (some t) a) : t.start = 0 := h.2.1
-theorem usable_lost {h c : Slice T} (s : sound (some t) a) (e : h.data.size = t.hashTable.data.size) (e' : c.data.size = t.chainTable.data.size) :
+variable {T : Type} [Inhabited T] [DecidableEq T] [GoInteger T] {t : hcTables T} {src : Slice UInt8} {a : Int64}
+theorem start_of (h : sound (some t) src a) : t.start = 0 := h.2.1
+theorem usable_lost {h c : Slice T} (s : sound (some t) src a) (e : h.data.size = t.hashTable.data.size) (e' : c.data.size = t.chainTable.data.size) :
     usable (some { hashTable := h, chainTable := c, start := t.start }) :=
   ⟨by simp, e.trans s.2.2.1, e'.trans s.2.2.2.1, by show t.start.toInt = 0; rw [show t.start = 0 from s.2.1]; rfl, nofun⟩
-theorem sound_usable {t : Option (hcTables T)} (h : sound t a) : usable t :=
+theorem sound_usable {t : Option (hcTables T)} (h : sound t src a) : usable t :=
   ⟨h.1, h.2.2.1, h.2.2.2.1, by show ((t.getD default).start).toInt = 0; rw [h.2.1]; rfl, nofun⟩
+theorem sound_placed {t : Option (hcTables T)} (h : sound t src a) (l : a.toInt = 0 ∨ a.toInt + 3 ≤ src.data.size) : placed t src 0 :=
+  h.2.2.placed (by rw [Bridge.bytes_len]; exact l)
 end
 end internal.lz4block

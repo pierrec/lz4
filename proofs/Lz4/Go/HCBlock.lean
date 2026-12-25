@@ -1,4 +1,4 @@
-import Lz4.Go.HCLoop
+import Lz4.Go.HCUnset
 import Go2Lean.Proofs.Bits
 /-! # `CompressorHC.CompressBlock`
 
@@ -87,14 +87,14 @@ theorem compressBlockHC.correct : compressBlockHC.spec := by
     all_goals (try simp only [eq_self, e10, e01, false_implies, true_implies, true_and, and_true] at *)
     all_goals split_ands
     all_goals (try subst_vars)
-    all_goals (try (have Z := start_of ⟪sound (some _) 0⟫; simp only [Z] at *))
-    all_goals (try (have Z' := start_of ⟪sound (some _) _⟫; simp only [Z'] at *))
+    all_goals (try (have Z := start_of ⟪sound (some _) _ 0⟫; simp only [Z] at *))
+    all_goals (try (have Z' := start_of ⟪sound (some _) _ _⟫; simp only [Z'] at *))
     all_goals (try (have Z'' := usable_start ⟪usable (some _)⟫; simp only [Z''] at *))
     all_goals (try with_reducible assumption)
     all_goals (try with_reducible rfl)
     all_goals (try exact (⟪usable _⟫).1)
-    all_goals (try exact sound_usable ⟪sound _ _⟫)
-    all_goals (try exact usable_lost ⟪sound _ _⟫ (Slice.lost_data_size ..) (Slice.lost_data_size ..))
+    all_goals (try exact sound_usable ⟪sound _ _ _⟫)
+    all_goals (try exact usable_lost ⟪sound _ _ _⟫ (Slice.lost_data_size ..) (Slice.lost_data_size ..))
     all_goals (try (exfalso; exact absurd ⟪0 < Int64.toInt 0⟫ (by decide)))
     -- The last literals.
     all_goals (try have z := ⟪((Slice.data (α := UInt8) _).size : Int) ≤ 2147483647⟫)
@@ -168,14 +168,16 @@ theorem compressBlockHC.correct : compressBlockHC.spec := by
       | (have J := two_step ⟪atSearch2 _ _ _ _ _⟫ Z F (by omega) (by omega)
          (repeat' split at J) <;> first | with_reducible exact J | with_reducible contradiction | exact absurd ⟨⟪_⟫, ⟪_⟫⟩ ⟪¬ (_ ∧ _)⟫))
     all_goals (try with_reducible first
-      | exact sound_usable ⟪sound _ _⟫
+      | exact sound_usable ⟪sound _ _ _⟫
+      | exact sound_placed ⟪sound _ _ _⟫ (.inr (by omega))
+      | exact sound_placed ⟪sound _ _ _⟫ (.inl rfl)
       | exact short_lost ⟪short _ _⟫ (by rw [Slice.lost_data_size] <;> omega) (Slice.lost_data_size ..))
     all_goals (try have Q := same_spliced ⟪((Slice.data (α := hcSeq) _).size : Int) = (Slice.data (α := hcSeq) _).size⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫; subst Q)
     all_goals (try first
       | (refine todo_list' ?_ ⟪finds _ _ _ _ _ _⟫ (by omega) (by omega) ⟪_⟫ ⟪_⟫; with_reducible assumption)
       | (have F := ⟪finds _ _ _ _ _ _⟫; exact ends_list' ⟪written _ _ _ _⟫ F (by omega) (by omega) (by omega) ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫)
       | (simp [Slice.ofList]; done)
-      | exact ⟪sound _ _⟫.1
+      | exact ⟪sound _ _ _⟫.1
       | exact (⟪wide _ _⟫ : HcGo.Fits _ _)
       | with_reducible rfl
       | (rw [sub_zero64, len64]; omega)
@@ -194,40 +196,80 @@ theorem fits_u16 {n : Nat} (h : n ≤ 65536) : HcGo.Fits UInt16 n := fun p hp =>
   have e : (UInt16.ofInt p).toNat = ((p : Int) % 65536).toNat := by simp [UInt16.ofInt, UInt16.toNat_ofNat']; omega
   rw [e]; omega
 section
-variable {T : Type} [Inhabited T] [DecidableEq T] [GoInteger T] {t : hcTables T} {h : Slice T}
+variable {T : Type} [Inhabited T] [DecidableEq T] [GoInteger T] {t : hcTables T} {h : Slice T} {src : Slice UInt8}
 /-- Tables that hold no position, whatever is in `chainTable`. -/
-theorem sound_zero (a : t.hashTable.data.size = 65536) (b : t.chainTable.data.size = 65536) (s : t.start = 0) (z : ∀ h : Nat, entry t.hashTable.data[h]! = 0) :
-    sound (some t) 0 :=
-  ⟨by simp, s, a, b, Int.le_refl _, fun _ => False, fun _ h => h.elim, fun h _ => .inl (z h), fun _ h => h.elim⟩
+theorem sound_zero (a : t.hashTable.data.size = 65536) (b : t.chainTable.data.size = 65536) (s : t.start = 0) (z : ∀ h : Nat, h < 65536 → entry t.hashTable.data[h]! = 0) :
+    sound (some t) src 0 :=
+  ⟨by simp, s, a, b, Int.le_refl _, fun h hh => .inl (z h hh), fun _ => False, fun _ h => h.elim, fun h hh => .inl (z h hh), fun _ h => h.elim⟩
 omit [DecidableEq T] in
-theorem zeros_entry {x : T} (e : entry x = 0) (d : entry (default : T) = 0) (i : Nat) : entry (Slice.ofList (List.replicate 65536 x)).data[i]! = 0 := by
-  rw [Slice.ofList_replicate_getElem!]; split
-  · exact e
-  · exact d
+theorem zeros_entry {x : T} (e : entry x = 0) (i : Nat) (h : i < 65536) : entry (Slice.ofList (List.replicate 65536 x)).data[i]! = 0 := by
+  rw [Slice.ofList_replicate_getElem!, ite_eq_left h]; exact e
+theorem empty_usable {t : Option (hcTables T)} (E : empty t) : usable t := ⟨E.1, E.2.1, E.2.2.1, E.2.2.2.1, nofun⟩
+theorem sound_empty {t : Option (hcTables T)} (E : empty t) : sound t src 0 := by
+  obtain ⟨v, rfl⟩ := Option.ne_none_iff_exists'.1 E.1
+  exact sound_zero E.2.1 E.2.2.1 (Int64.toInt_inj.1 E.2.2.2.1) (E.2.2.2.2 rfl)
 end
 theorem zeros_len {T : Type} [Inhabited T] (x : T) : (Slice.ofList (List.replicate 65536 x)).data.size = 65536 := Slice.ofList_replicate_data_size _ _ _
 section
-variable {v : CompressorHC} {t : Option (hcTables UInt16)} {l : Option (hcTables Int32)} {b : Bool}
+variable {v : CompressorHC} {t : Option (hcTables UInt16)} {l : Option (hcTables Int32)} {b : Bool} {src : Slice UInt8}
 theorem start_zero {x : Int64} (h : x.toInt = 0) : x = 0 := Int64.toInt_inj.1 h
-theorem sound_small_zero (R : readyHC (some v)) : sound (some { v.small with hashTable := Slice.ofList (List.replicate 65536 0) }) 0 :=
-  sound_zero (zeros_len _) R.2.1.2.1 (start_zero R.2.1.2.2.1) (zeros_entry rfl rfl)
-theorem sound_small (R : readyHC (some v)) (c : ¬ v.smallDirty = true) : sound (some v.small) 0 :=
-  sound_zero R.2.1.1 R.2.1.2.1 (start_zero R.2.1.2.2.1) (R.2.1.2.2.2 (by simpa using c))
+theorem empty_small_zero (R : readyHC (some v)) : empty (some { v.small with hashTable := Slice.ofList (List.replicate 65536 0) }) :=
+  ⟨Option.some_ne_none _, zeros_len _, R.2.1.2.1, R.2.1.2.2.1, fun _ => zeros_entry rfl⟩
+theorem empty_small (R : readyHC (some v)) (c : ¬ v.smallDirty = true) : empty (some v.small) :=
+  ⟨Option.some_ne_none _, R.2.1.1, R.2.1.2.1, R.2.1.2.2.1, fun _ => R.2.1.2.2.2 (by simpa using c)⟩
 theorem ready_small (R : readyHC (some v)) (u : usable t) : readyHC (some { v with small := t.getD default, smallDirty := true }) :=
   ⟨Option.some_ne_none _, ⟨u.2.1, u.2.2.1, u.2.2.2.1, nofun⟩, R.2.2⟩
+theorem ready_short {e : Option Go2Lean.Err} (R : readyHC (some v)) (u : usable t) (z : e = none → empty t) :
+    readyHC (some { v with small := t.getD default, smallDirty := e.isSome }) :=
+  ⟨Option.some_ne_none _, ⟨u.2.1, u.2.2.1, u.2.2.2.1, fun d => (z (by simpa using d)).2.2.2.2 rfl⟩, R.2.2⟩
 theorem ready_large (R : readyHC (some v)) (u : usable l) : readyHC (some { v with large := l, largeDirty := true }) :=
   ⟨Option.some_ne_none _, R.2.1, fun t e => by have e : l = some t := e; subst e; exact ⟨u.2.1, u.2.2.1, rfl, nofun⟩⟩
-theorem sound_large {t : hcTables Int32} (R : readyHC (some v)) (e : v.large = some t) (c : ¬ v.largeDirty = true) : sound (some { t with start := 0 }) 0 :=
+theorem sound_large {t : hcTables Int32} (R : readyHC (some v)) (e : v.large = some t) (c : ¬ v.largeDirty = true) : sound (some { t with start := 0 }) src 0 :=
   have ⟨a, b, _, z⟩ := R.2.2 t e
   sound_zero a b rfl (z (by simpa using c))
 theorem sound_large_zero {t : hcTables Int32} (R : readyHC (some v)) (e : v.large = some t) :
-    sound (some { t with hashTable := Slice.ofList (List.replicate 65536 0), start := 0 }) 0 :=
-  sound_zero (zeros_len _) (R.2.2 t e).2.1 rfl (zeros_entry rfl rfl)
-theorem sound_new : sound (some ({} : hcTables Int32)) 0 :=
-  sound_zero (zeros_len _) (zeros_len _) rfl (zeros_entry rfl rfl)
+    sound (some { t with hashTable := Slice.ofList (List.replicate 65536 0), start := 0 }) src 0 :=
+  sound_zero (zeros_len _) (R.2.2 t e).2.1 rfl (zeros_entry rfl)
+theorem sound_new : sound (some ({} : hcTables Int32)) src 0 :=
+  sound_zero (zeros_len _) (zeros_len _) rfl (zeros_entry rfl)
 end
+/-- What `append` gives, starting from an empty slice, is the slice that it adds. -/
+theorem append_empty {e s r : Slice UInt8} (h : (e.data.size : Int) = 0) (l : r.data.size = e.data.size + s.data.size)
+    (a : ∀ k : Nat, r.data[k]! = if k < e.data.size then e.data[k]! else s.data[k - e.data.size]!) : r = s := by
+  have e0 : e.data.size = 0 := by omega
+  obtain ⟨r, _⟩ := r; obtain ⟨s, _⟩ := s
+  congr 1
+  refine Array.ext (by simpa [e0] using l) fun i h1 h2 => ?_
+  have := a i
+  simpa [e0, getElem!_pos, h1, h2] using this
+theorem i768 : (768 : Int64).toInt = 768 := rfl
 theorem i65536 : (65536 : Int64).toInt = 65536 := rfl
 theorem i2147483647 : (2147483647 : Int64).toInt = 2147483647 := rfl
+theorem hcTables.compressShort.correct : hcTables.compressShort.spec := by
+  intro T _ _ _ _ t src dst level
+  vcgen [hcTables.compressShort]
+  all_goals go_zeta
+  tidy
+  all_goals (try dsimp only at *)
+  all_goals (try simp only [eq_self, true_and, true_implies, i0, i768] at *)
+  -- The copy is src, and so is what the call leaves of it.
+  all_goals (try (have Q := append_empty ⟪((Slice.data (α := UInt8) _).size : Int) = 0⟫ ⟪_⟫ ⟪∀ k : Nat, _ = ite _ _ _⟫; subst Q))
+  all_goals (try (have E := Option.isNone_iff_eq_none.1 ⟪Option.isNone _ = true⟫; subst E))
+  all_goals (try (have Q := (⟪none = none → _ ∧ placed _ _ _⟫ rfl).1; subst Q))
+  all_goals (try (have Q := (⟪_ ∧ placed _ _ _⟫).1; subst Q))
+  all_goals (try (have P := (⟪none = none → _ ∧ placed _ _ _⟫ rfl).2; exact P))
+  all_goals (try (have P := (⟪_ ∧ placed _ _ _⟫).2; exact P))
+  all_goals (try exact absurd rfl ⟪¬ Option.isNone none = true⟫)
+  all_goals (try with_reducible rfl)
+  all_goals (try with_reducible assumption)
+  all_goals (try omega)
+  all_goals (try exact sound_empty ⟪empty _⟫)
+  all_goals (try exact (⟪wide _ _⟫ : HcGo.Fits _ _))
+  all_goals (try exact empty_usable ⟪empty _⟫)
+  all_goals (try exact ⟪_ ∧ _ → block _ _ _⟫ ⟪_ ∧ _⟫)
+  all_goals (try exact ⟪0 < Int64.toInt _ → block _ _ _⟫ (by omega))
+  all_goals (try exact short_lost (⟪_ ∨ _ → short _ _⟫ ⟪_ ∨ _⟫) rfl (by omega))
+go_spec hcTables.compressShort.correct
 theorem CompressorHC.CompressBlock.correct : CompressorHC.CompressBlock.spec := by
   intro c src dst depth
   vcgen [CompressorHC.CompressBlock]
@@ -235,8 +277,9 @@ theorem CompressorHC.CompressBlock.correct : CompressorHC.CompressBlock.spec := 
   all_goals (try simp only [Option.some.injEq] at *)
   tidy
   all_goals (try dsimp only at *)
-  all_goals (try simp only [eq_self, true_and, true_implies, le64, lt64, len64, i65536, i2147483647] at *)
+  all_goals (try simp only [eq_self, true_and, true_implies, le64, lt64, len64, i0, i768, i65536, i2147483647] at *)
   all_goals have R := ⟪readyHC _⟫
+  all_goals (try (have P := (⟪_ ∧ placed _ _ _⟫).1; exact P))
   all_goals (try exact R.1)
   all_goals (try with_reducible assumption)
   all_goals (try (rename _ = none => e; exact nomatch e))
@@ -249,13 +292,16 @@ theorem CompressorHC.CompressBlock.correct : CompressorHC.CompressBlock.spec := 
   all_goals (try first | exact fits_u16 (by omega) | exact fits_i32 (by omega) | exact Option.some_ne_none _)
   all_goals (try first
     | exact fun e => ⟪¬ Option.isNone _ = true⟫ (by rw [e]; rfl)
-    | exact sound_small_zero R
-    | exact sound_small R ⟪_⟫
+    | exact sound_empty (empty_small_zero R)
+    | exact sound_empty (empty_small R ⟪_⟫)
+    | exact empty_small_zero R
+    | exact empty_small R ⟪_⟫
+    | exact ready_short R ⟪usable _⟫ ⟪_ → empty _⟫
     | exact ready_small R ⟪usable _⟫
     | exact ready_large R ⟪usable _⟫)
   all_goals (try cases ⟪some _ = some _⟫)
   · exact sound_new
-  · have H := sound_large_zero R ⟪CompressorHC.large _ = some _⟫; exact H
+  · have H := sound_large_zero (src := src) R ⟪CompressorHC.large _ = some _⟫; exact H
   · exact sound_large R ⟪_⟫ ⟪_⟫
 go_spec CompressorHC.CompressBlock.correct
 end internal.lz4block

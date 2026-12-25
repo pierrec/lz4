@@ -190,6 +190,12 @@ theorem vars_tabs {w m src hash chain seqs slen room S a} :
   · exact ⟨o.lt, fun i h => h1 i h ▸ o.hash i h, fun p hp hl => h2 _ (Nat.mod_lt p (by decide)) ▸ o.chain p hp hl⟩
   · exact ⟨o.lt, fun i h => h1 i h ▸ o.hash i h, fun p hp hl => h2 _ (Nat.mod_lt p (by decide)) ▸ o.chain p hp hl⟩
 
+theorem vars_hashed {l : List Byte} {w m src hash chain seqs slen room} :
+    (vars w m src hash chain seqs slen room).tabs.Hashed l ↔ (tabsOf w m hash chain).Hashed l := by
+  have e : ∀ i, i < 65536 → (vars w m src hash chain seqs slen room).tabs.hash i = (tabsOf w m hash chain).hash i := fun i h => by
+    simp only [Vars.tabs, vars, tabsOf]; rw [nums_getD h]
+  exact ⟨fun o i h => e i h ▸ o i h, fun o i h => (e i h).symm ▸ o i h⟩
+
 variable {w : Nat} {v t : Call} {src hash chain seqs : Addr} {slen room : Nat}
 /-- **Trusted**: `HAt` in terms of Go's objects, which are apart: `src`, `seqs`, the stack in use, and an `hcTables` at `h`. It has `hashTable` at 0
 and `chainTable` right after it. -/
@@ -263,7 +269,7 @@ theorem vars_next {start si low sn longest depth} (e : HPre w v src hash chain s
     rw [show (vars w v.mem src hash chain seqs slen room).src = bytes v.mem src slen from rfl,
       show (vars w v.mem src hash chain seqs slen room).seqs.length = room from seqsOf_length,
       show (vars w t.mem src hash chain seqs slen room).seqs.take k = seqsOf t.mem seqs k from seqsOf_take kr]
-    obtain ⟨h1, h2, h3, ⟨S, h4⟩, h5, h6, h7⟩ := o
-    exact ⟨h1, h2, h3, ⟨S, vars_tabs.2 h4⟩, h5, h6, h7⟩
+    obtain ⟨h1, h2, h3, ⟨S, h4⟩, hh, h5, h6, h7⟩ := o
+    exact ⟨h1, h2, h3, ⟨S, vars_tabs.2 h4⟩, fun q => vars_hashed.2 (hh (vars_hashed.1 q)), h5, h6, h7⟩
 end Hc
 end Lz4

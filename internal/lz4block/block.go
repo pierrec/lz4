@@ -359,6 +359,8 @@ func compressBlockCoreGo(dst, src []byte, table *[htSize]uint16, inUse *[htSize 
 }
 
 // blockHash hashes 4 bytes into a value < winSize.
+//
+//lean:ensures hashes(x, result)
 func blockHashHC(x uint32) uint32 {
 	const hasher uint32 = 2654435761 // Knuth multiplicative hash.
 	return x * hasher >> (32 - winSizeLog)
@@ -403,6 +405,23 @@ type hcTables[T hcPosition] struct {
 // is 0 if there is none.
 type hcSeq struct {
 	pos, mLen, offset int32
+}
+
+// hcUnsetMax is the longest source after which CompressBlock calls unset,
+// rather than zero the whole hashTable before the next one. For 1 KiB, that is
+// slower on some CPUs.
+const hcUnsetMax = 768
+
+// unset zeroes the entries of hashTable that compressing src has set.
+//
+//lean:requires usable(t) && wide(t, src) && placed(t, src, 0) && len(src) <= 2147483647
+//lean:ensures empty(t)
+func (t *hcTables[T]) unset(src []byte) {
+	//lean:invariant usable(t) && placed(t, src, i) && 0 <= i && i <= len(src)
+	//lean:decreases len(src) - i
+	for i := 0; i+minMatch <= len(src); i++ {
+		t.hashTable[blockHashHC(binary.LittleEndian.Uint32(src[i:]))] = 0
+	}
 }
 
 // nextGo adds the positions from up to and including si to the tables, and
@@ -662,7 +681,12 @@ func (c *CompressorHC) CompressBlock(src, dst []byte, depth CompressionLevel) (i
 			c.small.hashTable = [htSize]uint16{}
 		}
 		c.smallDirty = true
-		return compressBlockHC(&c.small, src, dst, depth)
+		if len(src) > hcUnsetMax {
+			return compressBlockHC(&c.small, src, dst, depth)
+		}
+		n, err := c.small.compressShort(src, dst, depth)
+		c.smallDirty = err != nil
+		return n, err
 	}
 	if int64(len(src)) > math.MaxInt32 {
 		// Positions are stored as int32.
@@ -678,12 +702,35 @@ func (c *CompressorHC) CompressBlock(src, dst []byte, depth CompressionLevel) (i
 	return compressBlockHC(c.large, src, dst, depth)
 }
 
+// compressShort is compressBlockHC for a src of at most hcUnsetMax bytes. If it
+// does not fail, it leaves only zeros in hashTable. It is not inlined, because
+// longer sources should not pay for its buffer.
+//
+//lean:requires empty(t) && wide(t, src) && len(src) <= 768 && len(dst) < 281474976710656
+//lean:ensures len(dst) == len(old(dst)) && usable(t)
+//lean:ensures result1 == nil ==> same(src, old(src)) && empty(t)
+//lean:ensures result1 == nil && result0 > 0 ==> block(dst, src, result0)
+//lean:ensures result1 != nil || result0 <= 0 ==> short(dst, src)
+//go:noinline
+func (t *hcTables[T]) compressShort(src, dst []byte, level CompressionLevel) (int, error) {
+	// unset must see the bytes that were compressed, even if the caller
+	// changes src meanwhile: an entry left behind could point outside the
+	// next source.
+	s := make([]byte, 0, hcUnsetMax)
+	s = append(s, src...)
+	n, err := compressBlockHC(t, s, dst, level)
+	if err == nil {
+		t.unset(s)
+	}
+	return n, err
+}
+
 // longer returns the match that next finds, in seqs of length 1, or none if si
 // is too close to the end.
 //
-//lean:requires sound(t, from) && wide(t, src) && from <= si && 0 <= low && low <= si && sn+14 <= len(src) && len(src) <= 2147483647
+//lean:requires sound(t, src, from) && wide(t, src) && from <= si && 0 <= low && low <= si && sn+14 <= len(src) && len(src) <= 2147483647
 //lean:requires 3 <= longest && low+longest+5 <= len(src) && 1 <= depth && len(seqs) == 1
-//lean:ensures sound(t, result1) && from <= result1 && (longest != 3 ==> result1 <= si+1) && (result0.mLen != 0 ==> found(src, result0, low, longest, result1))
+//lean:ensures sound(t, src, result1) && from <= result1 && (longest != 3 ==> result1 <= si+1) && (result0.mLen != 0 ==> found(src, result0, low, longest, result1))
 //lean:ensures same(src, old(src)) && len(seqs) == 1 && (si >= sn && result0.mLen == 0 && result1 == from || si < sn && from < result1 && result1 <= sn)
 func (t *hcTables[T]) longer(src []byte, seqs []hcSeq, from, si, low, sn, longest, depth int) (hcSeq, int) {
 	if si >= sn {
@@ -701,9 +748,9 @@ func (t *hcTables[T]) longer(src []byte, seqs []hcSeq, from, si, low, sn, longes
 // t.start is a field rather than an argument so that it does not take a
 // register in the loop.
 //
-//lean:requires sound(t, 0) && wide(t, src) && len(src) <= 2147483647 && len(dst) < 281474976710656
-//lean:ensures len(dst) == len(old(dst)) && usable(t)
-//lean:ensures err == nil ==> same(src, old(src))
+//lean:requires sound(t, src, 0) && wide(t, src) && len(src) <= 2147483647 && len(dst) < 281474976710656
+//lean:ensures len(dst) == len(old(dst)) && len(src) == len(old(src)) && usable(t)
+//lean:ensures err == nil ==> same(src, old(src)) && placed(t, src, 0)
 //lean:ensures err == nil && size > 0 ==> block(dst, src, size)
 //lean:ensures err != nil || size <= 0 ==> short(dst, src)
 func compressBlockHC[T hcPosition](t *hcTables[T], src, dst []byte, level CompressionLevel) (size int, err error) {
@@ -726,7 +773,7 @@ func compressBlockHC[T hcPosition](t *hcTables[T], src, dst []byte, level Compre
 	}
 
 	//lean:invariant len(dst) == len(old(dst)) && same(src, old(src)) && len(seqs) == 64 && si == anchor
-	//lean:invariant written(dst, src, di, anchor) && sound(t, from) && from <= anchor && from <= sn
+	//lean:invariant written(dst, src, di, anchor) && sound(t, src, from) && from <= anchor && from <= sn
 	//lean:decreases sn - from
 	for from := si; si < sn; si = anchor {
 		if credit == 0 {
@@ -753,7 +800,7 @@ func compressBlockHC[T hcPosition](t *hcTables[T], src, dst []byte, level Compre
 		m0 := m1
 
 		//lean:invariant len(dst) == len(old(dst)) && same(src, old(src)) && len(seqs) == 64
-		//lean:invariant written(dst, src, di, anchor) && sound(t, from) && entry(from) <= from && from <= sn && atSearch2(src, m0, m1, from, anchor)
+		//lean:invariant written(dst, src, di, anchor) && sound(t, src, from) && entry(from) <= from && from <= sn && atSearch2(src, m0, m1, from, anchor)
 		//lean:decreases sn - from
 	search2:
 		m2, from = t.longer(src, seqs[:1], from, m1.end()-2, int(m1.pos), sn, int(m1.mLen), depth)
@@ -773,7 +820,7 @@ func compressBlockHC[T hcPosition](t *hcTables[T], src, dst []byte, level Compre
 		}
 
 		//lean:invariant len(dst) == len(old(dst)) && same(src, old(src)) && len(seqs) == 64
-		//lean:invariant written(dst, src, di, anchor) && sound(t, from) && entry(from) <= from && from <= sn && atSearch3(src, m1, m2, from, anchor)
+		//lean:invariant written(dst, src, di, anchor) && sound(t, src, from) && entry(from) <= from && from <= sn && atSearch3(src, m1, m2, from, anchor)
 		//lean:decreases sn - from
 	search3:
 		m2 = m2.after(m1)
@@ -804,7 +851,7 @@ func compressBlockHC[T hcPosition](t *hcTables[T], src, dst []byte, level Compre
 		goto search3
 	}
 
-	//lean:invariant len(dst) == len(old(dst)) && same(src, old(src)) && written(dst, src, di, anchor) && usable(t)
+	//lean:invariant len(dst) == len(old(dst)) && same(src, old(src)) && written(dst, src, di, anchor) && usable(t) && placed(t, src, 0)
 matched:
 	if isNotCompressible && di == 0 { // no sequence written
 		// Incompressible.

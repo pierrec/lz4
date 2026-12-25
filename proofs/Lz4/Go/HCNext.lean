@@ -44,13 +44,17 @@ theorem div12 {x : Int64} (h : 0 ≤ x.toInt) : (x / 12).toInt = x.toInt / 12 :=
   rw [Int64.toInt_div_of_ne_right _ _ (by decide)]
   exact Int.tdiv_eq_ediv_of_nonneg h
 
+omit [DecidableEq T] in
+theorem tabs_hashed {l : List Lz4.Block.Byte} (a : hash.data.size = 65536) : (hcVars src hash chain seqs).tabs.Hashed l ↔ (tabs hash chain).Hashed l := by
+  have e : ∀ h, h < 65536 → (hcVars src hash chain seqs).tabs.hash h = (tabs hash chain).hash h := fun h l => entries_getD a l
+  exact ⟨fun o h l => e h l ▸ o h l, fun o h l => (e h l).symm ▸ o h l⟩
 /-- `next` gives the assembly what it asks for, with `max(from, si-winSize)`. -/
-theorem next_pre {w : Int64} (hw : (src.data.size : Int) ≤ if w.toInt.toNat = 2 then 65536 else 2147483647) (h : sound (some t) start) (h1 : start.toInt ≤ si.toInt)
+theorem next_pre {w : Int64} (hw : (src.data.size : Int) ≤ if w.toInt.toNat = 2 then 65536 else 2147483647) (h : sound (some t) src start) (h1 : start.toInt ≤ si.toInt)
     (h2 : 0 ≤ low.toInt) (h3 : low.toInt ≤ si.toInt) (h4 : si.toInt < sn.toInt) (h5 : sn.toInt + 14 ≤ src.data.size) (h7 : 3 ≤ longest.toInt)
     (h8 : low.toInt + longest.toInt + 5 ≤ src.data.size) (h9 : 1 ≤ depth.toInt) (h10 : 1 ≤ (seqs.data.size : Int)) (r : (seqs.data.size : Int) ≤ 64)
     (h11 : longest.toInt ≠ 3 → (seqs.data.size : Int) = 1) :
     asks w src (some t.hashTable) (some t.chainTable) seqs (max start (si - 65536)) si low sn longest depth (seqs.len * 12) := by
-  obtain ⟨_, _, a, b, h0, S, o⟩ := h
+  obtain ⟨_, _, a, b, h0, _, S, o⟩ := h
   refine ⟨⟨_, _, rfl, rfl, a, b⟩, ?_⟩
   rw [max64 (by omega), room64 (by omega)]
   have L : (hcVars src t.hashTable t.chainTable seqs).src.length = src.data.size := bytes_len src
@@ -81,21 +85,22 @@ theorem word_eq {s : hcSeq} (o : (word (triple s)).Ok (Bridge.bytes src)) (h : (
   rw [f1, f2, f3]
 
 /-- What `next` promises, once it has divided `size` by 12 and added 1 to `searched`. -/
-theorem next_post (h : sound (some t) start) (h6 : (src.data.size : Int) ≤ 2147483647) (h1 : start.toInt ≤ si.toInt) (h4 : sn.toInt + 14 ≤ src.data.size)
+theorem next_post (h : sound (some t) src start) (h6 : (src.data.size : Int) ≤ 2147483647) (h1 : start.toInt ≤ si.toInt) (h4 : sn.toInt + 14 ≤ src.data.size)
     (h3 : 3 ≤ longest.toInt) {hash chain : Option (Slice T)}
     (N : gives src (some t.hashTable) (some t.chainTable) seqs src' hash chain seqs' si low sn longest size searched) :
-    sound (some { t with hashTable := hash.getD default, chainTable := chain.getD default }) (searched + 1) ∧ start.toInt < (searched + 1).toInt ∧ si.toInt < (searched + 1).toInt ∧
+    sound (some { t with hashTable := hash.getD default, chainTable := chain.getD default }) src' (searched + 1) ∧ start.toInt < (searched + 1).toInt ∧ si.toInt < (searched + 1).toInt ∧
       (searched + 1).toInt ≤ sn.toInt ∧ (longest.toInt ≠ 3 → (searched + 1).toInt = (si.toInt + 1)) ∧
       same src' src ∧ (seqs'.data.size : Int) = seqs.data.size ∧ 0 ≤ (size / 12).toInt ∧ (size / 12).toInt ≤ (seqs'.data.size : Int) ∧ finds src' seqs' (size / 12) low longest (searched + 1) := by
-  obtain ⟨_, z0, a, b, hs, _⟩ := h
+  obtain ⟨_, z0, a, b, hs, H, _⟩ := h
   obtain ⟨⟨hash', chain', rfl, rfl, s2, s3⟩, N⟩ := N
   have N : (hcVars src t.hashTable t.chainTable seqs).Next (hcVars src' hash' chain' seqs') _ _ _ _ _ _ := N
   obtain ⟨s1, _, _, s4, s5, k, kl, e, F⟩ := N
   have s1 : Bridge.bytes src' = Bridge.bytes src := s1
   have s4 : seqs'.data.size = seqs.data.size := by simpa [HcGo.vars] using s4
-  obtain ⟨g1, g2, g3, ⟨S, g4⟩, g5, g6, z, g7, g8⟩ := F
+  obtain ⟨g1, g2, g3, ⟨S, g4⟩, gh, g5, g6, z, g7, g8⟩ := F
   dsimp only at g1 g2 g3 g4 g5 g6 g7 g8
   rw [tabs_ok s2 s3] at g4
+  have gh := (tabs_hashed s2).1 (gh ((tabs_hashed a).2 H))
   have e1 : (searched + 1).toInt = searched.toInt + 1 := add64 (b := 1) (by show _ ≤ searched.toInt + 1; omega) (by show searched.toInt + 1 < _; omega)
   have e2 : (size / 12).toInt = k := by rw [div12 (by omega), e]; omega
   have M : (hcVars src t.hashTable t.chainTable seqs).seqs.length = seqs.data.size := by simp [HcGo.vars]
@@ -108,7 +113,7 @@ theorem next_post (h : sound (some t) start) (h6 : (src.data.size : Int) ≤ 214
     obtain ⟨s, _, rfl⟩ := List.mem_map.1 h; exact word_eq (matches_ok g7 _ (List.mem_map_of_mem h)) h6
   have R : ((seqs'.data.toList.take k).map triple).map HcGo.M = ((seqs'.data.toList.take k).map triple).map word := List.map_congr_left fun m h => (O m h).2
   rw [e1, e2]
-  refine ⟨⟨Option.some_ne_none _, z0, s2, s3, by omega, S, ?_⟩, by omega, by omega, by omega, fun h => by have := g3 (by omega); omega, Bridge.bytes_inj s1, by rw [s4], by omega, by omega, ?_⟩
+  refine ⟨⟨Option.some_ne_none _, z0, s2, s3, by omega, s1 ▸ gh, S, ?_⟩, by omega, by omega, by omega, fun h => by have := g3 (by omega); omega, Bridge.bytes_inj s1, by rw [s4], by omega, by omega, ?_⟩
   · show Tabs.Ok _ S (searched + 1).toInt.toNat
     rw [show (searched + 1).toInt.toNat = searched.toInt.toNat + 1 by omega]; exact g4
   · show HcGo.Finds (Bridge.bytes src') ((seqs'.data.toList.map triple).take (size / 12).toInt.toNat) seqs'.data.size low.toInt longest.toInt (searched + 1).toInt
@@ -143,9 +148,9 @@ theorem hcTables.next.correct : hcTables.next.spec := by
     | (show (0 : Int) ≤ 0; exact Int.le_refl 0)
     | (show (0 : Int) < _; omega)
     | exact Option.some_ne_none _
-    | exact (⟪sound _ _⟫).1
-    | exact next_pre (by first | exact W | assumption) ⟪sound _ _⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫
-    | (obtain ⟨p1, p2, p3, p4, p5, p6, p7, p8, p9, p10⟩ := next_post ⟪sound _ _⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪gives _ _ _ _ _ _ _ _ _ _ _ _ _ _⟫
+    | exact (⟪sound _ _ _⟫).1
+    | exact next_pre (by first | exact W | assumption) ⟪sound _ _ _⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫
+    | (obtain ⟨p1, p2, p3, p4, p5, p6, p7, p8, p9, p10⟩ := next_post ⟪sound _ _ _⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪gives _ _ _ _ _ _ _ _ _ _ _ _ _ _⟫
        first | exact p1 | exact p2 | exact p3 | exact p4 | exact p5 (by assumption) | exact p6 | exact p7 | exact p8 | exact p9 | exact p10)
 go_spec hcTables.next.correct
 end internal.lz4block

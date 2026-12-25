@@ -86,6 +86,6 @@ structure Vars.Next (g g' : Vars) (si low sn longest size searched : Int) : Prop
   seqs : g'.seqs.length = g.seqs.length
   searched0 : 0 ≤ searched
   found : ∃ k : Nat, k ≤ g.seqs.length ∧ size = 12 * k ∧
-    Found.Ok g.src si.toNat low.toNat sn.toNat longest.toNat g.seqs.length ⟨g'.seqs.take k, searched.toNat, g'.tabs⟩
+    Found.Ok (g.tabs.Hashed g.src) g.src si.toNat low.toNat sn.toNat longest.toNat g.seqs.length ⟨g'.seqs.take k, searched.toNat, g'.tabs⟩
 end Hc
 end Lz4

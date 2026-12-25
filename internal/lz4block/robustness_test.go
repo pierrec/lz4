@@ -350,6 +350,34 @@ func TestCompressorHCDictBuffer(t *testing.T) {
 	}
 }
 
+// Changing dict between calls leaves its index out of date, which must only
+// affect compression.
+func TestCompressBlockWithDictChanged(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	dict := make([]byte, 4<<10)
+	src := make([]byte, 2<<10)
+	dst := make([]byte, CompressBlockBound(len(src)))
+	got := make([]byte, len(src))
+	var c Compressor
+	var hc CompressorHC
+	for i := range 3 {
+		rng.Read(dict)
+		copy(src, dict[1000:])
+		for name, compress := range map[string]func() (int, error){
+			"fast": func() (int, error) { return c.CompressBlockWithDict(src, dst, dict) },
+			"hc":   func() (int, error) { return hc.CompressBlockWithDict(src, dst, dict, 1<<9) },
+		} {
+			n, err := compress()
+			if err != nil {
+				t.Fatalf("%s %d: %v", name, i, err)
+			}
+			if m, err := UncompressBlock(dst[:n], got, dict); err != nil || !bytes.Equal(got[:m], src) {
+				t.Errorf("%s %d: round trip failed: %v", name, i, err)
+			}
+		}
+	}
+}
+
 // CompressBlockWithDict reports incompressible input to a short dst the way
 // CompressBlock does: (0, nil) rather than an error.
 func TestCompressBlockWithDictIncompressible(t *testing.T) {

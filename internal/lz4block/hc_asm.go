@@ -2,33 +2,25 @@
 
 package lz4block
 
+// hcNext16 is nextGo in assembly, for a table of uint16. room is the size of seqs
+// in bytes, and size that of the matches it puts there.
+//
+//lean:trusted
+//lean:slice src, seqs
+//lean:requires asks(2, src, hash, chain, seqs, from, si, low, sn, longest, depth, room) && len(seqs) <= 64
+//lean:ensures gives(old(src), old(hash), old(chain), old(seqs), src, hash, chain, seqs, si, low, sn, longest, size, searched)
 //go:noescape
 func hcNext16(src *byte, hash, chain *[htSize]uint16, seqs *hcSeq, from, si, low, sn, longest, depth, room int) (size, searched int)
 
-//go:noescape
-func hcNext32(src *byte, hash, chain *[htSize]int32, seqs *hcSeq, from, si, low, sn, longest, depth, room int) (size, searched int)
-
-// search16 is hcNext16 on slices. Its form keeps it within the budget for
-// inlining, with nothing to spare.
+// hcNext32 is nextGo in assembly, for a table of int32. room is the size of seqs
+// in bytes, and size that of the matches it puts there.
 //
 //lean:trusted
-//lean:requires asks(2, src, hash, chain, seqs, from, si, low, sn, longest, depth, room) && len(seqs) <= 64
-//lean:ensures gives(old(src), old(hash), old(chain), old(seqs), src, hash, chain, seqs, si, low, sn, longest, size, searched)
-func search16(src []byte, hash, chain *[htSize]uint16, seqs []hcSeq, from, si, low, sn, longest, depth, room int) (size, searched int) {
-	size, searched = hcNext16(&src[0], hash, chain, &seqs[0], from, si, low, sn, longest, depth, room)
-	return
-}
-
-// search32 is hcNext32 on slices. Its form keeps it within the budget for
-// inlining, with nothing to spare.
-//
-//lean:trusted
+//lean:slice src, seqs
 //lean:requires asks(4, src, hash, chain, seqs, from, si, low, sn, longest, depth, room) && len(seqs) <= 64
 //lean:ensures gives(old(src), old(hash), old(chain), old(seqs), src, hash, chain, seqs, si, low, sn, longest, size, searched)
-func search32(src []byte, hash, chain *[htSize]int32, seqs []hcSeq, from, si, low, sn, longest, depth, room int) (size, searched int) {
-	size, searched = hcNext32(&src[0], hash, chain, &seqs[0], from, si, low, sn, longest, depth, room)
-	return
-}
+//go:noescape
+func hcNext32(src *byte, hash, chain *[htSize]int32, seqs *hcSeq, from, si, low, sn, longest, depth, room int) (size, searched int)
 
 // next is nextGo in assembly, but skips positions that are already out of the
 // window, and returns the next position to add to the tables.
@@ -44,9 +36,9 @@ func (t *hcTables[T]) next(src []byte, seqs []hcSeq, from, si, low, sn, longest,
 	var size, searched int
 	switch t := any(t).(type) {
 	case *hcTables[uint16]:
-		size, searched = search16(src, &t.hashTable, &t.chainTable, seqs, from, si, low, sn, longest, depth, len(seqs)*seqSize)
+		size, searched = hcNext16(&src[0], &t.hashTable, &t.chainTable, &seqs[0], from, si, low, sn, longest, depth, len(seqs)*seqSize)
 	case *hcTables[int32]:
-		size, searched = search32(src, &t.hashTable, &t.chainTable, seqs, from, si, low, sn, longest, depth, len(seqs)*seqSize)
+		size, searched = hcNext32(&src[0], &t.hashTable, &t.chainTable, &seqs[0], from, si, low, sn, longest, depth, len(seqs)*seqSize)
 	}
 	return size / seqSize, searched + 1
 }

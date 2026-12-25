@@ -4,7 +4,7 @@ import Lz4.Go.HCNext
 
 go2lean assumes the contract of a function marked `//lean:trusted`. Here each such contract is proved, from the theorems of `Asm.lean` and
 what is **trusted** in its place: that a Go call of the function is a run of its machine code (`decodeBlock.IsAsm`,
-`compressBlockChunk.IsAsm`, `search16.IsAsm` and `search32.IsAsm`), with Go's values in memory where `Contract.lean` and `Call.lean` say. So nobody
+`compressBlockChunk.IsAsm`, `hcNext16.IsAsm` and `hcNext32.IsAsm`), with Go's values in memory where `Contract.lean` and `Call.lean` say. So nobody
 has to compare what the Go comments ask for and promise with what is proved of the assembly. -/
 open Go2Lean Std.WP
 open VG (Addr)
@@ -48,27 +48,26 @@ def compressBlockChunk.IsAsm : Prop := ∀ dst src tab inUse si stop di anchor w
         .ok ((.ofBitVec (t.word 96), .ofBitVec (t.word 104), .ofBitVec (t.word 112), dst', src', some tab', inUse'), w) ∧
       Lz4.Enc.vars t.mem d s c use dst.data.size src.data.size = Bridge.vars dst' src' (some tab') inUse'
 
-/-- **Trusted**: `search16`, which calls `hcNext16` with pointers to the first elements of its slices, is its machine code. Its callers give it
-the two tables of one `hcTables`. -/
-def search16.IsAsm : Prop := ∀ src hash chain seqs start si low sn longest depth room w, hash.data.size = 65536 → chain.data.size = 65536 →
+/-- **Trusted**: `hcNext16` is its machine code. Its callers give it pointers to the first elements of `src` and `seqs`, and the two tables of
+one `hcTables`. -/
+def hcNext16.IsAsm : Prop := ∀ src hash chain seqs start si low sn longest depth room w, hash.data.size = 65536 → chain.data.size = 65536 →
   0 < src.data.size → src.data.size ≤ 2147483647 → 0 < seqs.data.size → seqs.data.size ≤ 64 →
   ∃ v u s h q, Lz4.Hc.Vars.At 2 v s h q src.data.size seqs.data.size ∧ Lz4.HC.Ran 2 v u ∧
     Lz4.Hc.vars 2 v.mem s h (h + BitVec.ofNat 64 (2 * 65536)) q src.data.size seqs.data.size = HcGo.vars src (some hash) (some chain) (seqs.data.toList.map triple) ∧
     v.word 32 = start.toBitVec ∧ v.word 40 = si.toBitVec ∧ v.word 48 = low.toBitVec ∧ v.word 56 = sn.toBitVec ∧
     v.word 64 = longest.toBitVec ∧ v.word 72 = depth.toBitVec ∧ v.word 80 = room.toBitVec ∧
-    ∃ src' hash' chain' seqs', search16 src (some hash) (some chain) seqs start si low sn longest depth room w =
+    ∃ src' hash' chain' seqs', hcNext16 src (some hash) (some chain) seqs start si low sn longest depth room w =
         .ok ((.ofBitVec (u.word 88), .ofBitVec (u.word 96), src', some hash', some chain', seqs'), w) ∧
       Lz4.Hc.vars 2 u.mem s h (h + BitVec.ofNat 64 (2 * 65536)) q src.data.size seqs.data.size = HcGo.vars src' (some hash') (some chain') (seqs'.data.toList.map triple)
 
-/-- **Trusted**: `search32`, which calls `hcNext32` with pointers to the first elements of its slices, is its machine code. Its callers give it
-the two tables of one `hcTables`. -/
-def search32.IsAsm : Prop := ∀ src hash chain seqs start si low sn longest depth room w, hash.data.size = 65536 → chain.data.size = 65536 →
+/-- **Trusted**: `hcNext32` is its machine code. Its callers give it the same as `hcNext16`. -/
+def hcNext32.IsAsm : Prop := ∀ src hash chain seqs start si low sn longest depth room w, hash.data.size = 65536 → chain.data.size = 65536 →
   0 < src.data.size → src.data.size ≤ 2147483647 → 0 < seqs.data.size → seqs.data.size ≤ 64 →
   ∃ v u s h q, Lz4.Hc.Vars.At 4 v s h q src.data.size seqs.data.size ∧ Lz4.HC.Ran 4 v u ∧
     Lz4.Hc.vars 4 v.mem s h (h + BitVec.ofNat 64 (4 * 65536)) q src.data.size seqs.data.size = HcGo.vars src (some hash) (some chain) (seqs.data.toList.map triple) ∧
     v.word 32 = start.toBitVec ∧ v.word 40 = si.toBitVec ∧ v.word 48 = low.toBitVec ∧ v.word 56 = sn.toBitVec ∧
     v.word 64 = longest.toBitVec ∧ v.word 72 = depth.toBitVec ∧ v.word 80 = room.toBitVec ∧
-    ∃ src' hash' chain' seqs', search32 src (some hash) (some chain) seqs start si low sn longest depth room w =
+    ∃ src' hash' chain' seqs', hcNext32 src (some hash) (some chain) seqs start si low sn longest depth room w =
         .ok ((.ofBitVec (u.word 88), .ofBitVec (u.word 96), src', some hash', some chain', seqs'), w) ∧
       Lz4.Hc.vars 4 u.mem s h (h + BitVec.ofNat 64 (4 * 65536)) q src.data.size seqs.data.size = HcGo.vars src' (some hash') (some chain') (seqs'.data.toList.map triple)
 
@@ -106,7 +105,7 @@ theorem compressBlockChunk.contract (h : compressBlockChunk.IsAsm) : compressBlo
   | amd64 n => exact n _ (Lz4.AMD64.Fast.compress_go _ _ _ _ _ _ _ at_ ok lt sp)
   | arm64 n => exact n _ (Lz4.ARM64.Fast.compress_go _ _ _ _ _ _ _ at_ ok lt sp)
 
-theorem search16.contract (h : search16.IsAsm) : search16.spec := by
+theorem hcNext16.contract (h : hcNext16.IsAsm) : hcNext16.spec := by
   refine fun src hash chain seqs start si low sn longest depth room => io_triple fun ⟨⟨⟨tab, ch, e1, e2, z1, z2⟩, ok⟩, r⟩ w => ?_
   subst e1 e2
   have L : (Bridge.bytes src).length = src.data.size := Bridge.bytes_len src
@@ -132,7 +131,7 @@ theorem search16.contract (h : search16.IsAsm) : search16.spec := by
     | arm64_16 n => exact n _ (Lz4.ARM64.HC.hcNext16_go _ _ _ _ _ _ at_ ok)
   exact ⟨⟨tab', ch', rfl, rfl, by simpa [HcGo.vars, z1] using N.hash, by simpa [HcGo.vars, z2] using N.chain⟩, N⟩
 
-theorem search32.contract (h : search32.IsAsm) : search32.spec := by
+theorem hcNext32.contract (h : hcNext32.IsAsm) : hcNext32.spec := by
   refine fun src hash chain seqs start si low sn longest depth room => io_triple fun ⟨⟨⟨tab, ch, e1, e2, z1, z2⟩, ok⟩, r⟩ w => ?_
   subst e1 e2
   have L : (Bridge.bytes src).length = src.data.size := Bridge.bytes_len src
@@ -162,5 +161,5 @@ end internal.lz4block
 
 #print axioms internal.lz4block.decodeBlock.contract
 #print axioms internal.lz4block.compressBlockChunk.contract
-#print axioms internal.lz4block.search16.contract
-#print axioms internal.lz4block.search32.contract
+#print axioms internal.lz4block.hcNext16.contract
+#print axioms internal.lz4block.hcNext32.contract

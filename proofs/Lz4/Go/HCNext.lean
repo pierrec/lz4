@@ -1,7 +1,7 @@
 import Lz4.Go.Block
 /-! # `next`
 
-It keeps its contract if `search16` and `search32`, which call the assembly, keep theirs. -/
+It keeps its contract if `hcNext16` and `hcNext32` keep theirs. -/
 open Go2Lean Std.WP
 namespace internal.lz4block
 set_option experimental.vcgen true
@@ -140,6 +140,8 @@ theorem hcTables.next.correct : hcTables.next.spec := by
   all_goals (try have W : (src.data.size : Int) ≤ 65536 := fits16 (⟪wide (T := UInt16) _ _⟫ : HcGo.Fits UInt16 _))
   all_goals first
     | assumption
+    | (show (0 : Int) ≤ 0; exact Int.le_refl 0)
+    | (show (0 : Int) < _; omega)
     | exact Option.some_ne_none _
     | exact (⟪sound _ _⟫).1
     | exact next_pre (by first | exact W | assumption) ⟪sound _ _⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫

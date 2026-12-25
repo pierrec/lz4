@@ -2,7 +2,7 @@ import Lz4.Go.HCLoop
 import Go2Lean.Proofs.Bits
 /-! # `CompressorHC.CompressBlock`
 
-It keeps its contract if `search16` and `search32`, which call the assembly, keep theirs. -/
+It keeps its contract if `hcNext16` and `hcNext32` keep theirs. -/
 open Go2Lean Std.WP
 namespace internal.lz4block
 set_option maxHeartbeats 64000000

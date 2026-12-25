@@ -244,7 +244,7 @@ theorem vars_next {start si low sn longest depth} (e : HPre w v src hash chain s
   obtain ⟨⟨k, hk, o⟩, keeps⟩ := d
   have kr : k ≤ room := by have := o.size; rwa [seqsOf_length] at this
   have lt := o.lt; dsimp only at lt
-  refine ⟨?_, by simp only [vars, nums_length], by simp only [vars, nums_length], by simp only [vars, seqsOf_length], by rw [nat_toInt] <;> omega, k, ?_, ?_⟩
+  refine ⟨?_, by simp only [vars, nums_length], by simp only [vars, nums_length], by simp only [vars, seqsOf_length], by rw [nat_toInt] <;> omega, k, by simpa only [vars, seqsOf_length] using kr, ?_, ?_⟩
   · refine keeps.same (by omega) (fun r hr x h1 h2 h => ?_) (fun x _ _ h => by unfold Call.Below at h; omega)
     have hx : Region.Contains ⟨src, slen⟩ x 1 := (contains_iff (by omega)).2 ⟨h1, h2⟩
     have stk (h : v.sp.toNat ≤ x.toNat ∧ x.toNat < v.sp.toNat + v.up + 104) : False := e.ks x ((contains_iff (by omega)).2 (by omega)) hx

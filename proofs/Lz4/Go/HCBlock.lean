@@ -179,7 +179,8 @@ theorem compressBlockHC.correct : compressBlockHC.spec := by
       | exact (⟪wide _ _⟫ : HcGo.Fits _ _)
       | with_reducible rfl
       | (rw [sub_zero64, len64]; omega)
-      | exact run_next R (lt64.2 (by rw [len64]; assumption)) (le64.2 ⟪_⟫) (by omega) ⟪_⟫ ⟪_⟫
+      -- `have` fails at once where there is no `R`. Without it, Lean takes 50 s to see that `run_next` does not fit.
+      | (have R := R; exact run_next R (lt64.2 (by rw [len64]; assumption)) (le64.2 ⟪_⟫) (by omega) ⟪_⟫ ⟪_⟫)
       | exact run_first V N (room' ⟪_⟫) (mt lt64.1 ⟪_⟫) (by omega) (by omega) ⟪_⟫ ⟪_⟫)
 go_spec compressBlockHC.correct
 /-! ### `CompressorHC.CompressBlock` -/

@@ -43,11 +43,11 @@ A proof is worth no more than the statement it proves. Lean checks everything el
 - What a block means: `Lz4/Spec/Block.lean`. A compressor's block is `Valid`, in `Lz4/Spec/Encode.lean`. `Enc.Valid.decode` proves that
   it decodes to `src`, so that file needs reading only for the format's rules about the end of a block.
 - That a Go call of an assembly function is a run of its machine code, with Go's values where the code looks for them:
-  `decodeBlock.IsAsm`, `compressBlockChunk.IsAsm` and `hcTables.next.IsAsm`, in `Lz4/Go/Trusted.lean`. From these, `decodeBlock.contract`,
-  `compressBlockChunk.contract` and `hcTables.next.contract` prove the contracts of the Go functions marked `//lean:trusted`, which
-  go2lean takes for axioms. So nobody has to compare those contracts with what is proved of the assembly, or read the contracts between
-  the two, in `Lz4/Spec/Go.lean`, `Lz4/Spec/HC.lean` and the rest of `Lz4/Contract.lean`. For HC, the last of the three also says what the
-  few lines of Go in `next` do.
+  `decodeBlock.IsAsm`, `compressBlockChunk.IsAsm`, `search16.IsAsm` and `search32.IsAsm`, in `Lz4/Go/Trusted.lean`. `search16` and
+  `search32` are one line of Go each, which calls `hcNext16` or `hcNext32` with pointers to the first elements of its slices. From
+  these, that file proves the contracts of the Go functions marked `//lean:trusted`, which go2lean takes for axioms. So nobody has to
+  compare those contracts with what is proved of the assembly, or read the contracts between the two, in `Lz4/Spec/Go.lean`,
+  `Lz4/Spec/HC.lean` and the rest of `Lz4/Contract.lean`.
 - Where a call finds Go's values: `FPre` in `Lz4/Contract.lean`, `Vars.At` in `Lz4/Go/Call.lean`, and `call` in each `Vg.lean`, which has an
   architecture's stack frame and arguments. They assume that no memory the function writes overlaps anything else that it is given, so
   `dst` overlaps neither `src` nor the dictionary, and that addresses are ones that an operating system gives a program: `dst` is

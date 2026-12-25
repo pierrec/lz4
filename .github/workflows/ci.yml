@@ -93,6 +93,15 @@ jobs:
             out=$(GOARCH=$arch go list -tags purego -f '{{if .SFiles}}{{.ImportPath}} {{.SFiles}}{{end}}' ./...)
             if [ -n "$out" ]; then echo "$arch: $out"; exit 1; fi
           done
+      - name: search16 and search32 are inlined
+        # Each is just within the compiler's budget. A call would slow down HC.
+        run: |
+          for arch in amd64 arm64; do
+            out=$(GOARCH=$arch go build -gcflags=-m ./internal/lz4block 2>&1)
+            for f in search16 search32; do
+              if ! grep -q "inlining call to $f" <<< "$out"; then echo "$arch: $f is not inlined"; exit 1; fi
+            done
+          done
       - name: nounsafe
         run: go test -tags nounsafe ./...
       - name: vet for macOS

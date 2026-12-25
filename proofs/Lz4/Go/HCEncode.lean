@@ -1,4 +1,4 @@
-import Lz4.Go.Block
+import Lz4.Go.HCNext
 /-! # HC, up to `encodeHC`: the Go functions that work on single matches, and the one that writes them -/
 open Go2Lean Std.WP
 namespace internal.lz4block
@@ -97,7 +97,7 @@ theorem finds_one {src : Slice UInt8} {seqs : Slice hcSeq} {n low longest nxt : 
   rw [show (Int64.toInt 0).toNat = 0 from rfl, getElem!_pos seqs.data 0 (by omega)]
   exact h
 theorem hcTables.longer.correct : hcTables.longer.spec := by
-  intro T _ _ _ t src seqs start si low sn longest depth
+  intro T _ _ _ _ t src seqs start si low sn longest depth
   vcgen [hcTables.longer]
   all_goals (try dsimp only at *)
   all_goals (try simp only [Lean.Order.meet_prop_eq_and] at *)
@@ -180,7 +180,6 @@ theorem measure_down {α : Type} {f : α → Nat} {a b : α} {m : Nat} (h : (Var
   rw [Variant.evalsBelow_ofMeasure_nat]; simpa using l
 
 /-! ### The match that it encodes -/
-def triple (s : hcSeq) : Int × Int × Int := (s.pos.toInt, s.mLen.toInt, s.offset.toInt)
 theorem cur {d src : Slice UInt8} {seqs : Slice hcSeq} {di an i a0 : Int64} {s : hcSeq}
     (T : ∀ k : Int, k = i.toInt → todo d src seqs di an (Int64.ofInt k) a0) (hi : 0 ≤ i.toInt ∧ i.toInt < seqs.data.size)
     (e : s = seqs.data[i.toInt.toNat]!) :

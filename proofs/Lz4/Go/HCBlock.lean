@@ -2,7 +2,7 @@ import Lz4.Go.HCLoop
 import Go2Lean.Proofs.Bits
 /-! # `CompressorHC.CompressBlock`
 
-It keeps its contract if `next`, which calls the assembly, keeps its own. -/
+It keeps its contract if `search16` and `search32`, which call the assembly, keep theirs. -/
 open Go2Lean Std.WP
 namespace internal.lz4block
 set_option maxHeartbeats 64000000
@@ -60,7 +60,7 @@ theorem usable_start {T : Type} [Inhabited T] [DecidableEq T] [GoInteger T] {t :
 theorem e10 : ((1 : Int64) = 0) = False := by decide
 theorem e01 : ((0 : Int64) = 1) = False := by decide
 theorem compressBlockHC.correct : compressBlockHC.spec := by
-  intro T _ _ _ t src dst level
+  intro T _ _ _ _ t src dst level
   vcgen [compressBlockHC, -Slice.set_spec, Slice.set_panics]
   each
     all_goals go_zeta

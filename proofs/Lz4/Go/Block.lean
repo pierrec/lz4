@@ -157,16 +157,15 @@ theorem compressChunk.correct : compressChunk.spec := by
   case vc7 => exact idx16 H
   case vc10 => subst_vars; exact idx32 H
   all_goals have s := ⟪_ ∧ ∀ k : Nat, (Slice.data (α := UInt16) _)[k]! = _⟫
-  case vc19 => exact holds_store H c s.1 s.2 (.inl rfl)
-  case vc23 => have h := ⟪chunked _ _ _ _ _ _ _ _ _ _ _ _⟫; exact chunked_of h s.1 rfl
-  all_goals have g := ⟪some _ = some (_ : Slice UInt32)⟫
-  all_goals cases g
-  all_goals have f := ⟪inUse = some _⟫
-  all_goals subst f
+  -- If inUse is not nil: 13 to 18.
+  all_goals (try (cases ⟪some _ = some (_ : Slice UInt32)⟫; have f := ⟪inUse = some _⟫; subst f))
   case vc13 => exact idx32 H
-  all_goals have s' := ⟪_ ∧ ∀ k : Nat, (Slice.data (α := UInt32) _)[k]! = _⟫
+  all_goals (try have s' := ⟪_ ∧ ∀ k : Nat, (Slice.data (α := UInt32) _)[k]! = _⟫)
   case vc14 => exact holds_store H c s.1 s.2 (.inr ⟨_, _, rfl, rfl, s'.1, bit_set s'.1 s'.2⟩)
   case vc18 => have h := ⟪chunked _ _ _ _ _ _ _ _ _ _ _ _⟫; exact chunked_of h s.1 (congrArg some s'.1)
+  -- If it is nil.
+  case vc19 => exact holds_store H c s.1 s.2 (.inl rfl)
+  case vc23 => have h := ⟪chunked _ _ _ _ _ _ _ _ _ _ _ _⟫; exact chunked_of h s.1 rfl
 go_spec compressChunk.correct
 
 /-! ### `compressBlockCore` -/

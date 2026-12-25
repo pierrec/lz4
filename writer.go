@@ -89,10 +89,20 @@ func (w *Writer) init() error {
 		return errDictIDWithoutDict
 	}
 	w.frame.InitW(w.src, w.num, w.legacy)
-	size := w.frame.BlockSizeIndex()
-	w.data = size.Get()
 	w.idx = 0
 	return w.frame.Descriptor.Write(w.frame, w.src)
+}
+
+// grow makes w.data hold n more bytes, or as many as are left of the block, so
+// that a short stream does not need a buffer for a whole one.
+func (w *Writer) grow(n int) {
+	size := w.frame.BlockSizeIndex()
+	if n = min(w.idx+n, size.Size()); n > len(w.data) {
+		data := size.GetFor(n)
+		copy(data, w.data[:w.idx])
+		lz4block.Put(w.data)
+		w.data = data
+	}
 }
 
 // Write compresses buf into the Writer destination. Data that does not fill a
@@ -121,7 +131,7 @@ func (w *Writer) Write(buf []byte) (n int, err error) {
 		return
 	}
 
-	zn := len(w.data)
+	zn := w.frame.BlockSizeIndex().Size()
 	for len(buf) > 0 {
 		if w.isNotConcurrent() && w.idx == 0 && len(buf) >= zn {
 			// Avoid a copy as there is enough data for a block.
@@ -133,12 +143,13 @@ func (w *Writer) Write(buf []byte) (n int, err error) {
 			continue
 		}
 		// Accumulate the data to be compressed.
+		w.grow(len(buf))
 		m := copy(w.data[w.idx:], buf)
 		n += m
 		w.idx += m
 		buf = buf[m:]
 
-		if w.idx < len(w.data) {
+		if w.idx < zn {
 			// Buffer not filled.
 			return
 		}
@@ -231,8 +242,7 @@ func (w *Writer) Flush() (err error) {
 			return err
 		}
 		if !w.isNotConcurrent() {
-			size := w.frame.Descriptor.Flags.BlockSizeIndex()
-			w.data = size.Get()
+			w.data = nil
 		}
 		w.idx = 0
 	}
@@ -298,6 +308,7 @@ func (w *Writer) ReadFrom(r io.Reader) (n int64, err error) {
 	}
 
 	size := w.frame.BlockSizeIndex()
+	w.grow(size.Size())
 	for {
 		var rn int
 		rn, err = readSourceBlock(r, w.data[w.idx:])

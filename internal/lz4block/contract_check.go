@@ -3,7 +3,6 @@
 package lz4block
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"runtime/debug"
@@ -12,9 +11,10 @@ import (
 
 // The lz4contract tag is for tests and fuzzers. With it, the Go code checks,
 // before each call into the assembly that proofs/ is about, what the proofs
-// assume of the call: FPre, EPre and HPre in proofs/Lz4/Contract.lean. Change
-// the two together. The one assumption that is not checked is that the stack
-// is apart from the buffers. contract_nocheck.go is for all other builds.
+// assume of the call and do not prove: where things are in memory, as in FPre,
+// EAt and HAt in proofs/Lz4/Contract.lean, but not that the stack is apart from
+// the buffers. For HC it also checks the numbers, because the proofs leave out
+// dictionaries. contract_nocheck.go is for all other builds.
 
 // violated ends the process, because recoverBlock turns a panic into an error.
 func violated(what string, args ...any) {
@@ -52,10 +52,7 @@ func checkDecode(dst, src, dict []byte) {
 	checkRegions("decodeBlock", []region{d}, regionOf(src), regionOf(dict))
 }
 
-func checkFast(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint32, si, stop, di, anchor int) {
-	if si < 0 || si >= stop || stop+mfLimit > len(src) || di < 0 || di > len(dst) || anchor < 0 || anchor > si {
-		violated("compressBlockChunk arguments", si, stop, di, anchor, len(src), len(dst))
-	}
+func checkFast(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint32) {
 	var use []uint32
 	if inUse != nil {
 		use = inUse[:]
@@ -63,19 +60,6 @@ func checkFast(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint3
 		if uintptr(unsafe.Pointer(inUse))-uintptr(unsafe.Pointer(table)) != 131072 {
 			violated("compressBlockChunk layout", unsafe.Pointer(table), unsafe.Pointer(inUse))
 		}
-	}
-	for h, p := range table {
-		if int(p) > si && (use == nil || use[h/32]>>(h%32)&1 != 0) {
-			violated("compressBlockChunk table", h, p, si)
-		}
-	}
-	// dst[:di] has to be whole sequences for src[:anchor]: with 5 literals
-	// after them, they are a block.
-	block := append(bytes.Clone(dst[:di]), 5<<4)
-	block = append(block, src[anchor:anchor+5]...)
-	out := make([]byte, anchor+5)
-	if n := decodeBlockGo(out, block, nil); n != len(out) || !bytes.Equal(out, src[:n]) {
-		violated("compressBlockChunk output so far", di, anchor, n)
 	}
 	checkRegions("compressBlockChunk", []region{regionOf(dst), regionOf(table[:]), regionOf(use)}, regionOf(src))
 }

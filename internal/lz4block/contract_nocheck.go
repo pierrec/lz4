@@ -6,8 +6,7 @@ package lz4block
 
 func checkDecode(dst, src, dict []byte) {}
 
-func checkFast(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint32, si, stop, di, anchor int) {
-}
+func checkFast(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint32) {}
 
 func checkHC[T hcPosition](t *hcTables[T], src []byte, seqs []hcSeq, from, si, low, sn, longest, depth int) {
 }

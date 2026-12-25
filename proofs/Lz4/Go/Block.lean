@@ -19,7 +19,7 @@ theorem checkDecode.correct : checkDecode.spec := by
   go_verify [checkDecode]
 go_spec checkDecode.correct
 theorem checkFast.correct : checkFast.spec := by
-  intro dst src table inUse si stop di anchor
+  intro dst src table inUse
   go_verify [checkFast]
 go_spec checkFast.correct
 

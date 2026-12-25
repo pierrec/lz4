@@ -44,7 +44,8 @@ for arch in('amd64','arm64'):
         open(out,'w').write(r.stdout); print('wrote',out,'from',asm)
 print('listings: up to date with the assembly')
 
-MODEL='internal/lz4block/lz4block_gen.lean'
+# The model of lz4block, and of the package with the errors that it returns.
+MODELS=['internal/lz4block/lz4block_gen.lean','internal/lz4errors/lz4errors_gen.lean']
 with tempfile.TemporaryDirectory() as T:
     subprocess.run(['go','build','-o',T+'/go2lean','./cmd/go2lean'],cwd='.lake/go2lean',check=True)
     models={}
@@ -54,9 +55,9 @@ with tempfile.TemporaryDirectory() as T:
         shutil.copy('../go.mod',f'{T}/{arch}/go.mod'); open(f'{T}/{arch}/lakefile.toml','w').write('[[lean_lib]]\nroots = [\n]\n')
         r=subprocess.run([T+'/go2lean','gen','./internal/lz4block'],cwd=f'{T}/{arch}',env=dict(os.environ,GOOS='linux',GOARCH=arch,CGO_ENABLED='0',GOFLAGS='-tags=lean'),capture_output=True,text=True)
         if r.returncode: die('go2lean:',(r.stdout+r.stderr)[-4000:])
-        models[arch]=open(f'{T}/{arch}/{MODEL}').read()
+        models[arch]=[open(f'{T}/{arch}/{m}').read() for m in MODELS]
     if models['amd64']!=models['arm64']: die('the Go code in internal/lz4block has another model on arm64 than on amd64')
-os.makedirs('.lake/model/'+os.path.dirname(MODEL),exist_ok=True); open('.lake/model/'+MODEL,'w').write(models['amd64'])
+for m,s in zip(MODELS,models['amd64']): os.makedirs('.lake/model/'+os.path.dirname(m),exist_ok=True); open('.lake/model/'+m,'w').write(s)
 print('model: up to date with the Go code')
 
 # Each function, and the size of its frame, with what arm64 saves there.
@@ -85,9 +86,9 @@ print('functions: all assembly is proved, but for',*(f'{n} ({", ".join(fns)})' f
 
 THEOREMS=[f'Lz4.{a}.{t}' for a in ('AMD64','ARM64') for t in ('Decode.decodeBlock_vg','Fast.compress_vg','HC.hcNext16_vg','HC.hcNext32_vg','Decode.decodeBlock_go','Fast.compress_go','HC.hcNext16_go','HC.hcNext32_go')]+[
   'Lz4.Hc.compressBlockHC_ok']
-# The theorems about the Go code, and the functions whose contracts they trust.
-GO={'UncompressBlock':['decodeBlock','errShortBuffer'],'Compressor.CompressBlock':['compressBlockChunk','errShortBuffer']}
-TRUST={t:{'propext','Classical.choice','Quot.sound'} for t in THEOREMS}|{f'internal.lz4block.{f}.correct':{'propext','Classical.choice','Quot.sound',*(f'internal.lz4block.{t}.trusted' for t in ts)} for f,ts in GO.items()}
+# The theorems about the Go code, and the function in assembly whose contract each trusts.
+GO={'UncompressBlock':'decodeBlock','Compressor.CompressBlock':'compressBlockChunk'}
+TRUST={t:{'propext','Classical.choice','Quot.sound'} for t in THEOREMS}|{f'internal.lz4block.{f}.correct':{'propext','Classical.choice','Quot.sound',f'internal.lz4block.{t}.trusted'} for f,t in GO.items()}
 for p,_,fs in os.walk('Lz4'):
     for f in fs:
         if f.endswith('.lean') and re.search(r'\b(sorry|admit|native_decide|axiom|unsafe|implemented_by|extern|skipKernelTC)\b',open(os.path.join(p,f)).read()): die('not allowed in a proof:',os.path.join(p,f))
@@ -100,7 +101,7 @@ ax=dict(re.findall(r"'([\w.]+)' depends on axioms: \[([^\]]*)\]",out))
 for t in TRUST:
     if t not in ax: die('no report of the axioms of',t)
     if set(re.split(r',\s*',ax[t]))-TRUST[t]: die(t,'depends on',ax[t])
-mods=sorted(os.path.join(p,f)[:-5].replace(os.sep,'.') for p,_,fs in os.walk('Lz4') for f in fs if f.endswith('.lean'))+[MODEL[:-5].replace('/','.')]
+mods=sorted(os.path.join(p,f)[:-5].replace(os.sep,'.') for p,_,fs in os.walk('Lz4') for f in fs if f.endswith('.lean'))+[m[:-5].replace('/','.') for m in MODELS]
 # One process for each, as one for all of them needs over 6 GB of memory.
 with concurrent.futures.ThreadPoolExecutor(min(4,len(os.sched_getaffinity(0)))) as ex:
     for m,r in zip(mods,ex.map(lambda m:subprocess.run(['lake','env','leanchecker',m],capture_output=True,text=True),mods)):
@@ -123,5 +124,5 @@ with tempfile.TemporaryDirectory() as T:
             try: l,n=match.match(A,match.listing(f'{T}/{arch.capitalize()}.{fn}'),code,frame,memmove)
             except match.Mismatch as e: die(arch,fn,'is not the proved listing:',*e.args)
             print(f'machine code: {arch} {fn}, {l} labels and {n} instructions, with padding, agree')
-for f,ts in GO.items(): print(f'Go code: {f}, which trusts the contracts of',' and '.join(ts))
+for f,t in GO.items(): print(f'Go code: {f}, which trusts the contract of {t}')
 print('ok')

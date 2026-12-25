@@ -57,7 +57,7 @@ A proof is worth no more than the statement it proves. Lean checks everything el
 - That the Go code does what go2lean's model of it says. `check.py` fetches go2lean at the commit that it names, from a fork that has
   changes on their way to go2lean.
 - That the contract of an assembly function in its Go comment, marked `//lean:trusted`, is the one proved of it. Both are the same
-  definition: `Decoded`, or `Vars.Ok` and `Vars.Chunk`, in `Lz4/Spec/Go.lean`. `errShortBuffer`, which returns an error, is trusted too.
+  definition: `Decoded`, or `Vars.Ok` and `Vars.Chunk`, in `Lz4/Spec/Go.lean`.
 - The copy in Lean of HC's Go code, `Lz4/Go/HC.lean`. Nothing checks it when the Go code changes.
 
 go2lean's model has no addresses, so where Go's objects are, and that nothing overlaps what the assembly writes, is not proved of the

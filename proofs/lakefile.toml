@@ -10,7 +10,7 @@ path = ".lake/go2lean/lean"
 [[lean_lib]]
 name = "Model"
 srcDir = ".lake/model"
-roots = ["internal.lz4block.lz4block_gen"]
+roots = ["internal.lz4block.lz4block_gen", "internal.lz4errors.lz4errors_gen"]
 leanOptions = { autoImplicit = false, experimental.vcgen = true, experimental.intrinsic = true }
 
 [[lean_lib]]

@@ -69,10 +69,13 @@ theorem UncompressBlock.correct : UncompressBlock.spec := by
   vcgen [UncompressBlock]
   all_goals go_auto
   case vc1 _ e => simp only [stands, size_of_len e, ite_true]
-  case vc2 _ e _ _ _ _ _ _ d l => exact (decoded_cases d fun z => e (len_of_size z)).1 (by simpa using le64.1 l)
-  case vc4 _ e _ _ _ _ _ _ d l _ _ _ =>
-    refine (decoded_cases d fun z => e (len_of_size z)).2 ?_
-    have := mt le64.2 l
+  all_goals have r := decoded_cases ⟪decoded _ _ _ _ _ _ _⟫ fun z => ⟪¬ _ = _⟫ (len_of_size z)
+  case vc2 =>
+    have l := le64.1 ⟪_ ≤ _⟫
+    exact r.1 (by simpa using l)
+  case vc4 =>
+    refine r.2 ?_
+    have := mt le64.2 ⟪¬ _ ≤ _⟫
     simp at this ⊢; omega
 go_spec UncompressBlock.correct
 

@@ -33,7 +33,7 @@ const (
 
 func recoverBlock(e *error) {
 	if r := recover(); r != nil && *e == nil {
-		*e = errShortBuffer()
+		*e = lz4errors.ErrInvalidSourceShortBuffer
 	}
 }
 
@@ -61,12 +61,8 @@ func UncompressBlock(src, dst, dict []byte) (int, error) {
 	if di := decodeBlock(dst, src, dict); di >= 0 {
 		return di, nil
 	}
-	return 0, errShortBuffer()
+	return 0, lz4errors.ErrInvalidSourceShortBuffer
 }
-
-//lean:trusted
-//lean:ensures result != nil
-func errShortBuffer() error { return lz4errors.ErrInvalidSourceShortBuffer }
 
 type Compressor struct {
 	// Offsets are at most 64kiB, so we can store only the lower 16 bits of
@@ -139,7 +135,7 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 		c.reset()
 		di, anchor = compressBlockCore(dst, src, &c.table, &c.inUse)
 		if di < 0 {
-			return 0, errShortBuffer()
+			return 0, lz4errors.ErrInvalidSourceShortBuffer
 		}
 	}
 
@@ -150,7 +146,7 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 
 	// Last literals.
 	if di >= len(dst) {
-		return 0, errShortBuffer()
+		return 0, lz4errors.ErrInvalidSourceShortBuffer
 	}
 	lLen := len(src) - anchor
 	if lLen < 0xF {
@@ -165,7 +161,7 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 			di++
 		}
 		if di >= len(dst) {
-			return 0, errShortBuffer()
+			return 0, lz4errors.ErrInvalidSourceShortBuffer
 		}
 		dst[di] = byte(lLen)
 	}
@@ -177,7 +173,7 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 		return 0, nil
 	}
 	if di+len(src)-anchor > len(dst) {
-		return 0, errShortBuffer()
+		return 0, lz4errors.ErrInvalidSourceShortBuffer
 	}
 	di += copy(dst[di:di+len(src)-anchor], src[anchor:])
 	return di, nil
@@ -640,7 +636,7 @@ func (c *CompressorHC) CompressBlock(src, dst []byte, depth CompressionLevel) (i
 	}
 	if int64(len(src)) > math.MaxInt32 {
 		// Positions are stored as int32.
-		return 0, errShortBuffer()
+		return 0, lz4errors.ErrInvalidSourceShortBuffer
 	}
 	if c.large == nil {
 		c.large = new(hcTables[int32])

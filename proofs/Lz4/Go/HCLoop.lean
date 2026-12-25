@@ -1,3 +1,4 @@
+import Lean.Elab.Parallel
 import Lz4.Go.HCEncode
 /-! # HC: the steps of the loop that chooses between matches -/
 open Go2Lean Std.WP
@@ -285,25 +286,43 @@ elab "split_ands" : tactic => do
     let (_, g) ← g.assertHypotheses hs
     g.tryClearMany old
   evalTactic (← `(tactic| go_split_ands))
+open Lean Meta in
+/-- `e`, with its proof in place of each lemma that `env` lacks. -/
+partial def inlineNew (env : Environment) (e : Expr) : MetaM Expr := do
+  if e.getUsedConstants.all (env.contains ·) then return e
+  let now ← getEnv
+  inlineNew env <| e.replace fun
+    | .const n us => if env.contains n then none else (now.find? n).bind fun c => (c.value? (allowOpaque := true)).map (·.instantiateLevelParams c.levelParams us)
+    | _ => none
 open Lean Elab Tactic Meta in
-/-- `each t` proves each goal with `t`, as a lemma of its own, and then forgets how. All of them at once need 11 GB. -/
+/-- `each t` proves each goal with `t`, as a lemma of its own, and then forgets how. All of them at once need 11 GB.
+It runs four tasks, on any number of processors, because each needs memory. -/
 elab "each " t:tacticSeq : tactic => withEnableInfoTree false do
-  let mut failed := false
-  for g in ← getUnsolvedGoals do
-    let s ← saveState
+  let env ← getEnv
+  let gs := (← getUnsolvedGoals).toArray
+  let prove (g : MVarId) : TacticM Closure.MkValueTypeClosureResult := do
     setGoals [g]
-    evalTactic t
+    withoutRecover (evalTactic t)
     let left ← getUnsolvedGoals
-    unless left.isEmpty do
-      Term.reportUnsolvedGoals left; failed := true
-      continue
-    let p ← g.withContext do mkAuxTheorem (← instantiateMVars (← g.getType)) (← instantiateMVars (mkMVar g))
-    let env ← getEnv
-    let log ← Core.getMessageLog
-    s.restore
-    setEnv env
-    Core.setMessageLog log
-    g.assign p
+    unless left.isEmpty do throwError "unsolved goals\n{goalsToMessageData left}"
+    -- The other tasks, and what follows, do not see the lemmas that `t` made.
+    g.withContext do Closure.mkValueTypeClosure (← instantiateMVars (← g.getType)) (← inlineNew env (← instantiateMVars (mkMVar g))) false
+  let done ← TacticM.par' <| (List.range 4).map fun k => do
+    let s ← saveState
+    let mut out := []
+    for i in [k:gs.size:4] do
+      let r ← try Except.ok <$> prove gs[i]! catch e => pure (.error e)
+      out := (gs[i]!, r) :: out
+      s.restore
+    return out
+  let mut failed := false
+  for d in done do
+    match d with
+    | .error e => logException e; failed := true -- It ran out of heartbeats, for example.
+    | .ok d => for (g, r) in d do
+      match r with
+      | .ok v => g.assign (mkAppN (mkConst (← mkAuxLemma v.levelParams.toList v.type v.value) v.levelArgs.toList) v.exprArgs)
+      | .error e => logException e; failed := true
   if failed then throwAbortTactic
   setGoals []
 open Lean Elab Tactic Meta in

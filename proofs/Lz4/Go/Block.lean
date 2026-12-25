@@ -29,6 +29,7 @@ theorem sub64 {a b : Int64} (h : -2 ^ 63 ≤ a.toInt - b.toInt) (h' : a.toInt - 
   rw [Int64.toInt_sub]; exact Int.bmod_eq_of_le (by simp; omega) (by simp; omega)
 theorem lt64 {a b : Int64} : a < b ↔ a.toInt < b.toInt := Int64.lt_iff_toInt_lt
 theorem le64 {a b : Int64} : a ≤ b ↔ a.toInt ≤ b.toInt := Int64.le_iff_toInt_le
+theorem zero64 : (0 : Int64).toInt = 0 := rfl
 theorem len64 (s : Slice UInt8) : s.len.toInt = s.data.size := Slice.toInt_len s
 
 theorem CompressBlockBound.correct : CompressBlockBound.spec := by
@@ -81,10 +82,8 @@ go_spec UncompressBlock.correct
 
 /-! ### `reset` -/
 theorem zeros_size : (Slice.ofList (List.replicate 2048 (0 : UInt32))).data.size = 2048 := Slice.ofList_replicate_data_size _ _ _
-theorem zeros_at (i : Nat) : (Slice.ofList (List.replicate 2048 (0 : UInt32))).data.getD i 0 = 0 := by
-  rw [show (Slice.ofList (List.replicate 2048 (0 : UInt32))).data.getD i 0 = (Slice.ofList (List.replicate 2048 (0 : UInt32))).data[i]! from Array.getElem!_eq_getD.symm,
-    Slice.ofList_replicate_getElem!]
-  split <;> rfl
+theorem zeros_at (i : Nat) : (Slice.ofList (List.replicate 2048 (0 : UInt32))).data[i]! = 0 := by
+  rw [Slice.ofList_replicate_getElem!]; split <;> rfl
 theorem Compressor.reset.correct : Compressor.reset.spec := by
   intro c
   vcgen [Compressor.reset]
@@ -199,7 +198,7 @@ theorem chunk_holds (h : chunked dst src t u dst' src' t' u' stop si di anchor) 
   rw [Bridge.bytes_inj h.2.same]; simpa only [vars, bytes_len] using h2
 theorem holds_valid (h : holds dst src t u si di anchor) : valid dst src di anchor :=
   ⟨h.2.inv.seqs, by simpa only [vars, bytes_len] using h.2.dile, h.2.anchor0⟩
-theorem holds_start (z : sized t u) (h : unset u ∨ ∀ i, i < 65536 → (t.getD default).data.getD i 0 = 0) : holds dst src t u 0 0 0 := by
+theorem holds_start (z : sized t u) (h : unset u ∨ ∀ i, i < 65536 → (t.getD default).data[i]! = 0) : holds dst src t u 0 0 0 := by
   obtain ⟨n, z1, z2⟩ := z
   obtain ⟨v, rfl⟩ := Option.ne_none_iff_exists'.1 n
   exact ⟨by simp, Bridge.ok_zero z1 z2 (h.elim .inr .inl)⟩
@@ -211,10 +210,8 @@ theorem ev_below {α : Type} (f : α → Nat) (a : α) (n : Nat) (s : World) : (
   simp [Variant.evalsBelow_ofMeasure_nat]
 macro "tidy" : tactic => `(tactic| (
   all_goals go_zeta
-  all_goals (try dsimp only at *)
   all_goals (try simp only [Lean.Order.meet_apply, Lean.Order.meet_prop_eq_and, ev_to, ev_below, Lean.Order.CompleteLattice.ofProp_apply, Lean.Order.CompleteLattice.ofProp_prop_eq,
       same, reduceCtorEq, eq_self, Bool.false_eq_true, not_true_eq_false, not_false_eq_true, false_implies, true_implies, implies_true, true_and, and_true, Slice.size, cast_nat] at *)
-  all_goals (try intros)
   all_goals (repeat' with_reducible apply And.intro)
   all_goals (try intros)
   all_goals go_split_ands
@@ -236,9 +233,9 @@ theorem next_stop {src : Slice UInt8} {si : Int64} (h : 14 < (src.data.size : In
     rw [e] at m ⊢; omega
 
 theorem pos64 {x : Int64} (h : 0 ≤ x) : 0 ≤ x.toInt := by simpa using le64.1 h
-theorem compressChunks.correct : compressChunks.spec := by
-  intro dst src table inUse si di anchor
-  vcgen [compressChunks]
+set_option hygiene false in
+/-- The loop that `compressChunks` and `compressBlockCore` share. -/
+macro "chunk_loop" : tactic => `(tactic| (
   tidy
   all_goals (try with_reducible assumption)
   all_goals (try with_reducible rfl)
@@ -267,7 +264,11 @@ theorem compressChunks.correct : compressChunks.spec := by
   all_goals (try (exact K.2.2.1; done))
   all_goals (try (exact K.2.2.2.trans ⟪_ ↔ _⟫; done))
   all_goals (try (exact chunk_short C ⟪_⟫; done))
-  all_goals (try (have := chunk_holds C ⟪_⟫; exact ⟨this.1, this.2.2⟩; done))
+  all_goals (try (have := chunk_holds C ⟪_⟫; exact ⟨this.1, this.2.2⟩; done))))
+theorem compressChunks.correct : compressChunks.spec := by
+  intro dst src table inUse si di anchor
+  vcgen [compressChunks]
+  chunk_loop
 go_spec compressChunks.correct
 
 theorem unset_ne {u : Option (Slice UInt32)} (h : unset u) : u ≠ none := by obtain ⟨_, rfl, _⟩ := h; simp
@@ -277,48 +278,17 @@ theorem small_len {src : Slice UInt8} (h : (262144 : Int64) ≤ src.len) : 26214
 theorem compressBlockCore.correct : compressBlockCore.spec := by
   intro dst src table inUse
   vcgen [compressBlockCore]
-  tidy
-  all_goals (try with_reducible assumption)
-  all_goals (try with_reducible rfl)
-  all_goals (try with_reducible exact (‹_ → _› : _ → _) ‹_›)
-  all_goals (try (have z := ⟪14 < ((Slice.data (α := UInt8) _).size : Int)⟫; have z' := ⟪((Slice.data (α := UInt8) _).size : Int) < 281474976710656⟫))
-  all_goals (try have d0 := pos64 ⟪(0 : Int64) ≤ _⟫)
-  all_goals (try have H := (⟪0 ≤ Int64.toInt _ → holds _ _ _ _ _ _ _ ∧ _⟫) d0)
-  all_goals (try have N := next_stop z z' H.1.2.si0 ⟪_ < Slice.len _ - 14⟫)
-  all_goals (try (
-    have C := ⟪chunked _ _ _ _ _ _ _ _ _ _ _ _⟫
-    have K := chunk_keeps C ⟪sized _ _⟫))
-  all_goals (try (exact holds_valid (⟪0 ≤ Int64.toInt _ → holds _ _ _ _ _ _ _ ∧ _⟫ ⟪0 ≤ Int64.toInt _⟫).1; done))
-  all_goals (try (exact H.1; done))
-  all_goals (try (with_reducible exact N.1; done))
-  all_goals (try (with_reducible exact N.2; done))
-  all_goals (try (
-    have l := lt64.1 ⟪_ < Slice.len _ - 14⟫
-    simp only [rest]
-    rw [ite_eq_right (Int.not_lt.2 d0)]
-    split
-    · omega
-    · next d => have := chunk_holds C (Int.not_lt.1 d); omega
-    done))
-  all_goals (try (rw [K.1]; assumption; done))
-  all_goals (try (exact K.2.1; done))
-  all_goals (try (exact K.2.2.1; done))
-  all_goals (try (exact K.2.2.2.trans ⟪_ ↔ _⟫; done))
-  all_goals (try (exact chunk_short C ⟪_⟫; done))
-  all_goals (try (have := chunk_holds C ⟪_⟫; exact ⟨this.1, this.2.2⟩; done))
-  all_goals (try with_reducible assumption)
-  all_goals (try with_reducible rfl)
+  chunk_loop
   all_goals (try (have L := small_len ⟪(262144 : Int64) ≤ _⟫))
   all_goals (try (
     have C := ⟪chunked _ _ _ _ _ _ _ _ _ _ _ _⟫
     have K := chunk_keeps C ⟪sized _ _⟫
     obtain ⟨K1, K2, K3, K4⟩ := K
     subst K2))
-  all_goals (try with_reducible assumption)
   all_goals (try (exact holds_start ⟪_⟫ (.inl ⟪unset _⟫); done))
-  all_goals (try (exact ⟨holds_start ⟪_⟫ (.inl ⟪unset _⟫), by show (0 : Int) ≤ _; omega⟩; done))
+  all_goals (try (exact ⟨holds_start ⟪_⟫ (.inl ⟪unset _⟫), by rw [zero64]; omega⟩; done))
   all_goals (try (decide; done))
-  all_goals (try (show (2048 : Int) + 14 ≤ _; omega; done))
+  all_goals (try (rw [show (2048 : Int64).toInt = 2048 from rfl]; omega; done))
   all_goals (try (exfalso; exact absurd ⟪Int64.toInt 0 < 0⟫ (by decide)))
   all_goals (try have U := unset_ne ⟪unset _⟫)
   all_goals (try (exact K3.1; done))
@@ -327,19 +297,12 @@ theorem compressBlockCore.correct : compressBlockCore.spec := by
     have z : r_1.data.size = 65536 := by rw [show r_1.data.size = _ from ‹_›]; exact K3.2.1
     refine holds_start ⟨by simp, z, fun _ h => by cases h⟩ (.inr fun i hi => ?_)
     have := (⟪∀ k : Nat, k < _ → (Slice.data (α := UInt16) _)[k]! = 0⟫) i (by have := K3.2.1; simp only [Option.getD_some'] at this; omega)
-    rwa [Array.getElem!_eq_getD] at this
+    exact this
     done))
-  all_goals (try (show (0 : Int) ≤ _; omega; done))
+  all_goals (try (rw [zero64]; omega; done))
   all_goals (try (omega; done))
-  all_goals (try (first | assumption | rfl; done))
   all_goals (try (exact sized_mix ⟪sized _ _⟫ K3; done))
-  all_goals (try (exact fun e => U (K4.1 e); done))
-  all_goals (try (exact fun e => U (K4.1 (⟪_ = none ↔ _ = none⟫.1 e)); done))
   all_goals (try (exact fun e => U (⟪_ = none ↔ _ = none⟫.1 e); done))
-  all_goals (try (exact (chunk_holds C ⟪_⟫).1; done))
-  all_goals (try (exact (chunk_holds C ⟪_⟫).2.2; done))
-  all_goals (try (exact (⟪Int64.toInt _ < 0 → _⟫) ⟪_⟫; done))
-  all_goals (try (exact (⟪0 ≤ Int64.toInt _ → _⟫) ⟪_⟫; done))
 go_spec compressBlockCore.correct
 
 /-! ### What the steps of `CompressBlock` do -/
@@ -382,10 +345,9 @@ theorem lit_len (v : valid d src n an) (z : (src.data.size : Int) < 281474976710
   have := v.1.le; rw [bytes_len] at this; have := v.2.2
   exact ⟨by rw [sub64, len64] <;> rw [len64] <;> omega, by omega⟩
 
-theorem heads_small (v : valid d src n an) (n0 : 0 ≤ n.toInt) (h : ¬ d.len ≤ n) (l : src.len - an < 15) (z : (src.data.size : Int) < 281474976710656)
-    (z' : (d.data.size : Int) < 281474976710656)
-    (e : a.data.size = d.data.size) (s : ∀ k : Nat, a.data[k]! = if k = n.toInt.toNat then conv ((src.len - an) <<< 4) else d.data[k]!) :
-    heads a src (n + 1) an := by
+theorem heads_small (v : valid d src n an) (n0 : 0 ≤ n.toInt) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656)
+    (l : src.len - an < 15) (h : ¬ d.len ≤ n) (s : ∀ k : Nat, a.data[k]! = if k = n.toInt.toNat then conv ((src.len - an) <<< 4) else d.data[k]!)
+    (e : a.data.size = d.data.size) : heads a src (n + 1) an := by
   have ⟨L, le⟩ := lit_len v z; have h := room h
   have l : (src.len - an).toInt < 15 := lt64.1 l
   have a0 := v.2.2
@@ -395,14 +357,13 @@ theorem heads_small (v : valid d src n an) (n0 : 0 ≤ n.toInt) (h : ¬ d.len �
     show ((src.data.size : Int) - an.toInt).toNat = (bytes src).length - an.toInt.toNat by rw [bytes_len]; omega]
   exact Bridge.headed_small v.1 rfl (by rw [bytes_len]; omega) (by rw [bytes_len]; omega)
 
-theorem heads_run (v : run d src n an left) (h : ¬ d.len ≤ n) (l : True → ¬ (255 ≤ left ∧ n < d.len)) (z' : (d.data.size : Int) < 281474976710656)
-    (e : a.data.size = d.data.size) (s : ∀ k : Nat, a.data[k]! = if k = n.toInt.toNat then conv left else d.data[k]!) :
-    heads a src (n + 1) an := by
+theorem heads_run (v : run d src n an left) (z' : (d.data.size : Int) < 281474976710656) (l : ¬ (255 ≤ left ∧ n < d.len)) (h : ¬ d.len ≤ n)
+    (s : ∀ k : Nat, a.data[k]! = if k = n.toInt.toNat then conv left else d.data[k]!) (e : a.data.size = d.data.size) : heads a src (n + 1) an := by
   have h := room h
   have ⟨n0, a0, l0, _⟩ := v
   have l : left.toInt < 255 := by
     apply Int.not_le.1; intro c
-    exact l trivial ⟨le64.2 c, lt64.2 (by rw [len64]; exact h)⟩
+    exact l ⟨le64.2 c, lt64.2 (by rw [len64]; exact h)⟩
   have n1 : (n + 1).toInt = n.toInt + 1 := add64 (by simp; omega) (by simp; omega)
   refine ⟨by omega, a0, ?_⟩
   rw [bytes_set e s, byte_small l0 (by omega), n1, show (n.toInt + 1).toNat = n.toInt.toNat + 1 by omega]
@@ -428,14 +389,13 @@ theorem run_first (v : valid d src n an) (n0 : 0 ≤ n.toInt) (h : ¬ d.len ≤ 
 
 theorem run_next (v : run d src n an left) (h : n < d.len) (l : 255 ≤ left) (z' : (d.data.size : Int) < 281474976710656)
     (e : a.data.size = d.data.size) (s : ∀ k : Nat, a.data[k]! = if k = n.toInt.toNat then 255 else d.data[k]!) :
-    run a src (n + 1) an (left - 255) ∧ (left - 255).toInt.toNat < left.toInt.toNat := by
+    run a src (n + 1) an (left - 255) := by
   have h := lt64.1 h; rw [len64] at h
   have l : 255 ≤ left.toInt := le64.1 l
   have ⟨n0, a0, l0, _⟩ := v
   have n1 : (n + 1).toInt = n.toInt + 1 := add64 (by simp; omega) (by simp; omega)
   have hi := left.toInt_lt
   have l1 : (left - 255).toInt = left.toInt - 255 := sub64 (by simp; omega) (by simp; omega)
-  refine ⟨?_, by omega⟩
   show Run _ _ _ _ _
   rw [bytes_set e s, n1, l1]
   exact Bridge.run_step v (by rw [bytes_len]; exact h) l
@@ -456,57 +416,39 @@ theorem short_heads (v : heads d src n an) (z : (src.data.size : Int) < 28147497
 theorem fits (v : heads d src n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656)
     (h : ¬ d.len < n + src.len - an) : n.toInt + src.data.size - an.toInt ≤ d.data.size := by
   have h := mt lt64.2 h; rw [len64, end_len v z z'] at h; omega
-/-- `d` is `d0` with `src[an:]` copied to `n`. -/
-def copied (d d0 src : Slice UInt8) (n an : Int64) : Prop := d.data.size = d0.data.size ∧
-  ∀ k : Nat, d.data[k]! = if n.toInt.toNat ≤ k ∧ k < n.toInt.toNat + (src.data.size - an.toInt.toNat) then src.data[an.toInt.toNat + k - n.toInt.toNat]! else d0.data[k]!
-/-- What `copy(dst[di:di+len(src)-anchor], src[anchor:])` does, from its parts. -/
-theorem copied_of {part tail r : Slice UInt8} {hi : Int64} (v : heads d src n an) (hh : hi.toInt = n.toInt + src.data.size - an.toInt)
-    (pz : (part.data.size : Int) = hi.toInt - n.toInt) (tz : (tail.data.size : Int) = src.len.toInt - an.toInt)
+/-- After `copy(dst[di:di+len(src)-anchor], src[anchor:])`, from its parts. -/
+theorem block_end {part tail r : Slice UInt8} (v : heads d src n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656)
+    (n1 : 0 < n.toInt) (h : ¬ d.len < n + src.len - an)
+    (pz : (part.data.size : Int) = (n + src.len - an).toInt - n.toInt) (tz : (tail.data.size : Int) = src.len.toInt - an.toInt)
+    (hi : i.toInt = (min part.data.size tail.data.size : Nat))
     (tv : ∀ k : Nat, k < tail.data.size → tail.data[k]! = src.data[an.toInt.toNat + k]!)
     (rv : ∀ k : Nat, k < part.data.size → r.data[k]! = if k < tail.data.size then tail.data[k]! else part.data[k]!)
-    (az : a.data.size = d.data.size) (av : ∀ k : Nat, a.data[k]! = if n.toInt.toNat ≤ k ∧ k < hi.toInt.toNat then r.data[k - n.toInt.toNat]! else d.data[k]!) :
-    copied a d src n an := by
-  have := heads_sizes v; have := v.1; have := v.2.1
-  rw [len64] at tz
-  refine ⟨az, fun k => ?_⟩
-  rw [av]
-  by_cases c : n.toInt.toNat ≤ k ∧ k < hi.toInt.toNat
-  · rw [ite_eq_left c, ite_eq_left (by omega), rv _ (by omega), ite_eq_left (by omega), tv _ (by omega)]; congr 1; omega
-  · rw [ite_eq_right c, ite_eq_right (by omega)]
-theorem block_end (v : heads d src n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656)
-    (h : ¬ d.len < n + src.len - an) (hi : i.toInt = src.data.size - an.toInt) (c : copied a d src n an) (n1 : 0 < n.toInt) :
-    block a src (n + i) ∧ 0 < (n + i).toInt := by
+    (av : ∀ k : Nat, a.data[k]! = if n.toInt.toNat ≤ k ∧ k < (n + src.len - an).toInt.toNat then r.data[k - n.toInt.toNat]! else d.data[k]!)
+    (az : a.data.size = d.data.size) : block a src (n + i) ∧ 0 < (n + i).toInt := by
   have f := fits v z z' h; have ⟨s1, s2⟩ := heads_sizes v; have a0 := v.2.1
+  rw [len64] at tz; rw [end_len v z z'] at pz av
+  have hi : i.toInt = src.data.size - an.toInt := by omega
   have e : (n + i).toInt = n.toInt + (src.data.size - an.toInt) := by rw [add64, hi] <;> rw [hi] <;> omega
-  refine ⟨⟨?_, by rw [e, c.1]; omega⟩, by omega⟩
+  refine ⟨⟨?_, by rw [e, az]; omega⟩, by omega⟩
   rw [e, show (n.toInt + (src.data.size - an.toInt)).toNat = n.toInt.toNat + ((bytes src).length - an.toInt.toNat) by rw [bytes_len]; omega]
   apply Bridge.headed_block v.2.2
   rw [bytes_len]
-  exact Bridge.bytes_copied c.1 (by omega) (by omega) c.2
+  refine Bridge.bytes_copied az (by omega) (by omega) fun k => ?_
+  rw [av]
+  by_cases c : n.toInt.toNat ≤ k ∧ k < (n.toInt + src.data.size - an.toInt).toNat
+  · rw [ite_eq_left c, ite_eq_left (by omega), rv _ (by omega), ite_eq_left (by omega), tv _ (by omega)]; congr 1; omega
+  · rw [ite_eq_right c, ite_eq_right (by omega)]
 theorem valid_zero : valid d src 0 0 := ⟨by simpa using Lz4.Enc.Seqs.nil, Int.natCast_nonneg _, by decide⟩
-
-/-! ### The three ways to return -/
-theorem ret_nil {A B C S : Prop} (h : A) (s : S) : A ∧ (0 < Int64.toInt 0 → B) ∧ (False ∨ C → S) := ⟨h, fun x => absurd x (by decide), fun _ => s⟩
-theorem ret_err {A B C X S : Prop} (h : A) (s : S) : A ∧ (False ∧ X → B) ∧ (C → S) := ⟨h, fun x => x.1.elim, fun _ => s⟩
-theorem ret_block {A B S : Prop} {m : Int} (h : A) (s : B ∧ 0 < m) : A ∧ (0 < m → B) ∧ (False ∨ m ≤ 0 → S) :=
-  ⟨h, fun _ => s.1, fun x => absurd s.2 (Int.not_lt.2 (x.resolve_left id))⟩
 
 /-! ### `CompressBlock` -/
 section
-variable {d d0 dst a src part tail r : Slice UInt8} {n an x left i hi : Int64} {t : Option (Slice UInt16)} {u : Option (Slice UInt32)}
+variable {d src : Slice UInt8} {n an left : Int64} {t : Option (Slice UInt16)} {u : Option (Slice UInt32)}
 theorem ready_of (S : sized t u) (h : ¬ u = none) {dict : Slice UInt8} {dd : Option dictData} :
     ready (some { table := t.getD default, inUse := u.getD default, dict := dict, dictData := dd }) := by
   obtain ⟨w, rfl⟩ := Option.ne_none_iff_exists'.1 h
   exact ⟨by simp, S.2.1, S.2.2 w rfl⟩
 theorem sized_of {c : Compressor} (h : ready (some c)) : sized (some c.table) (some c.inUse) :=
   ⟨by simp, h.2.1, fun u e => by cases e; exact h.2.2⟩
-/-- After the last byte of the length of the literals. -/
-theorem heads_small' (v : valid d src n an) (n0 : 0 ≤ n.toInt) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656)
-    (l : src.len - an < 15) (h : ¬ d.len ≤ n) (s : ∀ k : Nat, a.data[k]! = if k = n.toInt.toNat then conv ((src.len - an) <<< 4) else d.data[k]!)
-    (e : a.data.size = d.data.size) : heads a src (n + 1) an := heads_small v n0 h l z z' e s
-theorem heads_run' (v : run d src n an left) (z' : (d.data.size : Int) < 281474976710656) (l : ¬ (255 ≤ left ∧ n < d.len)) (h : ¬ d.len ≤ n)
-    (s : ∀ k : Nat, a.data[k]! = if k = n.toInt.toNat then conv left else d.data[k]!) (e : a.data.size = d.data.size) : heads a src (n + 1) an :=
-  heads_run v h (fun _ => l) z' e s
 theorem heads_bounds (v : heads d src n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656) :
     0 ≤ n.toInt ∧ 0 ≤ an.toInt ∧ an.toInt ≤ src.len.toInt ∧ (n + src.len - an).toInt = n.toInt + src.data.size - an.toInt ∧ n.toInt ≤ (n + src.len - an).toInt := by
   have := heads_sizes v; have e := end_len v z z'
@@ -519,18 +461,6 @@ theorem left_down (l : 255 ≤ left) : (left - 255).toInt.toNat < left.toInt.toN
 theorem succ_pos (n0 : 0 ≤ n.toInt) (h : ¬ d.len ≤ n) (z' : (d.data.size : Int) < 281474976710656) : 0 < (n + 1).toInt := by
   have := room h
   have e : (n + 1).toInt = n.toInt + 1 := add64 (by simp; omega) (by simp; omega)
-  omega
-theorem block_end' (v : heads d src n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656) (n1 : 0 < n.toInt)
-    (h : ¬ d.len < n + src.len - an)
-    (pz : (part.data.size : Int) = (n + src.len - an).toInt - n.toInt) (tz : (tail.data.size : Int) = src.len.toInt - an.toInt)
-    (hi : i.toInt = (min part.data.size tail.data.size : Nat))
-    (tv : ∀ k : Nat, k < tail.data.size → tail.data[k]! = src.data[an.toInt.toNat + k]!)
-    (rv : ∀ k : Nat, k < part.data.size → r.data[k]! = if k < tail.data.size then tail.data[k]! else part.data[k]!)
-    (av : ∀ k : Nat, a.data[k]! = if n.toInt.toNat ≤ k ∧ k < (n + src.len - an).toInt.toNat then r.data[k - n.toInt.toNat]! else d.data[k]!)
-    (az : a.data.size = d.data.size) : block a src (n + i) ∧ 0 < (n + i).toInt := by
-  have B := heads_bounds v z z'
-  refine block_end v z z' h ?_ (copied_of v B.2.2.2.1 pz tz tv rv az av) n1
-  have L := len64 src
   omega
 end
 
@@ -549,7 +479,6 @@ theorem Compressor.CompressBlock.correct : Compressor.CompressBlock.spec := by
   tidy
   all_goals (try with_reducible assumption)
   all_goals (try with_reducible rfl)
-  all_goals (try omega)
   all_goals (try (exfalso; exact absurd ⟪0 < Int64.toInt 0⟫ (by decide)))
   all_goals (try (rw [len64]; omega; done))
   all_goals (try (exact (⟪ready r⟫).1; done))
@@ -571,20 +500,18 @@ theorem Compressor.CompressBlock.correct : Compressor.CompressBlock.spec := by
   all_goals (try have R := ⟪run _ _ _ _ _⟫)
   all_goals (try have R0 := R.1)
   all_goals (first
-    | (have H := heads_run' R (by omega) ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫; have P := succ_pos R.1 ⟪_⟫ (by omega))
-    | (have H := heads_small' V N ⟪_⟫ (by omega) ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫; have P := succ_pos N ⟪_⟫ (by omega))
+    | (have H := heads_run R (by omega) ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫; have P := succ_pos R.1 ⟪_⟫ (by omega))
+    | (have H := heads_small V N ⟪_⟫ (by omega) ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫; have P := succ_pos N ⟪_⟫ (by omega))
     | skip)
   all_goals (try have O := heads_bounds H ⟪_⟫ (by omega))
-  all_goals (try have B := block_end' H ⟪_⟫ (by omega) P ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫)
+  all_goals (try have B := block_end H ⟪_⟫ (by omega) P ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫)
   all_goals (try exact B.1)
   all_goals (try short_cases)
   all_goals (try omega)
-  all_goals (try with_reducible exact R.1)
   all_goals (try with_reducible exact room ⟪_⟫)
-  all_goals (try exact (run_next R ⟪_⟫ ⟪_⟫ (by omega) ⟪_⟫ ⟪_⟫).1)
+  all_goals (try with_reducible exact run_next R ⟪_⟫ ⟪_⟫ (by omega) ⟪_⟫ ⟪_⟫)
   all_goals (try exact run_first V N ⟪_⟫ ⟪_⟫ ⟪_⟫ (by omega) ⟪_⟫ ⟪_⟫)
   all_goals (try (have F := fits H ⟪_⟫ (by omega) ⟪_⟫; have O4 := O.2.2.2.1; omega))
-  all_goals (try (rw [len64]; omega))
   all_goals (try (have := lt64.1 ⟪di < _⟫; rwa [len64] at this; done))
   all_goals (try (exact left_down ⟪(255 : Int64) ≤ _⟫; done))
 go_spec Compressor.CompressBlock.correct

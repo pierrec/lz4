@@ -47,7 +47,7 @@ func sized(table *[htSize]uint16, inUse *[htSize / 32]uint32) bool { return true
 
 // unset is that no entry of table is in use.
 //
-//lean:def ∃ u, inUse = some u ∧ ∀ i : Nat, u.data.getD i 0 = 0
+//lean:def ∃ u, inUse = some u ∧ ∀ i : Nat, u.data[i]! = 0
 func unset(inUse *[htSize / 32]uint32) bool { return true }
 
 // valid is that dst[:di] is sequences up to anchor.
@@ -82,7 +82,7 @@ func ready(c *Compressor) bool { return true }
 
 // cleared is that no entry of c.table is in use.
 //
-//lean:def ∀ i : Nat, (c.getD default).inUse.data.getD i 0 = 0
+//lean:def ∀ i : Nat, (c.getD default).inUse.data[i]! = 0
 func cleared(c *Compressor) bool { return true }
 
 // rest is what is left for compressChunks to do, which is nothing once dst is too short.

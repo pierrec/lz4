@@ -67,17 +67,16 @@ theorem headed_block {d' : List Byte} (r : Headed d src n a) (h : d'.take (n + (
   obtain ⟨_, enc, s, _, h2⟩ := r
   exact ⟨enc, a, s, by rw [h, h2]⟩
 
-
 /-! ### Slices and arrays -/
 open Go2Lean
 def bytes (s : Slice UInt8) : List (BitVec 8) := s.data.toList.map (·.toBitVec)
 def nums16 (s : Slice UInt16) : List Nat := s.data.toList.map (·.toNat)
 def nums32 (s : Slice UInt32) : List Nat := s.data.toList.map (·.toNat)
-theorem nums16_getD (s : Slice UInt16) (h : Nat) : (nums16 s).getD h 0 = (s.data.getD h 0).toNat := by
-  simp only [nums16, List.getD_eq_getElem?_getD, List.getElem?_map, Array.getElem?_toList, Array.getD_eq_getD_getElem?]
+theorem nums16_at (s : Slice UInt16) (h : Nat) : (nums16 s).getD h 0 = (s.data[h]!).toNat := by
+  simp only [nums16, List.getD_eq_getElem?_getD, List.getElem?_map, Array.getElem?_toList, getElem!_def]
   cases s.data[h]? <;> rfl
-theorem nums32_getD (s : Slice UInt32) (h : Nat) : (nums32 s).getD h 0 = (s.data.getD h 0).toNat := by
-  simp only [nums32, List.getD_eq_getElem?_getD, List.getElem?_map, Array.getElem?_toList, Array.getD_eq_getD_getElem?]
+theorem nums32_at (s : Slice UInt32) (h : Nat) : (nums32 s).getD h 0 = (s.data[h]!).toNat := by
+  simp only [nums32, List.getD_eq_getElem?_getD, List.getElem?_map, Array.getElem?_toList, getElem!_def]
   cases s.data[h]? <;> rfl
 theorem bytes_len (s : Slice UInt8) : (bytes s).length = s.data.size := by simp [bytes]
 
@@ -112,7 +111,6 @@ theorem bytes_copied {d d' s : Slice UInt8} {n a : Nat} (z : d'.data.size = d.da
 theorem bytes_inj {a b : Slice UInt8} (h : bytes a = bytes b) : a = b := by
   cases a; cases b; congr
   exact Array.toList_inj.1 ((List.map_inj_right fun x y h => UInt8.toBitVec_inj.1 h).1 h)
-
 
 /-! ### `table` and `inUse` -/
 /-- A match has at least 4 bytes, so an anchor that is not 0 is 4 or more. -/
@@ -151,7 +149,6 @@ theorem sub2 {si : Int64} (h : 4 ≤ si.toInt) : (si - 2).toInt = si.toInt - 2 :
   rw [Int64.toInt_sub]
   exact Int.bmod_eq_of_le (by simp; omega) (by simp; omega)
 
-
 variable {dst src : Slice UInt8} {t t' : Slice UInt16} {u : Option (Slice UInt32)} {si di anchor : Int64}
 theorem ok_anchor {g : Vars} {si di anchor : Int} (H : g.Ok si di anchor) (h : 0 < anchor) : 4 ≤ anchor := by
   have := four H.inv.seqs (show 0 < anchor.toNat by omega)
@@ -166,7 +163,7 @@ theorem ok_put {u' : Option (Slice UInt32)} (H : (vars dst src (some t) u).Ok si
     (vars dst src (some t') u').Ok si.toInt di.toInt anchor.toInt := by
   refine ⟨⟨H.inv.seqs, H.inv.fits, H.inv.anchor, fun i hi b => ?_⟩, H.si0, H.di0, H.anchor0, H.dile, ?_, ?_⟩
   · show (nums16 t').getD i 0 ≤ si.toInt.toNat
-    rw [nums16_getD, show t'.data.getD i 0 = t'.data[i]! from Array.getElem!_eq_getD.symm, hp]
+    rw [nums16_at, hp]
     split
     · exact hv
     · next ne =>
@@ -175,10 +172,9 @@ theorem ok_put {u' : Option (Slice UInt32)} (H : (vars dst src (some t) u).Ok si
         · exact b
         · have b : ((nums32 a').getD (i / 32) 0).testBit (i % 32) = true := b
           show ((nums32 a).getD (i / 32) 0).testBit (i % 32) = true
-          rw [nums32_getD, show a'.data.getD (i / 32) 0 = a'.data[i / 32]! from Array.getElem!_eq_getD.symm] at b
-          rw [nums32_getD, show a.data.getD (i / 32) 0 = a.data[i / 32]! from Array.getElem!_eq_getD.symm]
+          rw [nums32_at] at b ⊢
           exact hb i ne b)
-      rwa [nums16_getD, show t.data.getD i 0 = t.data[i]! from Array.getElem!_eq_getD.symm] at old
+      rwa [nums16_at] at old
   · have := H.table
     simpa [vars, nums16, ts] using this
   · rcases hu with rfl | ⟨a, a', rfl, rfl, as, _⟩
@@ -190,14 +186,14 @@ theorem ok_put {u' : Option (Slice UInt32)} (H : (vars dst src (some t) u).Ok si
 
 /-- Nothing compressed yet, and no entry of `table` in use but zeros. -/
 theorem ok_zero (ts : t.data.size = 65536) (us : ∀ a, u = some a → a.data.size = 2048)
-    (h : (∀ i, i < 65536 → t.data.getD i 0 = 0) ∨ ∃ a, u = some a ∧ ∀ i : Nat, a.data.getD i 0 = 0) :
+    (h : (∀ i, i < 65536 → t.data[i]! = 0) ∨ ∃ a, u = some a ∧ ∀ i : Nat, a.data[i]! = 0) :
     (vars dst src (some t) u).Ok 0 0 0 := by
   refine ⟨⟨.nil, Nat.zero_le _, Nat.le_refl _, fun i hi b => ?_⟩, by decide, by decide, by decide, Int.natCast_nonneg _, ?_, ?_⟩
   · show (nums16 t).getD i 0 ≤ _
     rcases h with h | ⟨a, rfl, h⟩
-    · rw [nums16_getD, h i hi]; exact Nat.zero_le _
+    · rw [nums16_at, h i hi]; exact Nat.zero_le _
     · have b : ((nums32 a).getD (i / 32) 0).testBit (i % 32) = true := b
-      rw [nums32_getD, h] at b; simp at b
+      rw [nums32_at, h] at b; simp at b
   · simpa [vars, nums16] using ts
   · intro x hx
     cases u with

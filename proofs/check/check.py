@@ -28,10 +28,11 @@ for name,(url,commit,files) in REPOS.items():
         try: return git('rev-parse','--show-prefix','HEAD').split()==[commit] and not git('status','--porcelain')
         except (OSError,subprocess.CalledProcessError): return False
     if not have():
-        shutil.rmtree(repo,ignore_errors=True); os.makedirs(repo)
+        os.makedirs(repo,exist_ok=True)
         try:
-            git('init','-q'); git('remote','add','origin',url); git('sparse-checkout','set','--no-cone',*files)
-            git('fetch','-q','--depth=1','--filter=blob:none','origin',commit); git('-c','advice.detachedHead=false','checkout','-q',commit)
+            # This leaves what Lean has built, and Lake builds again only what is out of date.
+            git('init','-q'); git('config','remote.origin.url',url); git('sparse-checkout','set','--no-cone',*files)
+            git('fetch','-q','--depth=1','--filter=blob:none','origin',commit); git('-c','advice.detachedHead=false','checkout','-q','-f',commit); git('clean','-qfd')
         except subprocess.CalledProcessError as e: die('cannot fetch',name+':',e.stderr.strip())
         if not have(): die(repo,'is not',name,'at',commit)
     print('fetched:',name,'at',commit[:12])

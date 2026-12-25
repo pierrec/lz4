@@ -1,7 +1,7 @@
 import Lz4.Spec.Format
-/-! # What lz4's `Fast` compressor must produce
+/-! # What lz4's compressors must produce
 
-Trusted: a proof about the compressor says only that it does this. `encSeq` and `encLast`, in `Format.lean`, are the bytes
+Trusted: a proof about a compressor says only that it does this. `encSeq` and `encLast`, in `Format.lean`, are the bytes
 of one sequence, as the format document gives them. -/
 namespace Lz4.Enc
 open Lz4.Block (Byte)
@@ -26,15 +26,6 @@ def Valid (src block : List Byte) : Prop := ∃ enc a, Seqs src enc a ∧ block 
 
 /-- `CompressBlockBound`. -/
 def bound (n : Nat) : Nat := n + n / 255 + 16
-
-/-- What `CompressBlock` returns: a block, `0, nil` for "not worth it", or an error. -/
-inductive Result | block (b : List Byte) | incompressible | short
-
-/-- **What is promised** for `len(dst) = cap`: a block that it returns is valid, stands for `src` and fits. It returns no
-block only if `dst` is smaller than `CompressBlockBound`. -/
-def Good (src : List Byte) (cap : Nat) : Result → Prop
-  | .block b => Valid src b ∧ b.length ≤ cap
-  | .incompressible | .short => cap < bound src.length
 
 /-! ## The assembly's part -/
 /-- The hash table: 65,536 positions modulo 2^16, and which are in use. -/

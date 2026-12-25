@@ -4,7 +4,7 @@ import Lz4.Go.HC
 namespace Lz4.HC
 open VG (Mem Addr Region InRegions)
 open Lz4.Fast (low xor64 upd low_spec low_set le_eq)
-open Lz4.Hc (Match Matches Tabs Found NextOk)
+open Lz4.Hc (Match Matches Tabs Found)
 
 /-- `(sn - si + 7) &^ 7`, the most that the loop over 8 bytes finds. -/
 def maxLen (sn si : Nat) : Nat := (sn - si + 7) / 8 * 8
@@ -121,7 +121,7 @@ structure Pos (W : World) (p : Nat) : Prop where
   lt : p < W.sn
   at_ : W.longest ≠ 3 → p = W.si
 
-/-- What it promises from here on: as in `NextOk`, for what is left of the list. The matches before this one stay. -/
+/-- What it promises from here on: as in `Found.Ok`, for what is left of the list. The matches before this one stay. -/
 def Post (W : World) (src : List Byte) (t : St) : Prop := (∀ i, i < 3 * W.k → t.q i = W.q i) ∧
   ∃ n, t.o0 = 12 * (W.k + n) ∧ Found.Ok src W.si W.low W.sn W.longest (W.room - W.k) ⟨rd t.q W.k n, t.o1, ⟨t.t, t.u⟩⟩
 

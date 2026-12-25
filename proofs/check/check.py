@@ -85,9 +85,9 @@ for n in sorted(found.keys()|listed.keys()):
 print('functions: all assembly is proved, but for',*(f'{n} ({", ".join(fns)})' for n,fns in OTHERS.items()))
 
 THEOREMS=[f'Lz4.{a}.{t}' for a in ('AMD64','ARM64') for t in ('Decode.decodeBlock_vg','Fast.compress_vg','HC.hcNext16_vg','HC.hcNext32_vg','Decode.decodeBlock_go','Fast.compress_go','HC.hcNext16_go','HC.hcNext32_go')]+[
-  'Lz4.Hc.compressBlockHC_ok']
-# The theorems about the Go code, and the function in assembly whose contract each trusts.
-GO={'UncompressBlock':'decodeBlock','Compressor.CompressBlock':'compressBlockChunk'}
+  'internal.lz4block.next_pre','internal.lz4block.next_post']
+# The theorems about the Go code, and the function in assembly, or the method that calls it, whose contract each trusts.
+GO={'UncompressBlock':'decodeBlock','Compressor.CompressBlock':'compressBlockChunk','CompressorHC.CompressBlock':'hcTables.next'}
 TRUST={t:{'propext','Classical.choice','Quot.sound'} for t in THEOREMS}|{f'internal.lz4block.{f}.correct':{'propext','Classical.choice','Quot.sound',f'internal.lz4block.{t}.trusted'} for f,t in GO.items()}
 for p,_,fs in os.walk('Lz4'):
     for f in fs:

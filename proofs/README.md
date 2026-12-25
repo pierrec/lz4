@@ -1,8 +1,8 @@
 # Proofs of the block codec
 
 These are machine-checked proofs, in [Lean](https://lean-lang.org), that the amd64 and arm64 assembly in `internal/lz4block`, and
-the Go code around the decoder and `Fast`, do what LZ4 needs of them, for every input and not only those that a test or a fuzzer
-tries. The directory has its own `go.mod` so that `go get` does not download it.
+the Go code around it, do what LZ4 needs of them, for every input and not only those that a test or a fuzzer tries. The directory has
+its own `go.mod` so that `go get` does not download it.
 
 | Assembly | What is proved | Statement |
 |---|---|---|
@@ -19,19 +19,18 @@ arguments and buffers are where `FPre` in `Lz4/Contract.lean` and `Enc.Vars.At` 
 ask only that whole Go objects are apart. That the two tables in a `Compressor` or an `hcTables` are apart from each other follows from
 where the struct has them.
 
-The Go functions that call `decodeBlock` and `compressBlockChunk` are proved from those contracts, as they are in the Go files:
+The Go functions that call the assembly are proved from those contracts, as they are in the Go files:
 
-| Go | What is proved, in `Lz4/Go/Block.lean` |
+| Go | What is proved, in `Lz4/Go/Block.lean` and `Lz4/Go/HCBlock.lean` |
 |---|---|
 | `UncompressBlock` | It writes what the block decodes to and returns its length, or returns an error if the block is invalid or `dst` is too short. |
 | `(*Compressor).CompressBlock` | A block that it returns decodes to `src`. It returns none only if `dst` is smaller than `CompressBlockBound`. |
+| `(*CompressorHC).CompressBlock` | The same, for every level, except that it also returns none for a `src` of 2 GiB or more. |
 
-Each also says that the function does not panic, returns, and gives each call of the assembly what its contract asks for.
-[go2lean](https://github.com/kitproj/go2lean) makes a model in Lean of the Go code, and `check.py` has it make a new one on each run, so
+Each also says that no panic leaves the function, that it returns, and that it gives each call of the assembly what its contract asks
+for. [go2lean](https://github.com/kitproj/go2lean) makes a model in Lean of the Go code, and `check.py` has it make a new one on each run, so
 the proofs are about the code as it is now. The contracts are the comments that start with `//lean:`. The Go compiler takes them
 for comments, and the functions that they name are in `contract_lean.go`, which no build has.
-
-For HC, `compressBlockHC_ok` proves that a copy in Lean of the Go code writes a block that decodes to its input, without a dictionary.
 
 ## What to trust
 
@@ -53,17 +52,21 @@ A proof is worth no more than the statement it proves. Lean checks everything el
 - That the proved listings are the assembly: `check/`, which compares them with the machine code that Go links for Linux. Other
   systems build the same files, and `check.py` refuses conditions and macros in them.
 - For the Go code, the `//lean:requires` and `//lean:ensures` lines of the functions in the table, and what they name in
-  `internal/lz4block/contract_lean.go` and `Lz4/Go/Bridge.lean`. They assume that `src` and `dst` are shorter than 2^48 bytes.
+  `internal/lz4block/contract_lean.go`, `Lz4/Go/Bridge.lean` and `Lz4/Go/HCBridge.lean`. They assume that `src` and `dst` are shorter
+  than 2^48 bytes.
 - That the Go code does what go2lean's model of it says. `check.py` fetches go2lean at the commit that it names, from a fork that has
   changes on their way to go2lean.
 - That the contract of an assembly function in its Go comment, marked `//lean:trusted`, is the one proved of it. Both are the same
   definition: `Decoded`, or `Vars.Ok` and `Vars.Chunk`, in `Lz4/Spec/Go.lean`.
-- The copy in Lean of HC's Go code, `Lz4/Go/HC.lean`. Nothing checks it when the Go code changes.
+- For HC, that contract is of the Go method `next`, which passes its arguments on to `hcNext16` or `hcNext32`. `next_pre` and
+  `next_post`, in `Lz4/Go/HCBlock.lean`, prove that it follows from `Vars.Ok` and `Vars.Next` of a call with
+  `max(from, si-winSize)`, `size/12` and `searched+1`. That `next` does those three steps, and chooses the function for its type, is
+  up to a reader.
 
 go2lean's model has no addresses, so where Go's objects are, and that nothing overlaps what the assembly writes, is not proved of the
 Go code. It is also up to the callers of the package. Tests and fuzzers with the `lz4contract` build tag check, in
 `internal/lz4block/contract_check.go`, that each call gets what `Lz4/Contract.lean` assumes, overlap included, but only on the inputs
-that they try. For HC, no other check covers the calls.
+that they try.
 
 Also not covered: dictionaries in the compressors, the pure-Go codec that other systems and build tags use, `CompressorCCompat`,
 the package's functions around these, frames, xxHash, the 32-bit arm decoder, the time that anything takes, Go's assembler for
@@ -82,9 +85,9 @@ and the listings are not in git.
 
 ## Changing the Go code
 
-A change to `UncompressBlock`, `CompressBlock` or the functions in `encode_asm.go` that breaks a contract fails `check.py`. One that
-keeps it can too, if the proof in `Lz4/Go/Block.lean` has to follow it: repair the proof, and leave the `requires` and `ensures`
-lines as they are. An error that starts with `go2lean:` is about Go that it cannot translate.
+A change to the functions in the table, or to those that they call, that breaks a contract fails `check.py`. One that keeps it can too,
+if the proof in `Lz4/Go` has to follow it: repair the proof, and leave the `requires` and `ensures` lines as they are. An error that
+starts with `go2lean:` is about Go that it cannot translate.
 
 ## Changing the assembly
 
@@ -105,7 +108,7 @@ Garbage's machine. So nothing about the small machine has to be trusted.
 
 | Part of `Lz4/` | About |
 |---|---|
-| `Spec`, `Go` | What LZ4 needs, the contracts in Go's terms, the proofs about the Go code, and the copy in Lean of HC's |
+| `Spec`, `Go` | What LZ4 needs, the contracts in Go's terms, and the proofs about the Go code |
 | `Machine`, `Memory`, `Link` | The small machine, how memory holds its state, and how a proof on it becomes one on another machine |
 | `Decode`, `Fast`, `HC` | The proofs about `decodeBlock`, `compressBlockChunk`, and `hcNext16` and `hcNext32`, each for both architectures |
 | `AMD64`, `ARM64` | `Vg.lean` and `Link.lean`, and for each function the listing `Code.lean`, which is not in git, and `Theorem.lean`, which has the theorems of the table at the top |

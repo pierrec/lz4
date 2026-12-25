@@ -1,6 +1,7 @@
 //go:build lean
 
 //lean:import Lz4.Go.Bridge
+//lean:import Lz4.Go.HCBridge
 
 package lz4block
 
@@ -65,7 +66,7 @@ func short(dst, src []byte) bool { return true }
 //lean:def r.toInt = Lz4.Enc.bound n.toInt.toNat
 func bounded(n, r int) bool { return true }
 
-// block is that dst[:n] is a block that stands for src: Good of proofs/Lz4/Spec/Encode.lean.
+// block is that dst[:n] is a block that stands for src: Valid of proofs/Lz4/Spec/Encode.lean.
 //
 //lean:def Lz4.Enc.Valid (Bridge.bytes src) ((Bridge.bytes dst).take n.toInt.toNat) ∧ n.toInt ≤ dst.data.size
 func block(dst, src []byte, n int) bool { return true }
@@ -89,3 +90,76 @@ func cleared(c *Compressor) bool { return true }
 //
 //lean:def if di.toInt < 0 then 0 else sn.toInt - si.toInt + 1
 func rest(sn, si, di int) int { return 0 }
+
+// sound is that t has positions before from: Tabs.Ok of proofs/Lz4/Spec/HC.lean. There is no dictionary.
+//
+//lean:def t ≠ none ∧ (t.getD default).start = 0 ∧ HcGo.Sound (t.getD default).hashTable (t.getD default).chainTable start.toInt
+func sound[T hcPosition](t *hcTables[T], start int) bool { return true }
+
+// wide is that a T can hold each position in src.
+//
+//lean:def HcGo.Fits T src.data.size
+func wide[T hcPosition](t *hcTables[T], src []byte) bool { return true }
+
+// finds is that seqs[:n] are matches in order, longer than longest, none of which starts before low or after next-1. If they fill
+// seqs, the last has at least 4 bytes from there on.
+//
+//lean:def HcGo.Finds (Bridge.bytes src) ((seqs.data.toList.map fun s => (s.pos.toInt, s.mLen.toInt, s.offset.toInt)).take n.toInt.toNat) seqs.data.size low.toInt longest.toInt next.toInt
+func finds(src []byte, seqs []hcSeq, n, low, longest, next int) bool { return true }
+
+// found is finds for the only match, m.
+//
+//lean:def HcGo.One (Bridge.bytes src) (m.pos.toInt, m.mLen.toInt, m.offset.toInt) low.toInt longest.toInt next.toInt
+func found(src []byte, m hcSeq, low, longest, next int) bool { return true }
+
+// atSearch2 is what holds at search2, and atSearch3 at search3.
+//
+//lean:def HcGo.At2 (Bridge.bytes src) (m0.pos.toInt, m0.mLen.toInt, m0.offset.toInt) (m1.pos.toInt, m1.mLen.toInt, m1.offset.toInt) start.toInt anchor.toInt
+func atSearch2(src []byte, m0, m1 hcSeq, start, anchor int) bool { return true }
+
+//lean:def HcGo.At3 (Bridge.bytes src) (m1.pos.toInt, m1.mLen.toInt, m1.offset.toInt) (m2.pos.toInt, m2.mLen.toInt, m2.offset.toInt) start.toInt anchor.toInt
+func atSearch3(src []byte, m1, m2 hcSeq, start, anchor int) bool { return true }
+
+// isAfter is that r is m.after(m1), and isUntil that it is m.until(pos), on numbers that do not overflow.
+//
+//lean:def HcGo.After (m.pos.toInt, m.mLen.toInt, m.offset.toInt) (m1.pos.toInt, m1.mLen.toInt, m1.offset.toInt) (r.pos.toInt, r.mLen.toInt, r.offset.toInt)
+func isAfter(m, m1, r hcSeq) bool { return true }
+
+//lean:def (r.pos.toInt, r.mLen.toInt, r.offset.toInt) = (m.pos.toInt, min m.mLen.toInt (pos.toInt - m.pos.toInt), m.offset.toInt)
+func isUntil(m hcSeq, pos int32, r hcSeq) bool { return true }
+
+// todo is that dst[:di] is sequences up to anchor, where seqs[:i] end if they started from first, and seqs[i:] are matches in order
+// from there on.
+//
+//lean:def HcGo.Todo (Bridge.bytes dst) (Bridge.bytes src) (seqs.data.toList.map fun s => (s.pos.toInt, s.mLen.toInt, s.offset.toInt)) di.toInt anchor.toInt i.toInt ∧ anchor.toInt = HcGo.End ((seqs.data.toList.map fun s => (s.pos.toInt, s.mLen.toInt, s.offset.toInt)).take i.toInt.toNat) first.toInt
+func todo(dst, src []byte, seqs []hcSeq, di, anchor, i, first int) bool { return true }
+
+// ends is that seqs end at last, or first if there are none.
+//
+//lean:def last.toInt = HcGo.End (seqs.data.toList.map fun s => (s.pos.toInt, s.mLen.toInt, s.offset.toInt)) first.toInt
+func ends(seqs []hcSeq, first, last int) bool { return true }
+
+// written is that dst[:di] is sequences up to anchor.
+//
+//lean:def HcGo.Done (Bridge.bytes dst) (Bridge.bytes src) di.toInt anchor.toInt
+func written(dst, src []byte, di, anchor int) bool { return true }
+
+// litRun is that dst[:di] is sequences up to anchor, a token, and the start of the length of its literals, with l still to add.
+//
+//lean:def HcGo.LitRun (Bridge.bytes dst) (Bridge.bytes src) di.toInt anchor.toInt lLen.toInt mLen.toInt l.toInt
+func litRun(dst, src []byte, di, anchor, lLen, mLen, l int) bool { return true }
+
+// matchRun is that dst[:di] is sequences and all of the one for s but the end of its match length, with l still to add.
+//
+//lean:def HcGo.MatchRun (Bridge.bytes dst) (Bridge.bytes src) (s.pos.toInt, s.mLen.toInt, s.offset.toInt) di.toInt l.toInt
+func matchRun(dst, src []byte, s hcSeq, di, l int) bool { return true }
+
+// usable is that t can be used again once its hashTable is zeroed.
+//
+//lean:def t ≠ none ∧ HcGo.Ready (t.getD default).hashTable (t.getD default).chainTable (t.getD default).start.toInt true
+func usable[T hcPosition](t *hcTables[T]) bool { return true }
+
+// readyHC is that the tables in c have the lengths of their types and no dictionary, and only zeros in hashTable if not dirty.
+//
+//lean:def c ≠ none ∧ HcGo.Ready (c.getD default).small.hashTable (c.getD default).small.chainTable (c.getD default).small.start.toInt (c.getD default).smallDirty ∧ ∀ t, (c.getD default).large = some t → HcGo.Ready t.hashTable t.chainTable 0 (c.getD default).largeDirty
+func readyHC(c *CompressorHC) bool { return true }

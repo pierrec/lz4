@@ -200,7 +200,7 @@ structure HPre (w : Nat) (v : Call) (src hash chain seqs : Addr) (slen start si 
   a64 : v.word 64 = BitVec.ofNat 64 longest
   a72 : v.word 72 = BitVec.ofNat 64 depth
   a80 : v.word 80 = BitVec.ofNat 64 (12 * room)
-  /-- What `NextOk` assumes. -/
+  /-- What the arguments have to be. -/
   max : slen ≤ if w = 2 then 65536 else 2147483647
   sn' : sn + 14 ≤ slen
   tabs : ∃ S, (tabsOf w v.mem hash chain).Ok S start
@@ -217,7 +217,7 @@ structure HPre (w : Nat) (v : Call) (src hash chain seqs : Addr) (slen start si 
 
 /-- What it promises. -/
 structure HDone (w : Nat) (v t : Call) (src hash chain seqs : Addr) (slen si low sn longest room : Nat) : Prop where
-  /-- As in `NextOk`. The first result is the size of `k` matches. -/
+  /-- The first result is the size of `k` matches. -/
   result : ∃ k, t.word 88 = BitVec.ofNat 64 (12 * k) ∧
     Hc.Found.Ok (bytes v.mem src slen) si low sn longest room ⟨seqsOf t.mem seqs k, (t.word 96).toNat, tabsOf w t.mem hash chain⟩
   keeps : v.Keeps 0 t

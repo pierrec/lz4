@@ -1,4 +1,4 @@
-import Lz4.Go.Block
+import Lz4.Go.Common
 /-! # `next`
 
 It keeps its contract if `hcNext16` and `hcNext32` keep theirs. -/

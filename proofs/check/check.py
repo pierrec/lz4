@@ -8,9 +8,9 @@
   3. Lean accepts every proof, and so does leanchecker, which gives each one to Lean's kernel again. The proofs use only
      Lean's three standard axioms, and for the Go code those that its trusted functions keep their contracts, each of which
      another theorem proves from what is trusted of the function.
-  4. The proved listings are, instruction by instruction, the machine code that Go links.
+  4. The proved listings are, byte for byte, the machine code that Go links.
 
-Needs git, lake, go (1.24 or later), and GNU binutils for x86-64 and for aarch64-linux-gnu."""
+Needs git, lake and go (1.24 or later)."""
 import concurrent.futures,os,re,shutil,subprocess,sys,tempfile
 sys.dont_write_bytecode=True
 D=os.path.dirname(os.path.abspath(__file__)); os.chdir(os.path.dirname(D)); sys.path.insert(0,D)
@@ -94,7 +94,7 @@ TRUST={t:{'propext','Classical.choice','Quot.sound'} for t in THEOREMS}|{f'inter
 for p,_,fs in os.walk('Lz4'):
     for f in fs:
         if f.endswith('.lean') and re.search(r'\b(sorry|admit|native_decide|axiom|unsafe|implemented_by|extern|skipKernelTC)\b',open(os.path.join(p,f)).read()): die('not allowed in a proof:',os.path.join(p,f))
-r=subprocess.run(['lake','build','Lz4','VerifiedGarbage.TCB.X86_64.Print','VerifiedGarbage.TCB.AArch64.Encode'],capture_output=True,text=True); out=r.stdout+r.stderr
+r=subprocess.run(['lake','build','Lz4','VerifiedGarbage.TCB.X86_64.Encode','VerifiedGarbage.TCB.AArch64.Encode'],capture_output=True,text=True); out=r.stdout+r.stderr
 if r.returncode:
     # A signal, as when memory runs out, leaves no error to print.
     print('\n'.join(re.findall(r'^error: .*(?:\n(?!\S+ \[|\w+: ).*){0,20}',out,re.M))[:8000] or out[-2000:])
@@ -110,20 +110,16 @@ with concurrent.futures.ThreadPoolExecutor(min(4,len(os.sched_getaffinity(0)))) 
         if r.returncode: ex.shutdown(cancel_futures=True); die('leanchecker:',m,(r.stdout+r.stderr)[-4000:])
 print(f'proofs: Lean accepts all {len(TRUST)} theorems, and leanchecker all {len(mods)} modules')
 
+r=subprocess.run(['lake','env','lean','check/Dump.lean'],capture_output=True,text=True)
+if r.returncode: die('Dump.lean',r.stdout[-2000:]+r.stderr[-2000:])
+listings={n:match.listing(b) for n,_,b in(p.partition('\n') for p in re.split(r'^== ',r.stdout,flags=re.M)[1:])}
 with tempfile.TemporaryDirectory() as T:
-    for d in('Amd64','Arm64'):
-        r=subprocess.run(['lake','env','lean',f'check/Dump{d}.lean'],capture_output=True,text=True)
-        if r.returncode: die(f'Dump{d}.lean',r.stdout[-2000:]+r.stderr[-2000:])
-        for part in re.split(r'^== ',r.stdout,flags=re.M)[1:]: n,_,b=part.partition('\n'); open(f'{T}/{d}.{n}','w').write(b)
-    for arch in('amd64','arm64'):
+    for arch,A in dict(amd64=match.Amd64,arm64=match.Arm64).items():
         bin=f'{T}/{arch}.test'; subprocess.run(['go','test','-c','-o',bin,'./internal/lz4block'],cwd='..',env=dict(os.environ,GOARCH=arch,GOOS='linux',CGO_ENABLED='0'),check=True)
-        A=dict(amd64=match.Amd64,arm64=match.Arm64)[arch]
-        sym=lambda n:re.search(rf'^([0-9a-f]+) .* {re.escape(n)}$',subprocess.run([A.objdump,'-t',bin],capture_output=True,text=True,check=True).stdout,re.M)
-        memmove=int(sym('runtime.memmove.abi0')[1],16)
+        symbols=match.linked(bin)
         for a,fn,frame in FUNCS:
             if a!=arch: continue
-            code=subprocess.run([A.objdump,'-d',f'--disassemble=github.com/pierrec/lz4/v4/internal/lz4block.{fn}.abi0',bin],capture_output=True,text=True,check=True).stdout
-            try: l,n=match.match(A,match.listing(f'{T}/{arch.capitalize()}.{fn}'),code,frame,memmove)
+            try: l,n=match.match(A,listings[f'{arch} {fn}'],symbols,fn,frame)
             except match.Mismatch as e: die(arch,fn,'is not the proved listing:',*e.args)
             print(f'machine code: {arch} {fn}, {l} labels and {n} instructions, with padding, agree')
 for f,ts in GO.items(): print(f'Go code: {f}, if a call of {" or ".join(ts)} is a run of its machine code')

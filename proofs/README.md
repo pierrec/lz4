@@ -57,8 +57,9 @@ A proof is worth no more than the statement it proves. Lean checks everything el
   [pyca/verified-garbage](https://github.com/pyca/verified-garbage), which `check.py` fetches at the commit that it names.
   Three that they lack on x86-64 are ours, in `Lz4/AMD64/Cpu.lean`: `PREFETCHW`, and Go's test of each of two feature flags. So
   are the rules for jumps, in `Lz4/Cpu.lean`, and what the decoder's calls of Go's `memmove` do, `Moved` in `Lz4/Contract.lean`.
-- That the proved listings are the assembly: `check/`, which compares them with the machine code that Go links for Linux. Other
-  systems build the same files, and `check.py` refuses conditions and macros in them.
+- That the proved listings are the assembly: `check/`, which compares them byte for byte with the machine code that Go links for Linux,
+  in Verified Garbage's encoding of each instruction. Go's assembler spells two x86-64 instructions in another way, which
+  `spellings` in `check/match.py` has. Other systems build the same files, and `check.py` refuses conditions and macros in them.
 - That the Go code does what go2lean's model of it says. `check.py` fetches go2lean at the commit that it names, from a fork that has
   changes on their way to go2lean.
 
@@ -74,12 +75,11 @@ other versions of Go than the one that `check.py` ran with, and faults in Lean o
 
     proofs/check/check.py
 
-needs [elan](https://github.com/leanprover/elan) (or the Lean of `lean-toolchain`), Go 1.24 or later, and GNU binutils for x86-64 and
-aarch64. It fetches Verified Garbage's models and go2lean (the first time only), generates the listings from the assembly and the
-model from the Go code, has Lean check the proofs twice, allowing only its three standard axioms and the trusted contracts above, and
-compares the listings with the linked functions. The second time is `leanchecker`, which catches a proof that a compiler option let
-through. Run `check.py` once before opening the proofs in an editor, and again after changing the assembly or the Go code: the models
-and the listings are not in git.
+needs [elan](https://github.com/leanprover/elan) (or the Lean of `lean-toolchain`) and Go 1.24 or later. It fetches Verified Garbage's
+models and go2lean (the first time only), generates the listings from the assembly and the model from the Go code, has Lean check the
+proofs twice, allowing only its three standard axioms and the trusted contracts above, and compares the listings with the linked
+functions. The second time is `leanchecker`, which catches a proof that a compiler option let through. Run `check.py` once before
+opening the proofs in an editor, and again after changing the assembly or the Go code: the models and the listings are not in git.
 
 ## Changing the Go code
 

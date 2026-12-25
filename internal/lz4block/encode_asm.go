@@ -35,36 +35,18 @@ const (
 //lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && sized(table, inUse) && inUse != nil
 //lean:ensures (di < 0 ==> short(dst, src)) && (di >= 0 ==> valid(dst, src, di, anchor))
 func compressBlockCore(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint32) (di, anchor int) {
-	si, sn := 0, len(src)-mfLimit
+	sn := len(src) - mfLimit
+	si := 0
 	if len(src) >= minLarge {
 		si, di, anchor = compressChunk(dst, src, table, inUse, 0, probeSize, 0, 0)
 		// Start again if the last match was recent, and not so long that
 		// little of the block may be left.
 		if di >= 0 && si-anchor < 512 && si < 2*probeSize {
 			clear(table[:])
-			return compressChunks(dst, src, table, nil, 0, 0, 0)
+			si, di, anchor, inUse = 0, 0, 0, nil
 		}
 	}
-	// As compressChunks does it. Calling it would slow down small blocks.
-	//
-	//lean:invariant len(dst) == len(old(dst)) && same(src, old(src)) && sized(table, inUse) && (inUse == nil) == (old(inUse) == nil)
-	//lean:invariant (di < 0 ==> short(dst, src)) && (di >= 0 ==> holds(dst, src, table, inUse, si, di, anchor) && si <= 2*len(src))
-	//lean:decreases rest(sn, si, di)
-	for si < sn && di >= 0 {
-		si, di, anchor = compressChunk(dst, src, table, inUse, si, min(sn, si+chunkSize), di, anchor)
-	}
-	return di, anchor
-}
-
-// compressChunks compresses the rest of src from si, a chunk at a time.
-//
-//lean:requires 14 < len(src) && len(src) < 281474976710656 && sized(table, inUse)
-//lean:requires (di < 0 ==> short(dst, src)) && (di >= 0 ==> holds(dst, src, table, inUse, si, di, anchor) && si <= 2*len(src))
-//lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && sized(table, inUse) && (inUse == nil) == (old(inUse) == nil)
-//lean:ensures (result0 < 0 ==> short(dst, src)) && (result0 >= 0 ==> valid(dst, src, result0, result1))
-func compressChunks(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint32, si, di, anchor int) (int, int) {
-	sn := len(src) - mfLimit
-	//lean:invariant len(dst) == len(old(dst)) && same(src, old(src)) && sized(table, inUse) && (inUse == nil) == (old(inUse) == nil)
+	//lean:invariant len(dst) == len(old(dst)) && same(src, old(src)) && sized(table, inUse) && (inUse == nil) == (entry(inUse) == nil)
 	//lean:invariant (di < 0 ==> short(dst, src)) && (di >= 0 ==> holds(dst, src, table, inUse, si, di, anchor) && si <= 2*len(src))
 	//lean:decreases rest(sn, si, di)
 	for si < sn && di >= 0 {

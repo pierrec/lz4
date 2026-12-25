@@ -169,7 +169,7 @@ theorem compressChunk.correct : compressChunk.spec := by
   case vc17 => have h := ⟪chunked _ _ _ _ _ _ _ _ _ _ _ _⟫; exact chunked_of h s.1 (congrArg some s'.1)
 go_spec compressChunk.correct
 
-/-! ### `compressChunks` and `compressBlockCore` -/
+/-! ### `compressBlockCore` -/
 section
 variable {dst src dst' src' : Slice UInt8} {t t' : Option (Slice UInt16)} {u u' : Option (Slice UInt32)} {stop si di anchor : Int64}
 theorem chunk_keeps (h : chunked dst src t u dst' src' t' u' stop si di anchor) (z : sized t u) :
@@ -233,19 +233,24 @@ theorem next_stop {src : Slice UInt8} {si : Int64} (h : 14 < (src.data.size : In
     rw [e] at m ⊢; omega
 
 theorem pos64 {x : Int64} (h : 0 ≤ x) : 0 ≤ x.toInt := by simpa using le64.1 h
-set_option hygiene false in
-/-- The loop that `compressChunks` and `compressBlockCore` share. -/
-macro "chunk_loop" : tactic => `(tactic| (
+theorem unset_ne {u : Option (Slice UInt32)} (h : unset u) : u ≠ none := by obtain ⟨_, rfl, _⟩ := h; simp
+theorem sized_mix {t t' : Option (Slice UInt16)} {u u' : Option (Slice UInt32)} (h : sized t u) (h' : sized t' u') : sized t u' := ⟨h.1, h.2.1, h'.2.2⟩
+theorem small_len {src : Slice UInt8} (h : (262144 : Int64) ≤ src.len) : 262144 ≤ (src.data.size : Int) := by
+  have := le64.1 h; rw [len64] at this; exact this
+theorem compressBlockCore.correct : compressBlockCore.spec := by
+  intro dst src table inUse
+  vcgen [compressBlockCore]
   tidy
+  all_goals (try simp only [Option.getD_none, Option.getD_some] at *)
   all_goals (try with_reducible assumption)
   all_goals (try with_reducible rfl)
   all_goals (try with_reducible exact (‹_ → _› : _ → _) ‹_›)
   all_goals (try (have z := ⟪14 < ((Slice.data (α := UInt8) _).size : Int)⟫; have z' := ⟪((Slice.data (α := UInt8) _).size : Int) < 281474976710656⟫))
   all_goals (try have d0 := pos64 ⟪(0 : Int64) ≤ _⟫)
-  all_goals (try have H := (⟪0 ≤ Int64.toInt _ → holds _ _ _ _ _ _ _ ∧ _⟫) d0)
+  all_goals (try (have H := (⟪0 ≤ Int64.toInt _ → holds _ _ _ _ _ _ _ ∧ _⟫) (pos64 ⟪_⟫); have d0 := H.1.2.di0))
   all_goals (try have N := next_stop z z' H.1.2.si0 ⟪_ < Slice.len _ - 14⟫)
   all_goals (try (
-    have C := ⟪chunked _ _ _ _ _ _ _ _ _ _ _ _⟫
+    first | have C := ⟪chunked _ _ _ _ _ _ _ _ (min _ _) _ _ _⟫ | have C := ⟪chunked _ _ _ _ _ _ _ _ _ _ _ _⟫
     have K := chunk_keeps C ⟪sized _ _⟫))
   all_goals (try (exact holds_valid (⟪0 ≤ Int64.toInt _ → holds _ _ _ _ _ _ _ ∧ _⟫ ⟪0 ≤ Int64.toInt _⟫).1; done))
   all_goals (try (exact H.1; done))
@@ -264,21 +269,7 @@ macro "chunk_loop" : tactic => `(tactic| (
   all_goals (try (exact K.2.2.1; done))
   all_goals (try (exact K.2.2.2.trans ⟪_ ↔ _⟫; done))
   all_goals (try (exact chunk_short C ⟪_⟫; done))
-  all_goals (try (have := chunk_holds C ⟪_⟫; exact ⟨this.1, this.2.2⟩; done))))
-theorem compressChunks.correct : compressChunks.spec := by
-  intro dst src table inUse si di anchor
-  vcgen [compressChunks]
-  chunk_loop
-go_spec compressChunks.correct
-
-theorem unset_ne {u : Option (Slice UInt32)} (h : unset u) : u ≠ none := by obtain ⟨_, rfl, _⟩ := h; simp
-theorem sized_mix {t t' : Option (Slice UInt16)} {u u' : Option (Slice UInt32)} (h : sized t u) (h' : sized t' u') : sized t u' := ⟨h.1, h.2.1, h'.2.2⟩
-theorem small_len {src : Slice UInt8} (h : (262144 : Int64) ≤ src.len) : 262144 ≤ (src.data.size : Int) := by
-  have := le64.1 h; rw [len64] at this; exact this
-theorem compressBlockCore.correct : compressBlockCore.spec := by
-  intro dst src table inUse
-  vcgen [compressBlockCore]
-  chunk_loop
+  all_goals (try (have := chunk_holds C ⟪_⟫; exact ⟨this.1, this.2.2⟩; done))
   all_goals (try (have L := small_len ⟪(262144 : Int64) ≤ _⟫))
   all_goals (try (
     have C := ⟪chunked _ _ _ _ _ _ _ _ _ _ _ _⟫
@@ -295,13 +286,15 @@ theorem compressBlockCore.correct : compressBlockCore.spec := by
   all_goals (try (exact ⟨by simp, (show r_1.data.size = _ from ‹_›).trans K3.2.1, fun _ h => by cases h⟩; done))
   all_goals (try (
     have z : r_1.data.size = 65536 := by rw [show r_1.data.size = _ from ‹_›]; exact K3.2.1
-    refine holds_start ⟨by simp, z, fun _ h => by cases h⟩ (.inr fun i hi => ?_)
+    refine ⟨holds_start ⟨by simp, z, fun _ h => by cases h⟩ (.inr fun i hi => ?_), by rw [zero64]; omega⟩
     have := (⟪∀ k : Nat, k < _ → (Slice.data (α := UInt16) _)[k]! = 0⟫) i (by have := K3.2.1; simp only [Option.getD_some'] at this; omega)
     exact this
     done))
   all_goals (try (rw [zero64]; omega; done))
   all_goals (try (omega; done))
   all_goals (try (exact sized_mix ⟪sized _ _⟫ K3; done))
+  all_goals (try (exact fun e => U (K4.1 e); done))
+  all_goals (try (exact fun e => U (K4.1 (⟪_ = none ↔ _ = none⟫.1 e)); done))
   all_goals (try (exact fun e => U (⟪_ = none ↔ _ = none⟫.1 e); done))
 go_spec compressBlockCore.correct
 

@@ -85,7 +85,7 @@ func ready(c *Compressor) bool { return true }
 //lean:def ∀ i : Nat, (c.getD default).inUse.data[i]! = 0
 func cleared(c *Compressor) bool { return true }
 
-// rest is what is left for compressChunks to do, which is nothing once dst is too short.
+// rest is what is left for compressBlockCore to do, which is nothing once dst is too short.
 //
 //lean:def if di.toInt < 0 then 0 else sn.toInt - si.toInt + 1
 func rest(sn, si, di int) int { return 0 }

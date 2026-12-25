@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/pierrec/lz4/v4/internal/lz4block"
 	"github.com/pierrec/lz4/v4/internal/lz4errors"
 	"github.com/pierrec/lz4/v4/internal/lz4stream"
 )
@@ -34,13 +33,14 @@ func newReader(r io.Reader, legacy bool) *Reader {
 // Reader allows reading an LZ4 stream.
 type Reader struct {
 	state      _State
-	src        io.Reader        // source reader
-	num        int              // concurrency level
-	frameNum   int              // num for the current frame: 1 if its blocks are linked
-	frame      *lz4stream.Frame // frame being read
-	data       []byte           // block buffer allocated in non-concurrent mode
-	reads      chan []byte      // pending data
-	idx        int              // size of pending data
+	src        io.Reader             // source reader
+	num        int                   // concurrency level
+	frameNum   int                   // num for the current frame: 1 if its blocks are linked, and large
+	frame      *lz4stream.Frame      // frame being read
+	data       []byte                // the current block
+	buf        lz4stream.Buffer      // that data is in
+	reads      chan lz4stream.Buffer // pending data
+	idx        int                   // size of pending data
 	handler    func(int)
 	cum        uint32
 	dict       []byte // what the next linked block can refer to; see slideWindow
@@ -99,8 +99,11 @@ func (r *Reader) init() error {
 		}
 	}
 	r.frameNum = r.num
-	if !r.frame.Descriptor.Flags.BlockIndependence() {
-		// We can't decompress dependent blocks concurrently.
+	size := r.frame.BlockSizeIndex()
+	linked := !r.frame.Descriptor.Flags.BlockIndependence()
+	if linked && !size.HasLinked() {
+		// We can't decompress dependent blocks concurrently, and it is not
+		// always faster to checksum and use large ones at the same time.
 		// Instead of throwing an error to the user, silently drop concurrency
 		// for this frame.
 		r.frameNum = 1
@@ -111,18 +114,20 @@ func (r *Reader) init() error {
 	}
 	r.reads = data
 	r.idx = 0
-	size := r.frame.BlockSizeIndex()
 	r.cum = 0
-	if !r.frame.Descriptor.Flags.BlockIndependence() {
+	switch {
+	case r.frameNum > 1:
+	case linked && size.HasLinked():
 		// The window starts as a copy of the preset dictionary: reading
 		// linked blocks overwrites it.
-		if r.linked = size.GetLinked(); r.linked != nil {
-			r.end = copy(r.linked, r.presetDict)
-			return nil
-		}
+		r.linked = size.GetLinked()
+		r.buf.Data = r.linked
+		r.end = copy(r.linked, r.presetDict)
+	default:
 		r.dict = append(r.dict[:0], r.presetDict...)
+		r.data = size.Get()
+		r.buf.Data = r.data
 	}
-	r.data = size.Get()
 	return nil
 }
 
@@ -151,9 +156,10 @@ func (r *Reader) Read(buf []byte) (n int, err error) {
 			if r.isNotConcurrent() {
 				n, err = r.read(buf)
 			} else {
-				lz4block.Put(r.data)
+				r.release()
 				var ok bool
-				r.data, ok = <-r.reads
+				r.buf, ok = <-r.reads
+				r.data = r.buf.Data
 				if !ok {
 					// The read loop has exited: something went wrong or we are done.
 					// An empty block is not a signal, as it may precede an error.
@@ -286,13 +292,11 @@ func (r *Reader) readLinked(buf []byte) (int, error) {
 	return 0, nil
 }
 
-// release returns the buffer that r.data is in to its pool.
+// release returns the buffer that r.data is in.
 func (r *Reader) release() {
-	if r.linked != nil {
-		r.data, r.linked = r.linked, nil
-	}
-	lz4block.Put(r.data)
-	r.data = nil
+	r.buf.Release()
+	r.buf = lz4stream.Buffer{}
+	r.data, r.linked = nil, nil
 }
 
 // winSize is how far back a match can reach, so how much of the output a
@@ -372,17 +376,17 @@ func (r *Reader) WriteTo(w io.Writer) (n int64, err error) {
 
 	for {
 		var bn int
-		var dst []byte
+		var dst lz4stream.Buffer
 	read:
 		if r.isNotConcurrent() {
 			// Uncompress into r.data, which init sizes for every frame.
 			_, err = r.read(nil)
-			dst = r.data
-			bn = len(dst)
+			dst.Data = r.data
+			bn = len(r.data)
 		} else {
 			var ok bool
 			dst, ok = <-r.reads
-			bn = len(dst)
+			bn = len(dst.Data)
 			if !ok {
 				// The read loop has exited: something went wrong or we are done.
 				err = r.frame.Blocks.ErrorR()
@@ -414,9 +418,9 @@ func (r *Reader) WriteTo(w io.Writer) (n int64, err error) {
 			return
 		}
 		r.handler(bn)
-		bn, err = lz4stream.WriteAll(w, dst)
+		bn, err = lz4stream.WriteAll(w, dst.Data)
 		if !r.isNotConcurrent() {
-			lz4block.Put(dst)
+			dst.Release()
 		}
 		n += int64(bn)
 		if err != nil {

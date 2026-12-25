@@ -131,7 +131,8 @@ func SizeOption(size uint64) Option {
 }
 
 // ConcurrencyOption sets the number of go routines used for compression, or
-// for decompression of frames with independent blocks.
+// for decompression of frames with independent blocks. For linked blocks of up
+// to 256 KiB, any n > 1 decompresses in one go routine and checksums in another.
 // If n <= 0, then the output of runtime.GOMAXPROCS(0) is used.
 func ConcurrencyOption(n int) Option {
 	if n <= 0 {

@@ -19,7 +19,7 @@ const (
 
 	// These hold a window and some linked blocks after it.
 	linked64Kb  = winSize + 4*Block64Kb
-	linked256Kb = winSize + 2*Block256Kb
+	linked256Kb = winSize + 4*Block256Kb
 )
 
 var (
@@ -85,17 +85,21 @@ func (b BlockSizeIndex) Get() []byte {
 	}
 }
 
+// HasLinked reports whether GetLinked has buffers for blocks of size b. Larger
+// ones gain little from it.
+func (b BlockSizeIndex) HasLinked() bool { return b == 4 || b == 5 }
+
 // GetLinked returns a buffer to decode linked blocks into, one after another,
-// so that each has the window right before it, or nil for blocks so large that
-// the window matters little.
+// so that each has the window right before it.
 func (b BlockSizeIndex) GetLinked() []byte {
 	switch b {
 	case 4:
 		return blockPoolLinked64K.Get().(*[linked64Kb]byte)[:]
 	case 5:
 		return blockPoolLinked256K.Get().(*[linked256Kb]byte)[:]
+	default:
+		panic(fmt.Errorf("invalid block index %d for linked blocks", b))
 	}
-	return nil
 }
 
 // GetLegacy returns a buffer for one compressed legacy block.

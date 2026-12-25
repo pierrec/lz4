@@ -56,13 +56,4 @@ structure Inv (src : List Byte) (cap : Nat) (s : State) : Prop where
   anchor : s.anchor ≤ s.si
   /-- No entry is ahead of `si`, or the assembly would read before `src`. -/
   table : ∀ h, h < 65536 → s.t.used h = true → s.t.pos h ≤ s.si
-
-/-- **What the assembly must do** on `si < stop ≤ len(src) - 14`: reach `stop` with `Inv` still true, or return -1 (`none`)
-because `dst` is smaller than `CompressBlockBound`. The limit on `si`, and so on `anchor`, means that they are never negative to
-Go, which reads them as signed. -/
-def ChunkOk (chunk : List Byte → Nat → Nat → State → Option State) : Prop :=
-  ∀ src cap stop s, Inv src cap s → s.si < stop → stop + 14 ≤ src.length →
-    match chunk src cap stop s with
-    | some s' => Inv src cap s' ∧ stop ≤ s'.si ∧ s'.si ≤ 2 * src.length
-    | none => cap < bound src.length
 end Lz4.Enc

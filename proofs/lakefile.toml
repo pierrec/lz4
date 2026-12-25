@@ -1,7 +1,18 @@
 name = "lz4proofs"
 defaultTargets = ["Lz4"]
 
-# check/check.py fetches it.
+# check/check.py fetches it, and VerifiedGarbage.
+[[require]]
+name = "go2lean"
+path = ".lake/go2lean/lean"
+
+# What go2lean makes of the Go code, which check/check.py has it write.
+[[lean_lib]]
+name = "Model"
+srcDir = ".lake/model"
+roots = ["internal.lz4block.lz4block_gen"]
+leanOptions = { autoImplicit = false, experimental.vcgen = true, experimental.intrinsic = true }
+
 [[lean_lib]]
 name = "VerifiedGarbage"
 srcDir = ".lake/verified-garbage/lean"

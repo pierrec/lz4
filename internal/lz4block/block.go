@@ -33,20 +33,26 @@ const (
 
 func recoverBlock(e *error) {
 	if r := recover(); r != nil && *e == nil {
-		*e = lz4errors.ErrInvalidSourceShortBuffer
+		*e = errShortBuffer()
 	}
 }
 
 // blockHash hashes the lower 6 bytes into a value < htSize.
+//
+//lean:ensures result < 65536
 func blockHash(x uint64) uint32 {
 	const prime6bytes = 227718039650203
 	return uint32(((x << (64 - 48)) * prime6bytes) >> (64 - hashLog))
 }
 
+//lean:requires 0 <= n && n < 281474976710656
+//lean:ensures bounded(n, result)
 func CompressBlockBound(n int) int {
 	return n + n/255 + 16
 }
 
+//lean:ensures result1 == nil ==> stands(old(src), old(dst), old(dict), dst, result0)
+//lean:ensures result1 != nil ==> invalid(old(src), old(dst), old(dict)) && result0 == 0
 func UncompressBlock(src, dst, dict []byte) (int, error) {
 	if len(src) == 0 {
 		return 0, nil
@@ -55,8 +61,12 @@ func UncompressBlock(src, dst, dict []byte) (int, error) {
 	if di := decodeBlock(dst, src, dict); di >= 0 {
 		return di, nil
 	}
-	return 0, lz4errors.ErrInvalidSourceShortBuffer
+	return 0, errShortBuffer()
 }
+
+//lean:trusted
+//lean:ensures result != nil
+func errShortBuffer() error { return lz4errors.ErrInvalidSourceShortBuffer }
 
 type Compressor struct {
 	// Offsets are at most 64kiB, so we can store only the lower 16 bits of
@@ -102,6 +112,8 @@ func (c *Compressor) put(h uint32, si int) {
 	c.inUse[h/32] |= 1 << (h % 32)
 }
 
+//lean:requires ready(c)
+//lean:ensures ready(c) && cleared(c)
 func (c *Compressor) reset() { c.inUse = [htSize / 32]uint32{} }
 
 var compressorPool = sync.Pool{New: func() any { return new(Compressor) }}
@@ -113,6 +125,10 @@ func CompressBlock(src, dst []byte) (int, error) {
 	return n, err
 }
 
+//lean:requires len(src) < 281474976710656 && len(dst) < 281474976710656 && ready(c)
+//lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && ready(c)
+//lean:ensures result1 == nil && result0 > 0 ==> block(dst, src, result0)
+//lean:ensures result1 != nil || result0 <= 0 ==> short(dst, src)
 func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 	// Return 0, nil only if the destination buffer size is < CompressBlockBound.
 	isNotCompressible := len(dst) < CompressBlockBound(len(src))
@@ -123,7 +139,7 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 		c.reset()
 		di, anchor = compressBlockCore(dst, src, &c.table, &c.inUse)
 		if di < 0 {
-			return 0, lz4errors.ErrInvalidSourceShortBuffer
+			return 0, errShortBuffer()
 		}
 	}
 
@@ -134,7 +150,7 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 
 	// Last literals.
 	if di >= len(dst) {
-		return 0, lz4errors.ErrInvalidSourceShortBuffer
+		return 0, errShortBuffer()
 	}
 	lLen := len(src) - anchor
 	if lLen < 0xF {
@@ -142,12 +158,14 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 	} else {
 		dst[di] = 0xF0
 		di++
+		//lean:invariant len(dst) == len(old(dst)) && same(src, old(src)) && ready(c) && run(dst, src, di, anchor, lLen)
+		//lean:decreases lLen
 		for lLen -= 0xF; lLen >= 0xFF && di < len(dst); lLen -= 0xFF {
 			dst[di] = 0xFF
 			di++
 		}
 		if di >= len(dst) {
-			return 0, lz4errors.ErrInvalidSourceShortBuffer
+			return 0, errShortBuffer()
 		}
 		dst[di] = byte(lLen)
 	}
@@ -159,7 +177,7 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 		return 0, nil
 	}
 	if di+len(src)-anchor > len(dst) {
-		return 0, lz4errors.ErrInvalidSourceShortBuffer
+		return 0, errShortBuffer()
 	}
 	di += copy(dst[di:di+len(src)-anchor], src[anchor:])
 	return di, nil
@@ -622,7 +640,7 @@ func (c *CompressorHC) CompressBlock(src, dst []byte, depth CompressionLevel) (i
 	}
 	if int64(len(src)) > math.MaxInt32 {
 		// Positions are stored as int32.
-		return 0, lz4errors.ErrInvalidSourceShortBuffer
+		return 0, errShortBuffer()
 	}
 	if c.large == nil {
 		c.large = new(hcTables[int32])

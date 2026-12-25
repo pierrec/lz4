@@ -44,7 +44,8 @@ structure Vars.Ok (g : Vars) (si di anchor : Int) : Prop where
 structure Vars.Chunk (g g' : Vars) (stop si di anchor : Int) : Prop where
   same : g'.src = g.src
   len : g'.dst.length = g.dst.length
-  nil : g'.inUse.isNone = g.inUse.isNone
+  table : g'.table.length = g.table.length
+  inUse : g'.inUse.map List.length = g.inUse.map List.length
   short : di < 0 → g.dst.length < bound g.src.length
   ok : 0 ≤ di → g'.Ok si di anchor ∧ stop ≤ si ∧ si ≤ 2 * g.src.length
 end Enc

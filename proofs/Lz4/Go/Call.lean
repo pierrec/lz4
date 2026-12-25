@@ -146,7 +146,7 @@ theorem vars_chunk {si stop di anchor} (e : EPre v dst src tab use dlen slen si 
     · exact e.su x h hx
     · have := f r hr; rw [show r = ⟨r.base, r.len⟩ from rfl, contains_iff (by omega)] at h; exact stk (by omega)
     · have q := fp_at (v := v) (off := 96) (by omega); rw [contains_iff (by omega)] at h; exact stk (by omega)
-  refine ⟨same, by simp only [vars, bytes_length], by simp only [vars]; split <;> simp only [Option.isNone_none, Option.isNone_some], fun n => ?_, fun n => ?_⟩
+  refine ⟨same, by simp only [vars, bytes_length], by simp only [vars, nums_length], by simp only [vars]; split <;> simp only [Option.map_none, Option.map_some, nums_length], fun n => ?_, fun n => ?_⟩
   · have r := d.result
     simp only [vars, bytes_length]
     by_cases c : t.word 104 = -1

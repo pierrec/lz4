@@ -265,6 +265,7 @@ func compressionInputs() map[string][]byte {
 // succeed with CompressBlockBound, and must produce decodable output.
 func TestCompressBlockDstBoundaries(t *testing.T) {
 	dict := []byte("the quick brown fox jumps over the lazy dog 0123456789")
+	var hc CompressorHC
 	compressors := []struct {
 		name string
 		fn   func(src, dst []byte) (int, error)
@@ -275,6 +276,8 @@ func TestCompressBlockDstBoundaries(t *testing.T) {
 		{"hc1", func(src, dst []byte) (int, error) { return CompressBlockHC(src, dst, 1<<9) }, nil},
 		{"hc9", func(src, dst []byte) (int, error) { return CompressBlockHC(src, dst, 1<<17) }, nil},
 		{"hc0", func(src, dst []byte) (int, error) { return CompressBlockHC(src, dst, 0) }, nil},
+		{"hc1+dict", func(src, dst []byte) (int, error) { return hc.CompressBlockWithDict(src, dst, dict, 1<<9) }, dict},
+		{"hc9+dict", func(src, dst []byte) (int, error) { return hc.CompressBlockWithDict(src, dst, dict, 1<<17) }, dict},
 	}
 	for name, src := range compressionInputs() {
 		for _, c := range compressors {

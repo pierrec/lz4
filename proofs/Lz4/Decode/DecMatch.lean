@@ -114,10 +114,10 @@ variable {dict : List Byte} {N : Nat} {P : Option (List Byte × List Byte) → S
 theorem Dyn.matched {out} {s t : St} (h : Dyn W M out s) {off n : Nat} (h0 : 0 < off) (h1 : off ≤ out.length)
     (hn : out.length + n ≤ W.hi - W.lo) (cx : t.cx = s.cx) (dx : t.dx = s.dx) (bx : t.bx = s.bx) (r8 : t.r8 = s.r8)
     (r9 : t.r9 = s.r9) (ax : t.ax = s.ax + n) (hm : ∀ i, i < s.ax + n → t.m i = spec s.m s.ax off i)
-    (hk : ∀ a, ¬ (W.lo ≤ a ∧ a < W.hi) → t.m a = s.m a) : Dyn W M (Block.copyMatch dict off n out) t := by
+    (hk : ∀ a, ¬ (W.org ≤ a ∧ a < W.hi) → t.m a = s.m a) : Dyn W M (Block.copyMatch dict off n out) t := by
   have a1 := h.ax; have a2 := h.hi
   refine ⟨cx.trans h.cx, dx.trans h.dx, r8.trans h.r8, by rw [bx]; exact h.bx, by rw [r9]; exact h.r9,
-    by rw [cm_length]; omega, by omega, fun a b => (hk a b).trans (h.keep a b), fun i hi => ?_⟩
+    by rw [cm_length]; omega, by have := h.og; omega, by omega, fun a b => (hk a b).trans (h.keep a b), fun i hi => ?_⟩
   rw [cm_length] at hi
   rw [hm _ (by omega), a1]; exact spec_cm h.bytes h0 h1 n i hi
 
@@ -128,7 +128,7 @@ theorem matchExtLoop (ok : Bufs W) {out} {s : St} {X : Type} {P : Option X → S
     ∀ r acc a b z c l, Src W M a r → r.length ≤ N → acc + 255 * r.length ≤ B →
       At arch W (P ((lengthExt r).bind fun (n, r) => F (acc + n) r)) .L_matchExtLoop
         ({ s with si := a, r14 := acc, r12 := b, zf := z, cf := c, lt := l }) := by
-  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
+  have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h
   have := ok.shi
   intro r
   induction r with
@@ -165,7 +165,7 @@ theorem matchCheck (k : Cont arch W M dict N P) (hd : DictOk arch W M dict N P) 
     (hs : Src W M s.si r) (hr : r.length < N) (h14 : s.r14 = n) (hn : n < 144115188075855872) (h10 : s.r10 = off)
     (h0 : 0 < off) (ho : off < 65536) :
     At arch W (P (afterLen dict (W.hi - W.lo) n off r out)) .L_matchCheck s := by
-  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
+  have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h
   have := k.bufs.dhi; have := k.bufs.low
   cases arch <;> (
   uz; zs; zj h1
@@ -173,7 +173,7 @@ theorem matchCheck (k : Cont arch W M dict N P) (hd : DictOk arch W M dict N P) 
   zs; zj h2
   · exact hd _ _ _ _ _ (dy h) hs hr (by dsimp only; omega) h10 ho (by dsimp only; omega) (by omega) (by dsimp only; omega)
   · zs
-    refine .jmp (copyMatch_in (D := s.ax) (off := off) (n := n + 4) _ ⟨h0, by omega, by omega, by omega, by omega, by omega⟩
+    refine .jmp (copyMatch_in (D := s.ax) (off := off) (n := n + 4) _ ⟨h0, by omega, by omega, by omega, by omega, by omega, by omega⟩
       rfl ?_ (by dsimp only; omega) h10 ?_ fun t hax hm hsame => ?_)
     · dsimp only; omega
     · dsimp only; omega

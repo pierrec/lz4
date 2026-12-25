@@ -11,7 +11,7 @@ structure Same (W : World) (s t : St) : Prop where
   si : t.si = s.si
   r8 : t.r8 = s.r8
   r9 : t.r9 = s.r9
-  m : ∀ i, i < W.lo ∨ W.hi ≤ i → t.m i = s.m i
+  m : ∀ i, i < W.org ∨ W.hi ≤ i → t.m i = s.m i
 
 def _root_.Lz4.N.free : N → Bool | .cx | .dx | .bx | .si | .r8 | .r9 => false | _ => true
 /-- Whether a step leaves them alone. Of the steps, those that the match copy has. -/
@@ -80,7 +80,7 @@ theorem copyMatch_in {arch : Arch} {P : St → Prop} {D off n : Nat} (s : St) (c
   rw [copy_eq rfl] at r; exact r (by cases arch <;> decide)
 
 /-- The assumptions are met by, for example, 100 bytes from 3 back in a 200-byte dst. -/
-example : Cx ⟨4096, 4296, 0, 0, 0, 0, true, true⟩ 4106 3 100 := by constructor <;> decide
+example : Cx ⟨4096, 4096, 4296, 0, 0, 0, 0, true, true⟩ 4106 3 100 := by constructor <;> decide
 
 /-- The spec says what a match says: "ab", then 5 bytes from 2 back, is "abababa". -/
 example : (List.range 7).map (spec (fun i => if i = 0 then 97 else if i = 1 then 98 else 0) 2 2)

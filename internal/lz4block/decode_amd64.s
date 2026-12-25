@@ -9,19 +9,28 @@
 // Requires: AVX, SSE2
 TEXT ·decodeBlock(SB), NOSPLIT, $104-80
 	NO_LOCAL_POINTERS
-	MOVQ  dst_base+0(FP), CX
+	MOVQ  dst_base+0(FP), AX
 	MOVQ  dst_len+8(FP), DX
-	ADDQ  CX, DX
+	ADDQ  AX, DX
 	MOVQ  src_base+24(FP), SI
 	MOVQ  src_len+32(FP), R8
 	TESTQ R8, R8
 	JEQ   corrupt
 	ADDQ  SI, R8
-	MOVQ  CX, AX
-	XORQ  BX, BX
-	CMPQ  DX, $0x00000020
-	JB    dstShort
-	LEAQ  -32(DX), BX
+	MOVQ  AX, CX
+	MOVQ  dict_base+48(FP), R12
+	MOVQ  dict_len+56(FP), R11
+	ADDQ  R12, R11
+	CMPQ  R11, AX
+	JNE   apart
+	MOVQ  R12, CX
+
+apart:
+	XORQ    BX, BX
+	CMPQ    DX, $0x00000020
+	JB      dstShort
+	PCALIGN $0x40
+	LEAQ    -32(DX), BX
 
 dstShort:
 	XORQ R9, R9
@@ -100,6 +109,8 @@ close:
 	CMPQ    R14, R12
 	JA      closeSlow
 	MOVQ    dict_base+48(FP), R11
+	CMPQ    R11, CX
+	JEQ     closeSlow
 	ADDQ    R12, R11
 	SUBQ    R14, R11
 	MOVQ    (R11), R12
@@ -237,7 +248,7 @@ extSlow:
 
 litExt:
 	SUBQ    $0x02, SI
-	PCALIGN $0x20
+	PCALIGN $0x40
 
 litExtLoop:
 	CMPQ    SI, R8
@@ -376,7 +387,7 @@ matchLen:
 	JEQ     corrupt
 	CMPQ    R14, $0x0f
 	JNE     matchCheck
-	PCALIGN $0x20
+	PCALIGN $0x40
 
 matchExtLoop:
 	CMPQ    SI, R8
@@ -807,7 +818,8 @@ next:
 	JB   loop
 
 done:
-	SUBQ CX, AX
+	MOVQ dst_base+0(FP), R12
+	SUBQ R12, AX
 	MOVQ AX, ret+72(FP)
 	RET
 
@@ -843,13 +855,15 @@ litCall:
 	JMP  match
 
 dict:
-	// The first off-m bytes of the match are the last ones of dict, then it continues at dst.
+	// The first off-m bytes of the match are the last ones of dict, then it continues at low.
 	MOVQ R10, DI
 	SUBQ R11, DI
 	MOVQ dict_len+56(FP), R12
 	CMPQ DI, R12
 	JA   corrupt
 	MOVQ dict_base+48(FP), R11
+	CMPQ R11, CX
+	JEQ  corrupt
 	ADDQ R12, R11
 	SUBQ DI, R11
 	XORQ R10, R10

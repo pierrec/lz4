@@ -4,18 +4,30 @@ import Lz4.Spec.Block
 namespace Lz4.Decode.Dec
 open Lz4.Block (lengthExt length copyMatch sequence sequences)
 
+/-- `dict` is not right before `dst`, unless it is empty, or it counts as output. A name of its own, as omega would try each case at every
+step. -/
+def Hist (W : World) : Prop := W.lo = W.org ∧ (W.khi = W.org → W.klo = W.org) ∨ W.klo = W.lo ∧ W.khi = W.lo
+
 /-- What is assumed of the buffers. -/
 structure Bufs (W : World) : Prop where
-  dst : W.lo ≤ W.hi
+  dst : W.lo ≤ W.org
+  org : W.org ≤ W.hi
   src : W.slo ≤ W.shi
   dict : W.klo ≤ W.khi
   dhi : W.hi < 281474976710656
   shi : W.shi < 281474976710656
   khi : W.khi < 281474976710656
   /-- `dst` is empty, or not at the very bottom of memory. -/
-  low : W.lo = W.hi ∨ 32 ≤ W.lo
-  apartS : ∀ a, W.slo ≤ a → a < W.shi → ¬ (W.lo ≤ a ∧ a < W.hi)
-  apartK : ∀ a, W.klo ≤ a → a < W.khi → ¬ (W.lo ≤ a ∧ a < W.hi)
+  low : W.org = W.hi ∨ 32 ≤ W.org
+  apartS : ∀ a, W.slo ≤ a → a < W.shi → ¬ (W.org ≤ a ∧ a < W.hi)
+  apartK : ∀ a, W.klo ≤ a → a < W.khi → ¬ (W.org ≤ a ∧ a < W.hi)
+  hist : Hist W
+
+/-- How the code tells whether there is anything in `dict` apart from the output. -/
+theorem Bufs.none (B : Bufs W) (h : W.klo = W.lo) (h1 : W.org < W.hi) : W.khi = W.klo := by
+  have := B.dict; have := B.apartK W.klo (Nat.le_refl _); have := B.hist; unfold Hist at this; omega
+theorem Bufs.some (B : Bufs W) (h : ¬ W.klo = W.lo) : W.lo = W.org := by
+  have := B.hist; unfold Hist at this; omega
 
 /-- From `a` to the end of `src` is `r`. -/
 structure Src (W : World) (M : Nat → Byte) (a : Nat) (r : List Byte) : Prop where
@@ -23,7 +35,7 @@ structure Src (W : World) (M : Nat → Byte) (a : Nat) (r : List Byte) : Prop wh
   len : a + r.length = W.shi
   at_ : ∀ i, i < r.length → M (a + i) = r.getD i 0
 
-/-- The decoder between two steps: `out` is written, `ax` is after it, and nothing outside `dst` has changed. -/
+/-- The decoder between two steps: `out` is from `lo` on, `ax` is after it, and nothing outside `dst` has changed. -/
 structure Dyn (W : World) (M : Nat → Byte) (out : List Byte) (s : St) : Prop where
   cx : s.cx = W.lo
   dx : s.dx = W.hi
@@ -31,15 +43,16 @@ structure Dyn (W : World) (M : Nat → Byte) (out : List Byte) (s : St) : Prop w
   bx : s.bx = 0 ∨ s.bx + 32 = W.hi
   r9 : s.r9 = 0 ∨ s.r9 + 15 = W.shi
   ax : s.ax = W.lo + out.length
+  og : W.org ≤ s.ax
   hi : s.ax ≤ W.hi
-  keep : ∀ a, ¬ (W.lo ≤ a ∧ a < W.hi) → s.m a = M a
+  keep : ∀ a, ¬ (W.org ≤ a ∧ a < W.hi) → s.m a = M a
   bytes : ∀ i, i < out.length → s.m (W.lo + i) = out.getD i 0
 
 /-- What `decodeBlock` returns and leaves, where the spec says `o`. -/
 def Post (W : World) (M : Nat → Byte) (o : Option (List Byte)) (t : St) : Prop :=
-  (∀ a, ¬ (W.lo ≤ a ∧ a < W.hi) → t.m a = M a) ∧
+  (∀ a, ¬ (W.org ≤ a ∧ a < W.hi) → t.m a = M a) ∧
   match o with
-  | some out => t.o0 = out.length ∧ out.length ≤ W.hi - W.lo ∧ ∀ i, i < out.length → t.m (W.lo + i) = out.getD i 0
+  | some out => W.org - W.lo + t.o0 = out.length ∧ out.length ≤ W.hi - W.lo ∧ ∀ i, i < out.length → t.m (W.lo + i) = out.getD i 0
   | none => t.o0 = 18446744073709551615
 
 variable {arch : Arch}
@@ -63,16 +76,16 @@ theorem le2 (m : Nat → Byte) (a : Nat) : le m a 2 = (m a).toNat + 256 * (m (a 
 
 set_option hygiene false in
 /-- `Dyn` of a state with the same buffers and fixed registers. -/
-macro "dy" h:term : term => `(⟨($h).cx, ($h).dx, ($h).r8, ($h).bx, ($h).r9, ($h).ax, ($h).hi, ($h).keep, ($h).bytes⟩)
+macro "dy" h:term : term => `(⟨($h).cx, ($h).dx, ($h).r8, ($h).bx, ($h).r9, ($h).ax, ($h).og, ($h).hi, ($h).keep, ($h).bytes⟩)
 
-theorem corrupt {s : St} (h : ∀ a, ¬ (W.lo ≤ a ∧ a < W.hi) → s.m a = M a) :
+theorem corrupt {s : St} (h : ∀ a, ¬ (W.org ≤ a ∧ a < W.hi) → s.m a = M a) :
     At arch W (Post W M none) .L_corrupt s := by
   cases arch <;> (
   uz; zs; exact .ret ⟨h, rfl⟩)
 
 theorem done (ok : Bufs W) {out} {s : St} (h : Dyn W M out s) :
     At arch W (Post W M (some out)) .L_done s := by
-  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h; have := ok.dhi
+  have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h; have := ok.dhi; have := ok.dst
   cases arch <;> (
   uz; zs; exact .ret ⟨keep, by dsimp only; omega, by omega, bytes⟩)
 
@@ -90,7 +103,7 @@ theorem litExtLoop (ok : Bufs W) {out} {s : St} {X : Type} {P : Option X → St 
     ∀ r acc a b z c l, Src W M a r → r.length ≤ N → acc + 255 * r.length ≤ B →
       At arch W (P ((lengthExt r).bind fun (n, r) => F (acc + n) r)) .L_litExtLoop
         ({ s with si := a, r14 := acc, r12 := b, zf := z, cf := c, lt := l }) := by
-  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
+  have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h
   have := ok.shi
   intro r
   induction r with

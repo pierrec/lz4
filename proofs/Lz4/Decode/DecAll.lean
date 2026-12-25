@@ -9,7 +9,7 @@ variable {W : World} {M : Nat → Byte} {dict : List Byte} {N : Nat} {P : Option
 theorem lits_dyn (B : Bufs W) {s : St} {out r A c w m} (h : Dyn W M out s) (hs : Src W M A r) (hc : c ≤ r.length) (hw : c ≤ w)
     (hf : s.ax + w ≤ W.hi) (hm : Cpd s.m m s.ax A w) (u : St) (cx : u.cx = s.cx) (dx : u.dx = s.dx) (bx : u.bx = s.bx) (r8 : u.r8 = s.r8)
     (r9 : u.r9 = s.r9) (ax : u.ax = s.ax + c) (um : u.m = m) : Dyn W M (out ++ r.take c) u := by
-  have := h.ax; have := hs.lo; have := hs.len
+  have := h.ax; have := h.og; have := hs.lo; have := hs.len
   subst um
   refine h.app (c := c) (by simp; omega) (by omega) cx dx bx r8 r9 ax ?_ ?_ ?_ ?_
   · intro i hi; rw [getD_app, ite_eq_left hi]
@@ -31,8 +31,8 @@ theorem slow (k : Cont arch W M dict N P) {s : St} {out r a c} {t : Byte} (h : D
 theorem short (k : Cont arch W M dict N P) {s : St} {out r a c} {t : Byte} (h : Dyn W M out s) (hs : Src W M a (t :: r))
     (hr : r.length < N) (hsi : s.si = a + 3) (hdi : s.di = t.toNat) (h14 : s.r14 = c) (hc : c < 15) (h1 : s.ax < s.bx)
     (h2 : s.si < s.r9) : At arch W (P (afterLit dict (W.hi - W.lo) (t.toNat % 16) c r out)) .L_short s := by
-  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
-  have ⟨b1, b2, b3, b4, b5, b6, b7, apS, apK⟩ := k.bufs
+  have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h
+  have ⟨b0, b1, b2, b3, b4, b5, b6, b7, apS, apK, hist⟩ := k.bufs
   have hl := hs.len; have hlo := hs.lo; simp only [List.length_cons] at hl
   obtain ⟨lo, hi', x, y, r', er⟩ := four (l := r.drop c) (by simp only [List.length_drop]; omega)
   have rl : r'.length + 4 + c = r.length := by
@@ -54,7 +54,7 @@ theorem short (k : Cont arch W M dict N P) {s : St} {out r a c} {t : Byte} (h : 
 theorem litExt (k : Cont arch W M dict N P) {s : St} {out r a} {t : Byte} (h : Dyn W M out s) (hs : Src W M a (t :: r))
     (hr : r.length < N) (hsi : s.si = a + 3) (hdi : s.di = t.toNat) (h14 : s.r14 = 15) :
     At arch W (P ((lengthExt r).bind fun (n, r) => afterLit dict (W.hi - W.lo) (t.toNat % 16) (15 + n) r out)) .L_litExt s := by
-  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
+  have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h
   have := k.bufs.shi; have hl := hs.len; simp only [List.length_cons] at hl
   rw [← h14]
   cases arch <;> (
@@ -69,8 +69,8 @@ set_option maxHeartbeats 1000000 in
 theorem lit15 (k : Cont arch W M dict N P) {s : St} {out r a} {t : Byte} (h : Dyn W M out s) (hs : Src W M a (t :: r))
     (hr : r.length < N) (hsi : s.si = a + 3) (hdi : s.di = t.toNat) (h14 : s.r14 = 15) :
     At arch W (P ((lengthExt r).bind fun (n, r) => afterLit dict (W.hi - W.lo) (t.toNat % 16) (15 + n) r out)) .L_lit15 s := by
-  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
-  have ⟨b1, b2, b3, b4, b5, b6, b7, apS, apK⟩ := k.bufs
+  have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h
+  have ⟨b0, b1, b2, b3, b4, b5, b6, b7, apS, apK, hist⟩ := k.bufs
   have hl := hs.len; have hlo := hs.lo; simp only [List.length_cons] at hl
   cases arch <;> (
   uz; zs; zj h1
@@ -127,7 +127,7 @@ theorem head_ (k : Cont arch W M dict N P) {s : St} {out r a} {t : Byte} (h : Dy
 theorem loop_ (B : Bufs W) {Q : St → Prop} {s : St} {out r} {t : Byte} (h : Dyn W M out s) (hs : Src W M s.si (t :: r))
     (go : ∀ u : St, Dyn W M out u → u.si = s.si + 3 → u.di = t.toNat → Runs (machine W.env) (code arch) Q (nx arch) u) :
     At arch W Q .L_loop s := by
-  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
+  have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h
   have hl := hs.len; have hlo := hs.lo; simp only [List.length_cons] at hl; have := B.shi
   have ht : s.m s.si = t := (h.src B hlo (by omega)).trans hs.head
   cases arch <;> (
@@ -151,7 +151,7 @@ theorem heads (B : Bufs W) (hk : W.klo + dict.length = W.khi) (hd : ∀ i, i < d
         done := fin
         next := fun r out s h2 h3 h4 => by
           have hl := h4.len
-          have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h3
+          have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h3
           have := B.shi
           cases arch <;> (
           uz; zs; zj h1
@@ -165,44 +165,55 @@ theorem heads (B : Bufs W) (hk : W.klo + dict.length = W.khi) (hd : ∀ i, i < d
     intro t r out s a h1 h2 h3 h4 h5
     exact head_ k h2 h3 h1 h4 h5
 
-/-- `decodeBlock` stops, reads and writes only where it may, and returns and leaves what the spec says. -/
-theorem decodeBlock_ok (B : Bufs W) {src dict : List Byte} (s : St) (hs : Src W s.m W.slo src)
-    (hk : W.klo + dict.length = W.khi) (hd : ∀ i, i < dict.length → s.m (W.klo + i) = dict.getD i 0) :
-    At arch W (Post W s.m (decode dict (W.hi - W.lo) src)) .L_entry s := by
-  have ⟨b1, b2, b3, b4, b5, b6, b7, apS, apK⟩ := B
+/-- `decodeBlock` stops, reads and writes only where it may, and returns and leaves what the spec says. `pre` is `dict`, if `dst` comes right
+after it. -/
+theorem decodeBlock_ok (B : Bufs W) {src dict pre : List Byte} (s : St) (hs : Src W s.m W.slo src)
+    (hk : W.klo + dict.length = W.khi) (hd : ∀ i, i < dict.length → s.m (W.klo + i) = dict.getD i 0)
+    (hp : W.lo + pre.length = W.org) (hb : ∀ i, i < pre.length → s.m (W.lo + i) = pre.getD i 0) :
+    At arch W (Post W s.m (if src = [] then none else sequences dict (W.hi - W.lo) src.length src pre)) .L_entry s := by
+  have ⟨b0, b1, b2, b3, b4, b5, b6, b7, apS, apK, hist⟩ := B
   have hl := hs.len
+  unfold Hist at hist
   obtain ⟨z, hz⟩ : ∃ z, z = arch := ⟨_, rfl⟩
   cases arch <;> (
   uz; zs; zj h1
   · have : src = [] := List.eq_nil_of_length_eq_zero (by omega)
     subst this; exact corrupt fun _ _ => rfl
   have hne : src ≠ [] := by intro e; subst e; simp only [List.length_nil] at hl; omega
-  rw [decode, ite_eq_right hne]
+  rw [ite_eq_right hne]
   have go : ∀ t : St, t.cx = W.lo → t.dx = W.hi → t.r8 = W.shi → (t.bx = 0 ∨ t.bx + 32 = W.hi) →
-      t.ax = W.lo → t.si = W.slo → t.m = s.m →
-      At z W (Post W s.m (sequences dict (W.hi - W.lo) src.length src [])) .L_dstShort t := by
+      t.ax = W.org → t.si = W.slo → t.m = s.m →
+      At z W (Post W s.m (sequences dict (W.hi - W.lo) src.length src pre)) .L_dstShort t := by
     intro t cx dx r8 bx ax si m
     have fin : ∀ u : St, u.cx = t.cx → u.dx = t.dx → u.r8 = t.r8 → u.bx = t.bx → u.ax = t.ax →
         u.si = t.si → u.m = t.m → (u.r9 = 0 ∨ u.r9 + 15 = W.shi) →
-        At z W (Post W s.m (sequences dict (W.hi - W.lo) src.length src [])) .L_srcShort u := by
+        At z W (Post W s.m (sequences dict (W.hi - W.lo) src.length src pre)) .L_srcShort u := by
       intro u ucx udx ur8 ubx uax usi um ur9
       subst hz; uz
-      have D : Dyn W s.m [] u := by
-        refine ⟨by omega, by omega, by omega, by omega, ur9, by simp; omega, by omega, ?_, ?_⟩
+      have D : Dyn W s.m pre u := by
+        refine ⟨by omega, by omega, by omega, by omega, ur9, by omega, by omega, by omega, ?_, ?_⟩
         · intro a _; rw [um, m]
-        · intro i hi; simp at hi
+        · intro i hi; rw [um, m]; exact hb i hi
       match src, hne, hs with
       | x :: r, _, hs =>
-        exact .jmp (loop_ B D (hs.at (usi.trans si)) fun u' hu h5 h6 => heads B hk hd _ x r [] u' u.si (Nat.lt_succ_self _) hu (hs.at (usi.trans si)) h5 h6)
+        exact .jmp (loop_ B D (hs.at (usi.trans si)) fun u' hu h5 h6 => heads B hk hd _ x r pre u' u.si (Nat.lt_succ_self _) hu (hs.at (usi.trans si)) h5 h6)
     subst hz; uz; zs; zj h2
     · exact fin _ rfl rfl rfl rfl rfl rfl rfl (.inl rfl)
     · zs; exact .jmp (fin _ rfl rfl rfl rfl rfl rfl rfl (.inr (by dsimp only; omega)))
+  have ap : ∀ t : St, t.cx = W.lo → t.dx = W.hi → t.r8 = W.shi → t.ax = W.org → t.si = W.slo → t.m = s.m →
+      At z W (Post W s.m (sequences dict (W.hi - W.lo) src.length src pre)) .L_apart t := by
+    intro t cx dx r8 ax si m
+    subst hz; uz; zs; zj h2
+    · exact go _ cx dx r8 (.inl rfl) ax si m
+    · zs; exact .jmp (go _ cx dx r8 (.inr (by dsimp only; omega)) ax si m)
   subst hz; zs; zj h2
-  · exact go _ rfl (by dsimp only; omega) (by dsimp only; omega) (.inl rfl) rfl rfl rfl
-  · zs; exact .jmp (go _ rfl (by dsimp only; omega) (by dsimp only; omega) (.inr (by dsimp only; omega)) rfl rfl rfl))
+  · exact ap _ (by dsimp only; omega) (by dsimp only; omega) (by dsimp only; omega) rfl rfl rfl
+  · zs; exact .jmp (ap _ (by dsimp only; omega) (by dsimp only; omega) (by dsimp only; omega) rfl rfl rfl))
 
-/-- The assumptions can be met: 6 bytes of `src`, 5 of `dict` and 8 of `dst`. -/
-example : Bufs ⟨4096, 4104, 8192, 8198, 4104, 4109, true, true⟩ := by
-  constructor <;> dsimp only <;> omega
+/-- The assumptions can be met: 6 bytes of `src`, 5 of `dict` and 8 of `dst`, and the same with `dst` right after `dict`. -/
+example : Bufs ⟨4096, 4096, 4104, 8192, 8198, 4104, 4109, true, true⟩ := by
+  constructor <;> (try unfold Hist) <;> dsimp only <;> omega
+example : Bufs ⟨4096, 4101, 4109, 8192, 8198, 4096, 4096, true, true⟩ := by
+  constructor <;> (try unfold Hist) <;> dsimp only <;> omega
 #print axioms decodeBlock_ok
 end Lz4.Decode.Dec

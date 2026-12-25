@@ -25,7 +25,8 @@ structure Cx (W : World) (D off n : Nat) : Prop where
   hi : D + n ≤ W.hi
   top : W.hi < 9223372036854775808
   /-- `LEAQ -32(R13), R12` must not wrap. -/
-  bot : 32 ≤ W.lo
+  bot : 32 ≤ W.org
+  org : W.org ≤ D
 
 theorem spec_per {M D off k x y} (h0 : 0 < off) (hk : Mul off k) (hx : D ≤ x + off) (e : y = x + k) :
     spec M D off x = spec M D off y := by
@@ -104,7 +105,7 @@ set_option hygiene false in
 macro "bytes0" : tactic => `(tactic| exact fun i hi => hA i (by (try dsimp only at hi); omega))
 set_option hygiene false in
 macro "open_w" : tactic => `(tactic|
-  (obtain ⟨cx, e13, e10, tl, rm⟩ := w; have ⟨o0, _, lo, hi', top, bot⟩ := cx; uz))
+  (obtain ⟨cx, e13, e10, tl, rm⟩ := w; have ⟨o0, _, lo, hi', top, bot, og'⟩ := cx; uz))
 set_option hygiene false in
 /-- `Wild` of a later state. -/
 macro "w'" : term => `(⟨cx, by (try dsimp only); omega, by (try dsimp only); omega, by (try dsimp only); omega, rm⟩)

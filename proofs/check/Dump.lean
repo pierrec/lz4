@@ -25,11 +25,11 @@ def line (ins : I → String) (cc : C → Nat) : Line I C L → String
 /-- Of the first `n` labels, but for those that the architecture does not have. match.py stops at a jump to one that is not here. -/
 def dump (f : String) (ins : I → String) (cc : C → Nat) (n : Nat) (of : Nat → L) (code : L → List (Line I C L)) : IO Unit :=
   IO.print (s!"== {f}\n" ++ String.join (((List.range n).filter fun n => !(code (of n)).isEmpty).map fun n => s!"L {name (of n)}\n" ++ String.join ((code (of n)).map (line ins cc · ++ "\n"))))
-#eval dump "amd64 decodeBlock" amd64 X86_64.Enc.cc 88 Decode.Lab.ofNat (AMD64.Decode.vcode true true)
+#eval dump "amd64 decodeBlock" amd64 X86_64.Enc.cc 89 Decode.Lab.ofNat (AMD64.Decode.vcode true true)
 #eval dump "amd64 compressBlockChunk" amd64 X86_64.Enc.cc 41 Fast.Lab.ofNat AMD64.Fast.vcode
 #eval dump "amd64 hcNext16" amd64 X86_64.Enc.cc 22 HC.Lab.ofNat AMD64.HC.vcode16
 #eval dump "amd64 hcNext32" amd64 X86_64.Enc.cc 22 HC.Lab.ofNat AMD64.HC.vcode32
-#eval dump "arm64 decodeBlock" arm64 AArch64.Enc.cond 88 Decode.Lab.ofNat ARM64.Decode.vcode
+#eval dump "arm64 decodeBlock" arm64 AArch64.Enc.cond 89 Decode.Lab.ofNat ARM64.Decode.vcode
 #eval dump "arm64 compressBlockChunk" arm64 AArch64.Enc.cond 41 Fast.Lab.ofNat ARM64.Fast.vcode
 #eval dump "arm64 hcNext16" arm64 AArch64.Enc.cond 22 HC.Lab.ofNat ARM64.HC.vcode16
 #eval dump "arm64 hcNext32" arm64 AArch64.Enc.cond 22 HC.Lab.ofNat ARM64.HC.vcode32

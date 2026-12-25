@@ -49,8 +49,9 @@ A proof is worth no more than the statement it proves. Lean checks everything el
   assembly, or read the contracts between the two, in `Lz4/Spec/Go.lean`, `Lz4/Spec/HC.lean` and the rest of `Lz4/Contract.lean`.
 - Where a call finds Go's values: `FPre` in `Lz4/Contract.lean`, `Vars.At` in `Lz4/Go/Call.lean`, and `call` in each `Vg.lean`, which has an
   architecture's stack frame and arguments. They assume that no memory the function writes overlaps anything else that it is given, so
-  `dst` overlaps neither `src` nor the dictionary, and that addresses are ones that an operating system gives a program: `dst` is
-  not in the first 32 bytes, and `src`, `dst` and the dictionary end below 2^48. That a call leaves all other memory, and the
+  `dst` overlaps neither `src` nor the dictionary, that one load may read from both if `dst` comes right after the dictionary, and
+  that addresses are ones that an operating system gives a program: `dst` is not in the first 32 bytes, and `src`, `dst` and the
+  dictionary end below 2^48. That a call leaves all other memory, and the
   registers that Go must have back, as they were is `Keeps`, in `Lz4/Contract.lean`.
 - What the instructions do: the models of x86-64 and arm64 in
   [pyca/verified-garbage](https://github.com/pyca/verified-garbage), which `check.py` fetches at the commit that it names.

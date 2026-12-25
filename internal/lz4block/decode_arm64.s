@@ -10,15 +10,23 @@
 // Requires: SSE2
 TEXT ·decodeBlock(SB), NOSPLIT, $104-80
 	NO_LOCAL_POINTERS
-	MOVD dst_base+0(FP), R1
+	MOVD dst_base+0(FP), R0
 	MOVD dst_len+8(FP), R2
-	ADD  R1, R2, R2
+	ADD  R0, R2, R2
 	MOVD src_base+24(FP), R5
 	MOVD src_len+32(FP), R6
 	TST  R6, R6
 	BEQ  corrupt
 	ADD  R5, R6, R6
-	MOVD R1, R0
+	MOVD R0, R1
+	MOVD dict_base+48(FP), R12
+	MOVD dict_len+56(FP), R11
+	ADD  R12, R11, R11
+	CMP  R0, R11
+	BNE  apart
+	MOVD R12, R1
+
+apart:
 	MOVD $0, R3
 	CMP  $0x00000020, R2
 	BLO  dstShort
@@ -96,6 +104,8 @@ close:
 	CMP   R12, R9
 	BHI   closeSlow
 	MOVD  dict_base+48(FP), R11
+	CMP   R1, R11
+	BEQ   closeSlow
 	ADD   R12, R11, R11
 	SUB   R9, R11, R11
 	MOVD  (R11), R12
@@ -730,7 +740,8 @@ next:
 	BLO loop
 
 done:
-	SUB  R1, R0, R0
+	MOVD dst_base+0(FP), R12
+	SUB  R12, R0, R0
 	MOVD R0, ret+72(FP)
 	RET
 
@@ -766,12 +777,14 @@ litCall:
 	JMP  match
 
 dict:
-	// The first off-m bytes of the match are the last ones of dict, then it continues at dst.
+	// The first off-m bytes of the match are the last ones of dict, then it continues at low.
 	SUB  R11, R10, R8
 	MOVD dict_len+56(FP), R12
 	CMP  R12, R8
 	BHI  corrupt
 	MOVD dict_base+48(FP), R11
+	CMP  R1, R11
+	BEQ  corrupt
 	ADD  R12, R11, R11
 	SUB  R8, R11, R11
 	MOVD $0, R10

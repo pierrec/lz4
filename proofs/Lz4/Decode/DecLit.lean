@@ -9,7 +9,7 @@ theorem matchSlow (k : Cont arch W M dict N P) {s : St} {out r t} (h : Dyn W M o
     (hs : Src W M s.si r) (hr : r.length < N) (hdi : s.di = t) :
     At arch W (P (afterMatch dict (W.hi - W.lo) (t % 16) r out)) .L_matchSlow s := by
   have hl := hs.len; have := k.bufs.shi; have hlo := hs.lo
-  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
+  have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h
   cases arch <;> (
   uz; zs; rw [and15]; zj h1
   · have : r = [] := List.eq_nil_of_length_eq_zero (by omega)
@@ -37,7 +37,7 @@ theorem match_ (k : Cont arch W M dict N P) {s : St} {out r t} (h : Dyn W M out 
     (hs : Src W M s.si r) (hr : r.length < N) (hdi : s.di = t) :
     At arch W (P (afterMatch dict (W.hi - W.lo) (t % 16) r out)) .L_match s := by
   have hl := hs.len; have := k.bufs.shi; have hlo := hs.lo
-  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
+  have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h
   cases arch <;> (
   uz; zs; zj h1
   · exact matchSlow k (dy h) hs hr hdi
@@ -63,7 +63,7 @@ structure LQ (W : World) (s0 : St) (a c : Nat) (t : St) : Prop where
   ax : t.ax = s0.ax + c
   m1 : ∀ i, W.lo ≤ i → i < s0.ax → t.m i = s0.m i
   m2 : ∀ i, i < c → t.m (s0.ax + i) = s0.m (a + i)
-  hk : ∀ i, ¬ (W.lo ≤ i ∧ i < W.hi) → t.m i = s0.m i
+  hk : ∀ i, ¬ (W.org ≤ i ∧ i < W.hi) → t.m i = s0.m i
 
 /-- `k` bytes of the copy done, and what `match` needs of the registers. -/
 structure LI (s0 : St) (a k : Nat) (t : St) : Prop where
@@ -202,8 +202,8 @@ theorem afterLit_ok (k : Cont arch W M dict N P) {s : St} {out r t c} (h : Dyn W
 theorem literalsLong (k : Cont arch W M dict N P) {s : St} {out r t c} (h : Dyn W M out s) (hs : Src W M s.si r)
     (hr : r.length < N) (hdi : s.di = t) (h14 : s.r14 = c) :
     At arch W (P (afterLit dict (W.hi - W.lo) (t % 16) c r out)) .L_literalsLong s := by
-  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
-  have ⟨b1, b2, b3, b4, b5, b6, b7, apS, apK⟩ := k.bufs
+  have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h
+  have ⟨b0, b1, b2, b3, b4, b5, b6, b7, apS, apK, hist⟩ := k.bufs
   have hl := hs.len; have hlo := hs.lo
   cases arch <;> (
   uz; zs; zj h1
@@ -223,8 +223,8 @@ set_option maxHeartbeats 1000000 in
 theorem literalsChecked (k : Cont arch W M dict N P) {s : St} {out r t c} (h : Dyn W M out s) (hs : Src W M s.si r)
     (hr : r.length < N) (hdi : s.di = t) (h14 : s.r14 = c) (hc : c < 144115188075855872) :
     At arch W (P (afterLit dict (W.hi - W.lo) (t % 16) c r out)) .L_literalsChecked s := by
-  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
-  have ⟨b1, b2, b3, b4, b5, b6, b7, apS, apK⟩ := k.bufs
+  have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h
+  have ⟨b0, b1, b2, b3, b4, b5, b6, b7, apS, apK, hist⟩ := k.bufs
   have hl := hs.len; have hlo := hs.lo
   cases arch <;> (
   uz; zs; zj h1

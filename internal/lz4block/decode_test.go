@@ -343,20 +343,22 @@ func TestDecodeWithDict(t *testing.T) {
 	} {
 		// Add sentinel for debugging.
 		dict := []byte(c.dict + "ABCD")[:len(c.dict)]
-		dst := make([]byte, 100)
+		for _, decode := range []func(dst, src, dict []byte) int{decodeBlock, decodeAfterDict} {
+			dst := make([]byte, 100)
 
-		r := decodeBlock(dst, []byte(c.src), dict)
+			r := decode(dst, []byte(c.src), dict)
 
-		if c.want == "" {
-			if r >= 0 {
-				t.Error("expected an error, got", r)
-			}
-		} else {
-			switch {
-			case r < 0:
-				t.Errorf("error %d for %q", r, c.want)
-			case string(dst[:r]) != c.want:
-				t.Errorf("expected %q, got %q", c.want, dst[:r])
+			if c.want == "" {
+				if r >= 0 {
+					t.Error("expected an error, got", r)
+				}
+			} else {
+				switch {
+				case r < 0:
+					t.Errorf("error %d for %q", r, c.want)
+				case string(dst[:r]) != c.want:
+					t.Errorf("expected %q, got %q", c.want, dst[:r])
+				}
 			}
 		}
 	}

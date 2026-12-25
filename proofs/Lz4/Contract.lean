@@ -60,7 +60,8 @@ def bytes (m : Mem) (a : Addr) (n : Nat) : List (BitVec 8) := (List.range n).map
 /-! ### `decodeBlock(dst, src, dict []byte) int` -/
 /-- What it is given. `S` bytes of stack are free for `memmove`. -/
 structure FPre (S : Nat) (v : Call) (dst src dict : Addr) (dlen slen klen : Nat) : Prop where
-  rd : v.rd = [⟨src, slen⟩, ⟨dict, klen⟩, ⟨v.fp 0, 72⟩]
+  /-- If `dst` comes right after `dict`, one load may read from both. -/
+  rd : v.rd = [⟨src, slen⟩, ⟨dict, klen⟩, ⟨v.fp 0, 72⟩] ++ if dict.toNat + klen = dst.toNat then [⟨dict, klen + dlen⟩] else []
   wr : v.wr = [⟨dst, dlen⟩] ++ v.frame ++ [⟨v.fp 72, 8⟩]
   a0 : v.word 0 = dst
   a8 : v.word 8 = BitVec.ofNat 64 dlen

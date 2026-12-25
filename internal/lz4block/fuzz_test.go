@@ -203,12 +203,14 @@ func FuzzDecodeBlockDifferential(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, src, dict []byte, dstLen uint16) {
 		want, wn := guardedDecode(t, decodeBlockGo, src, dict, int(dstLen))
-		got, gn := guardedDecode(t, decodeBlock, src, dict, int(dstLen))
-		if (gn < 0) != (wn < 0) {
-			t.Fatalf("decodeBlock=%d decodeBlockGo=%d", gn, wn)
-		}
-		if gn >= 0 && (gn != wn || !bytes.Equal(got, want)) {
-			t.Fatalf("output mismatch: decodeBlock=%d decodeBlockGo=%d", gn, wn)
+		for i, fn := range []func(dst, src, dict []byte) int{decodeBlock, decodeAfterDict} {
+			got, gn := guardedDecode(t, fn, src, dict, int(dstLen))
+			if (gn < 0) != (wn < 0) {
+				t.Fatalf("%d: decodeBlock=%d decodeBlockGo=%d", i, gn, wn)
+			}
+			if gn >= 0 && (gn != wn || !bytes.Equal(got, want)) {
+				t.Fatalf("%d: output mismatch: decodeBlock=%d decodeBlockGo=%d", i, gn, wn)
+			}
 		}
 		if dstLen == 0 {
 			wn := decodeBlockGo(nil, src, dict)

@@ -5,7 +5,7 @@ variable {W : World} {M : Nat → Byte}
 
 /-- The facts of one copy: `c` bytes to `D` in `dst`, from `a` in `src` or `dict`. -/
 structure Cp (W : World) (D a c : Nat) : Prop where
-  lo : W.lo ≤ D
+  lo : W.org ≤ D
   hi : D + c ≤ W.hi
   from_ : (W.slo ≤ a ∧ a + c ≤ W.shi) ∨ (W.klo ≤ a ∧ a + c ≤ W.khi)
   apart : a + c ≤ D ∨ D + c ≤ a
@@ -57,10 +57,10 @@ theorem Dyn.app {out out2 : List Byte} {s t : St} (h : Dyn W M out s) {c : Nat} 
     (hc : s.ax + c ≤ W.hi) (cx : t.cx = s.cx) (dx : t.dx = s.dx) (bx : t.bx = s.bx) (r8 : t.r8 = s.r8) (r9 : t.r9 = s.r9)
     (ax : t.ax = s.ax + c) (h1 : ∀ i, i < out.length → out2.getD i 0 = out.getD i 0)
     (m1 : ∀ i, W.lo ≤ i → i < s.ax → t.m i = s.m i) (m2 : ∀ i, i < c → t.m (s.ax + i) = out2.getD (out.length + i) 0)
-    (hk : ∀ a, ¬ (W.lo ≤ a ∧ a < W.hi) → t.m a = s.m a) : Dyn W M out2 t := by
+    (hk : ∀ a, ¬ (W.org ≤ a ∧ a < W.hi) → t.m a = s.m a) : Dyn W M out2 t := by
   have a1 := h.ax
   refine ⟨cx.trans h.cx, dx.trans h.dx, r8.trans h.r8, by rw [bx]; exact h.bx, by rw [r9]; exact h.r9,
-    by omega, by omega, fun a b => (hk a b).trans (h.keep a b), fun i hi => ?_⟩
+    by omega, by have := h.og; omega, by omega, fun a b => (hk a b).trans (h.keep a b), fun i hi => ?_⟩
   by_cases e : i < out.length
   · rw [m1 _ (by omega) (by omega), h1 i e]; exact h.bytes i e
   · have := m2 (i - out.length) (by omega)

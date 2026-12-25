@@ -7,6 +7,9 @@ package lz4block
 
 // These name what the contracts in this package's comments say. Only go2lean, which reads the package with the tag lean, sees this file.
 
+// space is how many bytes of memory a program has at most, for slices that do not overlap.
+const space = 1<<48 - 32
+
 // decoded is what the assembly promises: Block.Decoded of proofs/Lz4/Spec/Go.lean.
 //
 //lean:def Lz4.Block.Decoded (Bridge.bytes dst0) (Bridge.bytes src0) (Bridge.bytes dict0) (Bridge.bytes dst) (Bridge.bytes src) (Bridge.bytes dict) n.toInt

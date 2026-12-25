@@ -6,7 +6,8 @@
      Go code there into .lake/model. Git keeps neither.
   2. The proofs cover every assembly function in the module, for any system or build tag, but for those in OTHERS.
   3. Lean accepts every proof, and so does leanchecker, which gives each one to Lean's kernel again. The proofs use only
-     Lean's three standard axioms, and for the Go code those that its trusted functions keep their contracts.
+     Lean's three standard axioms, and for the Go code those that its trusted functions keep their contracts, each of which
+     another theorem proves from what is trusted of the function.
   4. The proved listings are, instruction by instruction, the machine code that Go links.
 
 Needs git, lake, go (1.24 or later), and GNU binutils for x86-64 and for aarch64-linux-gnu."""
@@ -85,8 +86,9 @@ for n in sorted(found.keys()|listed.keys()):
 print('functions: all assembly is proved, but for',*(f'{n} ({", ".join(fns)})' for n,fns in OTHERS.items()))
 
 THEOREMS=[f'Lz4.{a}.{t}' for a in ('AMD64','ARM64') for t in ('Decode.decodeBlock_vg','Fast.compress_vg','HC.hcNext16_vg','HC.hcNext32_vg','Decode.decodeBlock_go','Fast.compress_go','HC.hcNext16_go','HC.hcNext32_go')]+[
-  'internal.lz4block.next_pre','internal.lz4block.next_post']
-# The theorems about the Go code, and the function in assembly, or the method that calls it, whose contract each trusts.
+  'Lz4.Enc.Valid.decode']+[f'internal.lz4block.{f}.contract' for f in('decodeBlock','compressBlockChunk','hcTables.next')]
+# The theorems about the Go code, and the function in assembly, or the method that calls it, whose contract each takes for an axiom.
+# That contract is a theorem in THEOREMS, if a call of the function is a run of its machine code.
 GO={'UncompressBlock':'decodeBlock','Compressor.CompressBlock':'compressBlockChunk','CompressorHC.CompressBlock':'hcTables.next'}
 TRUST={t:{'propext','Classical.choice','Quot.sound'} for t in THEOREMS}|{f'internal.lz4block.{f}.correct':{'propext','Classical.choice','Quot.sound',f'internal.lz4block.{t}.trusted'} for f,t in GO.items()}
 for p,_,fs in os.walk('Lz4'):
@@ -124,5 +126,5 @@ with tempfile.TemporaryDirectory() as T:
             try: l,n=match.match(A,match.listing(f'{T}/{arch.capitalize()}.{fn}'),code,frame,memmove)
             except match.Mismatch as e: die(arch,fn,'is not the proved listing:',*e.args)
             print(f'machine code: {arch} {fn}, {l} labels and {n} instructions, with padding, agree')
-for f,t in GO.items(): print(f'Go code: {f}, which trusts the contract of {t}')
+for f,t in GO.items(): print(f'Go code: {f}, if a call of {t} is a run of its machine code')
 print('ok')

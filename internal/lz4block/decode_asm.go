@@ -6,6 +6,7 @@ package lz4block
 // negative number if src is invalid or dst is too short.
 //
 //lean:trusted
+//lean:requires len(dst)+len(src)+len(dict) < space
 //lean:ensures decoded(old(dst), old(src), old(dict), dst, src, dict, result)
 //go:noescape
 func decodeBlock(dst, src, dict []byte) int

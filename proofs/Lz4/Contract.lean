@@ -1,9 +1,9 @@
 import Lz4.Spec.Block
 import Lz4.Spec.HC
 import VerifiedGarbage.TCB.Mem
-/-! **Trusted**: what each function is given, and what it promises. This is the same for amd64 and arm64, whose
-`Vg.lean` say what `Call` is there. All of these are states at the first instruction after Go's prologue, and at `RET`, or on arm64
-the epilogue. -/
+/-! What each function is given, and what it promises. **Trusted** here: all of `Call`, `bytes` and `FPre`. This is the same for amd64
+and arm64, whose `Vg.lean` say what `Call` is there. All of these are states at the first instruction after Go's prologue, and at
+`RET`, or on arm64 the epilogue. -/
 namespace Lz4
 open VG (Mem Addr Region InRegions)
 

@@ -157,8 +157,8 @@ theorem compressChunk.correct : compressChunk.spec := by
   case vc7 => exact idx16 H
   case vc10 => subst_vars; exact idx32 H
   all_goals have s := ⟪_ ∧ ∀ k : Nat, (Slice.data (α := UInt16) _)[k]! = _⟫
-  case vc18 => exact holds_store H c s.1 s.2 (.inl rfl)
-  case vc21 => have h := ⟪chunked _ _ _ _ _ _ _ _ _ _ _ _⟫; exact chunked_of h s.1 rfl
+  case vc19 => exact holds_store H c s.1 s.2 (.inl rfl)
+  case vc23 => have h := ⟪chunked _ _ _ _ _ _ _ _ _ _ _ _⟫; exact chunked_of h s.1 rfl
   all_goals have g := ⟪some _ = some (_ : Slice UInt32)⟫
   all_goals cases g
   all_goals have f := ⟪inUse = some _⟫
@@ -166,7 +166,7 @@ theorem compressChunk.correct : compressChunk.spec := by
   case vc13 => exact idx32 H
   all_goals have s' := ⟪_ ∧ ∀ k : Nat, (Slice.data (α := UInt32) _)[k]! = _⟫
   case vc14 => exact holds_store H c s.1 s.2 (.inr ⟨_, _, rfl, rfl, s'.1, bit_set s'.1 s'.2⟩)
-  case vc17 => have h := ⟪chunked _ _ _ _ _ _ _ _ _ _ _ _⟫; exact chunked_of h s.1 (congrArg some s'.1)
+  case vc18 => have h := ⟪chunked _ _ _ _ _ _ _ _ _ _ _ _⟫; exact chunked_of h s.1 (congrArg some s'.1)
 go_spec compressChunk.correct
 
 /-! ### `compressBlockCore` -/
@@ -217,6 +217,8 @@ macro "tidy" : tactic => `(tactic| (
   all_goals go_split_ands
   all_goals (try subst_vars)))
 
+/-- Both are short, if they are together. -/
+theorem shorts {a b : Nat} (h : (a : Int) + b < 281474976710624) : (a : Int) < 281474976710656 ∧ (b : Int) < 281474976710656 := by omega
 theorem sn_len {src : Slice UInt8} (h : 14 < (src.data.size : Int)) (h' : (src.data.size : Int) < 281474976710656) : (src.len - 14).toInt = src.data.size - 14 := by
   have c : (14 : Int64).toInt = 14 := rfl
   rw [sub64, len64, c] <;> rw [len64, c] <;> omega
@@ -245,7 +247,7 @@ theorem compressBlockCore.correct : compressBlockCore.spec := by
   all_goals (try with_reducible assumption)
   all_goals (try with_reducible rfl)
   all_goals (try with_reducible exact (‹_ → _› : _ → _) ‹_›)
-  all_goals (try (have z := ⟪14 < ((Slice.data (α := UInt8) _).size : Int)⟫; have z' := ⟪((Slice.data (α := UInt8) _).size : Int) < 281474976710656⟫))
+  all_goals (try (have z := ⟪14 < ((Slice.data (α := UInt8) _).size : Int)⟫; have z' := (shorts ⟪((Slice.data (α := UInt8) _).size : Int) + (Slice.data (α := UInt8) _).size < 281474976710624⟫).2))
   all_goals (try have d0 := pos64 ⟪(0 : Int64) ≤ _⟫)
   all_goals (try (have H := (⟪0 ≤ Int64.toInt _ → holds _ _ _ _ _ _ _ ∧ _⟫) (pos64 ⟪_⟫); have d0 := H.1.2.di0))
   all_goals (try have N := next_stop z z' H.1.2.si0 ⟪_ < Slice.len _ - 14⟫)
@@ -264,6 +266,7 @@ theorem compressBlockCore.correct : compressBlockCore.spec := by
     · omega
     · next d => have := chunk_holds C (Int.not_lt.1 d); omega
     done))
+  all_goals (try (omega; done))
   all_goals (try (rw [K.1]; assumption; done))
   all_goals (try (exact K.2.1; done))
   all_goals (try (exact K.2.2.1; done))
@@ -470,6 +473,7 @@ theorem Compressor.CompressBlock.correct : Compressor.CompressBlock.spec := by
   intro c src dst
   vcgen [Compressor.CompressBlock]
   tidy
+  all_goals (have Z := shorts ⟪((Slice.data (α := UInt8) _).size : Int) + (Slice.data (α := UInt8) _).size < 281474976710624⟫; have z' := Z.1; have z := Z.2)
   all_goals (try with_reducible assumption)
   all_goals (try with_reducible rfl)
   all_goals (try (exfalso; exact absurd ⟪0 < Int64.toInt 0⟫ (by decide)))

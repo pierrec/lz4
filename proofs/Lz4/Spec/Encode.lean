@@ -27,7 +27,7 @@ def Valid (src block : List Byte) : Prop := ∃ enc a, Seqs src enc a ∧ block 
 /-- `CompressBlockBound`. -/
 def bound (n : Nat) : Nat := n + n / 255 + 16
 
-/-! ## The assembly's part -/
+/-! ## The assembly's part, which is not trusted -/
 /-- The hash table: 65,536 positions modulo 2^16, and which are in use. -/
 structure Table where
   pos : Nat → Nat

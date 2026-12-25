@@ -36,37 +36,35 @@ for comments, and the functions that they name are in `contract_lean.go`, which 
 
 A proof is worth no more than the statement it proves. Lean checks everything else, so these are the parts to read:
 
-- What a block means: `Lz4/Spec/Block.lean`.
-- What the encoders must do: `Lz4/Spec/Encode.lean` and `Lz4/Spec/HC.lean`.
-- What each function is given and promises, the same for both architectures: `Lz4/Contract.lean`. `call`, in each `Vg.lean`, says
-  where an architecture's stack frame and arguments are. The contracts assume that no
-  memory the function writes overlaps anything else that it is given, so `dst` overlaps neither `src` nor the dictionary, and
-  that addresses are ones that an operating system gives a program: `dst` is not in the first 32 bytes, and `src`, `dst` and
-  the dictionary end below 2^48.
-- For the `_go` theorems, also the contracts in Go's terms, `Lz4/Spec/Go.lean`, and where a call finds Go's objects, `Vars.At` in
-  `Lz4/Go/Call.lean`.
+- What the Go functions promise: the `//lean:requires` and `//lean:ensures` lines of the three in the last table, and what those
+  name in `internal/lz4block/contract_lean.go` (`stands`, `invalid`, `block`, `short`, `ready`, `readyHC` and `same`). They assume sizes
+  that fit in a program's memory: for the decoder and `Fast`, `src`, `dst` and the dictionary together under 2^48-32 bytes, and for HC,
+  `src` and `dst` each under 2^48.
+- What a block means: `Lz4/Spec/Block.lean`. A compressor's block is `Valid`, in `Lz4/Spec/Encode.lean`. `Enc.Valid.decode` proves that
+  it decodes to `src`, so that file needs reading only for the format's rules about the end of a block.
+- That a Go call of an assembly function is a run of its machine code, with Go's values where the code looks for them:
+  `decodeBlock.IsAsm`, `compressBlockChunk.IsAsm` and `hcTables.next.IsAsm`, in `Lz4/Go/Trusted.lean`. From these, `decodeBlock.contract`,
+  `compressBlockChunk.contract` and `hcTables.next.contract` prove the contracts of the Go functions marked `//lean:trusted`, which
+  go2lean takes for axioms. So nobody has to compare those contracts with what is proved of the assembly, or read the contracts between
+  the two, in `Lz4/Spec/Go.lean`, `Lz4/Spec/HC.lean` and the rest of `Lz4/Contract.lean`. For HC, the last of the three also says what the
+  few lines of Go in `next` do.
+- Where a call finds Go's values: `FPre` in `Lz4/Contract.lean`, `Vars.At` in `Lz4/Go/Call.lean`, and `call` in each `Vg.lean`, which has an
+  architecture's stack frame and arguments. They assume that no memory the function writes overlaps anything else that it is given, so
+  `dst` overlaps neither `src` nor the dictionary, and that addresses are ones that an operating system gives a program: `dst` is
+  not in the first 32 bytes, and `src`, `dst` and the dictionary end below 2^48. That a call leaves all other memory, and the
+  registers that Go must have back, as they were is `Keeps`, in `Lz4/Contract.lean`.
 - What the instructions do: the models of x86-64 and arm64 in
   [pyca/verified-garbage](https://github.com/pyca/verified-garbage), which `check.py` fetches at the commit that it names.
-  Three that they lack on x86-64 are ours, in `Lz4/AMD64/Vg.lean`: `PREFETCHW`, and Go's test of each of two feature flags. So
-  are the rules for jumps, in `Lz4/Cpu.lean`.
+  Three that they lack on x86-64 are ours, in `Lz4/AMD64/Cpu.lean`: `PREFETCHW`, and Go's test of each of two feature flags. So
+  are the rules for jumps, in `Lz4/Cpu.lean`, and what the decoder's calls of Go's `memmove` do, `Moved` in `Lz4/Contract.lean`.
 - That the proved listings are the assembly: `check/`, which compares them with the machine code that Go links for Linux. Other
   systems build the same files, and `check.py` refuses conditions and macros in them.
-- For the Go code, the `//lean:requires` and `//lean:ensures` lines of the functions in the table, and what they name in
-  `internal/lz4block/contract_lean.go`, `Lz4/Go/Bridge.lean` and `Lz4/Go/HCBridge.lean`. They assume that `src` and `dst` are shorter
-  than 2^48 bytes.
 - That the Go code does what go2lean's model of it says. `check.py` fetches go2lean at the commit that it names, from a fork that has
   changes on their way to go2lean.
-- That the contract of an assembly function in its Go comment, marked `//lean:trusted`, is the one proved of it. Both are the same
-  definition: `Decoded`, or `Vars.Ok` and `Vars.Chunk`, in `Lz4/Spec/Go.lean`.
-- For HC, that contract is of the Go method `next`, which passes its arguments on to `hcNext16` or `hcNext32`. `next_pre` and
-  `next_post`, in `Lz4/Go/HCBlock.lean`, prove that it follows from `Vars.Ok` and `Vars.Next` of a call with
-  `max(from, si-winSize)`, `size/12` and `searched+1`. That `next` does those three steps, and chooses the function for its type, is
-  up to a reader.
 
 go2lean's model has no addresses, so where Go's objects are, and that nothing overlaps what the assembly writes, is not proved of the
-Go code. It is also up to the callers of the package. Tests and fuzzers with the `lz4contract` build tag check, in
-`internal/lz4block/contract_check.go`, that each call gets what `Lz4/Contract.lean` assumes, overlap included, but only on the inputs
-that they try.
+Go code. It is also up to the callers of the package. Tests and fuzzers with the `lz4contract` build tag check it, in
+`internal/lz4block/contract_check.go`, but only on the inputs that they try.
 
 Also not covered: dictionaries in the compressors, the pure-Go codec that other systems and build tags use, `CompressorCCompat`,
 the package's functions around these, frames, xxHash, the 32-bit arm decoder, the time that anything takes, Go's assembler for

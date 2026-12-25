@@ -53,6 +53,7 @@ func CompressBlockBound(n int) int {
 	return n + n/255 + 16
 }
 
+//lean:requires len(dst)+len(src)+len(dict) < space
 //lean:ensures result1 == nil ==> stands(old(src), old(dst), old(dict), dst, result0)
 //lean:ensures result1 != nil ==> invalid(old(src), old(dst), old(dict)) && result0 == 0
 func UncompressBlock(src, dst, dict []byte) (int, error) {
@@ -123,7 +124,7 @@ func CompressBlock(src, dst []byte) (int, error) {
 	return n, err
 }
 
-//lean:requires len(src) < 281474976710656 && len(dst) < 281474976710656 && ready(c)
+//lean:requires len(dst)+len(src) < space && ready(c)
 //lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && ready(c)
 //lean:ensures result1 == nil && result0 > 0 ==> block(dst, src, result0)
 //lean:ensures result1 != nil || result0 <= 0 ==> short(dst, src)

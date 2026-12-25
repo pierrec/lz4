@@ -2,5 +2,10 @@
 
 package lz4block
 
+// decodeBlock decodes src into dst and returns the length of the output, or a
+// negative number if src is invalid or dst is too short.
+//
+//lean:trusted
+//lean:ensures decoded(old(dst), old(src), old(dict), dst, src, dict, result)
 //go:noescape
 func decodeBlock(dst, src, dict []byte) int

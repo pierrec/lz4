@@ -265,6 +265,7 @@ func compressionInputs() map[string][]byte {
 // succeed with CompressBlockBound, and must produce decodable output.
 func TestCompressBlockDstBoundaries(t *testing.T) {
 	dict := []byte("the quick brown fox jumps over the lazy dog 0123456789")
+	var hc CompressorHC
 	compressors := []struct {
 		name string
 		fn   func(src, dst []byte) (int, error)
@@ -275,6 +276,8 @@ func TestCompressBlockDstBoundaries(t *testing.T) {
 		{"hc1", func(src, dst []byte) (int, error) { return CompressBlockHC(src, dst, 1<<9) }, nil},
 		{"hc9", func(src, dst []byte) (int, error) { return CompressBlockHC(src, dst, 1<<17) }, nil},
 		{"hc0", func(src, dst []byte) (int, error) { return CompressBlockHC(src, dst, 0) }, nil},
+		{"hc1+dict", func(src, dst []byte) (int, error) { return hc.CompressBlockWithDict(src, dst, dict, 1<<9) }, dict},
+		{"hc9+dict", func(src, dst []byte) (int, error) { return hc.CompressBlockWithDict(src, dst, dict, 1<<17) }, dict},
 	}
 	for name, src := range compressionInputs() {
 		for _, c := range compressors {
@@ -284,7 +287,12 @@ func TestCompressBlockDstBoundaries(t *testing.T) {
 			if err != nil || fn <= 0 {
 				t.Fatalf("%s %s: with CompressBlockBound got n=%d err=%v", c.name, name, fn, err)
 			}
-			for _, dstLen := range []int{0, 1, fn - 1, fn, fn + 1, len(src) - 1, len(src), len(src) + 1, bound - 1, bound} {
+			dstLens := []int{fn - 1, fn, fn + 1, len(src) - 1, len(src), len(src) + 1, bound - 1, bound}
+			// Every short dst, so that it ends before each part of a small block.
+			for n := range 64 {
+				dstLens = append(dstLens, n)
+			}
+			for _, dstLen := range dstLens {
 				if dstLen < 0 || dstLen > bound {
 					continue
 				}

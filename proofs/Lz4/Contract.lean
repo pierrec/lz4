@@ -136,7 +136,7 @@ structure EPre (v : Call) (dst src tab use : Addr) (dlen slen si stop di anchor 
   a72 : v.word 72 = BitVec.ofNat 64 stop
   a80 : v.word 80 = BitVec.ofNat 64 di
   a88 : v.word 88 = BitVec.ofNat 64 anchor
-  /-- What `ChunkOk` assumes. -/
+  /-- As in `Enc.Vars.Ok`. -/
   inv : Enc.Inv (bytes v.mem src slen) dlen (stOf v.mem dst tab use si di anchor)
   lt : si < stop
   stop' : stop + 14 ≤ slen
@@ -147,7 +147,7 @@ def resOf (t : Call) (dst tab use : Addr) : Option Enc.State :=
 
 /-- What it promises. -/
 structure EDone (v t : Call) (dst src tab use : Addr) (dlen slen stop : Nat) : Prop where
-  /-- As in `Enc.ChunkOk`. -/
+  /-- As in `Enc.Vars.Chunk`. -/
   result : match resOf t dst tab use with
     | some s' => Enc.Inv (bytes v.mem src slen) dlen s' ∧ stop ≤ s'.si ∧ s'.si ≤ 2 * slen
     | none => dlen < Enc.bound slen
@@ -200,7 +200,7 @@ structure HPre (w : Nat) (v : Call) (src hash chain seqs : Addr) (slen start si 
   a64 : v.word 64 = BitVec.ofNat 64 longest
   a72 : v.word 72 = BitVec.ofNat 64 depth
   a80 : v.word 80 = BitVec.ofNat 64 (12 * room)
-  /-- What `NextOk` assumes. -/
+  /-- What the arguments have to be. -/
   max : slen ≤ if w = 2 then 65536 else 2147483647
   sn' : sn + 14 ≤ slen
   tabs : ∃ S, (tabsOf w v.mem hash chain).Ok S start
@@ -217,7 +217,7 @@ structure HPre (w : Nat) (v : Call) (src hash chain seqs : Addr) (slen start si 
 
 /-- What it promises. -/
 structure HDone (w : Nat) (v t : Call) (src hash chain seqs : Addr) (slen si low sn longest room : Nat) : Prop where
-  /-- As in `NextOk`. The first result is the size of `k` matches. -/
+  /-- The first result is the size of `k` matches. -/
   result : ∃ k, t.word 88 = BitVec.ofNat 64 (12 * k) ∧
     Hc.Found.Ok (bytes v.mem src slen) si low sn longest room ⟨seqsOf t.mem seqs k, (t.word 96).toNat, tabsOf w t.mem hash chain⟩
   keeps : v.Keeps 0 t

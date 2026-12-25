@@ -146,7 +146,7 @@ theorem vars_chunk {si stop di anchor} (e : EPre v dst src tab use dlen slen si 
     · exact e.su x h hx
     · have := f r hr; rw [show r = ⟨r.base, r.len⟩ from rfl, contains_iff (by omega)] at h; exact stk (by omega)
     · have q := fp_at (v := v) (off := 96) (by omega); rw [contains_iff (by omega)] at h; exact stk (by omega)
-  refine ⟨same, by simp only [vars, bytes_length], by simp only [vars]; split <;> simp only [Option.isNone_none, Option.isNone_some], fun n => ?_, fun n => ?_⟩
+  refine ⟨same, by simp only [vars, bytes_length], by simp only [vars, nums_length], by simp only [vars]; split <;> simp only [Option.map_none, Option.map_some, nums_length], fun n => ?_, fun n => ?_⟩
   · have r := d.result
     simp only [vars, bytes_length]
     by_cases c : t.word 104 = -1
@@ -244,7 +244,7 @@ theorem vars_next {start si low sn longest depth} (e : HPre w v src hash chain s
   obtain ⟨⟨k, hk, o⟩, keeps⟩ := d
   have kr : k ≤ room := by have := o.size; rwa [seqsOf_length] at this
   have lt := o.lt; dsimp only at lt
-  refine ⟨?_, by simp only [vars, nums_length], by simp only [vars, nums_length], by simp only [vars, seqsOf_length], by rw [nat_toInt] <;> omega, k, ?_, ?_⟩
+  refine ⟨?_, by simp only [vars, nums_length], by simp only [vars, nums_length], by simp only [vars, seqsOf_length], by rw [nat_toInt] <;> omega, k, by simpa only [vars, seqsOf_length] using kr, ?_, ?_⟩
   · refine keeps.same (by omega) (fun r hr x h1 h2 h => ?_) (fun x _ _ h => by unfold Call.Below at h; omega)
     have hx : Region.Contains ⟨src, slen⟩ x 1 := (contains_iff (by omega)).2 ⟨h1, h2⟩
     have stk (h : v.sp.toNat ≤ x.toNat ∧ x.toNat < v.sp.toNat + v.up + 104) : False := e.ks x ((contains_iff (by omega)).2 (by omega)) hx

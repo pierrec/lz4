@@ -1,8 +1,7 @@
 import Lz4.Spec.Encode
 /-! # What lz4's HC match finder, `hcNext16` and `hcNext32`, must do
 
-Trusted. The assembly only finds matches and keeps two tables; Go chooses among the matches and writes the block. `Lz4/Go/HC.lean`
-proves that this is enough for `CompressBlockHC` to keep the promise of `Good`, in `Encode.lean`. -/
+Trusted. The assembly only finds matches and keeps two tables; Go chooses among the matches and writes the block. -/
 namespace Lz4.Hc
 open Lz4.Block (Byte)
 
@@ -59,11 +58,4 @@ structure Found.Ok (src : List Byte) (si low sn longest room : Nat) (f : Found) 
   longer : ∀ m ∈ f.ml, longest < m.len ∧ m.pos ≤ f.searched
   /-- No match starts before `low`. If there are `room`, the last has at least 4 bytes from `searched` on. -/
   ml : ∃ e, Matches src low f.ml e ∧ (f.ml.length = room → f.searched + 4 ≤ e)
-
-/-- **What the assembly must do**, for `src` of up to `max` bytes: 65,536 for `hcNext16` and 2^31 - 1 for `hcNext32`. `start` is
-the first position that is not in the tables, and `depth` the most candidates to compare. -/
-def NextOk (max : Nat) (next : List Byte → Tabs → (start si low sn longest depth room : Nat) → Found) : Prop :=
-  ∀ src t S start si low sn longest depth room, src.length ≤ max → sn + 14 ≤ src.length → t.Ok S start →
-    start ≤ si → low ≤ si → si < sn → 3 ≤ longest → low + longest + 5 ≤ src.length → 1 ≤ depth → 1 ≤ room → (longest ≠ 3 → room = 1) →
-    (next src t start si low sn longest depth room).Ok src si low sn longest room
 end Lz4.Hc

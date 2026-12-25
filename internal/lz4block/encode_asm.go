@@ -2,11 +2,16 @@
 
 package lz4block
 
+import "encoding/binary"
+
 // compressBlockChunk is the loop of compressBlockCoreGo from si, with the
 // output so far in dst[:di] and the literals from anchor on pending. It returns
 // at the first position it would search at or past stop, or a negative nextDi if
 // dst is too short. If inUse is nil, all entries of table count as set.
 //
+//lean:trusted
+//lean:requires holds(dst, src, table, inUse, si, di, anchor) && si < stop && stop+14 <= len(src)
+//lean:ensures chunked(old(dst), old(src), old(table), old(inUse), dst, src, table, inUse, stop, nextSi, nextDi, nextAnchor)
 //go:noescape
 func compressBlockChunk(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint32, si, stop, di, anchor int) (nextSi, nextDi, nextAnchor int)
 
@@ -25,6 +30,10 @@ const (
 )
 
 // compressBlockCore is compressBlockCoreGo in assembly.
+//
+//lean:requires 14 < len(src) && len(src) < 281474976710656 && sized(table, inUse) && unset(inUse)
+//lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && sized(table, inUse) && inUse != nil
+//lean:ensures (di < 0 ==> short(dst, src)) && (di >= 0 ==> valid(dst, src, di, anchor))
 func compressBlockCore(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint32) (di, anchor int) {
 	sn := len(src) - mfLimit
 	si := 0
@@ -37,6 +46,9 @@ func compressBlockCore(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 
 			si, di, anchor, inUse = 0, 0, 0, nil
 		}
 	}
+	//lean:invariant len(dst) == len(old(dst)) && same(src, old(src)) && sized(table, inUse) && (inUse == nil) == (entry(inUse) == nil)
+	//lean:invariant (di < 0 ==> short(dst, src)) && (di >= 0 ==> holds(dst, src, table, inUse, si, di, anchor) && si <= 2*len(src))
+	//lean:decreases rest(sn, si, di)
 	for si < sn && di >= 0 {
 		si, di, anchor = compressChunk(dst, src, table, inUse, si, min(sn, si+chunkSize), di, anchor)
 	}
@@ -46,11 +58,13 @@ func compressBlockCore(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 
 // compressChunk must not be inlined: the check on entry to a Go function is
 // where the scheduler can stop this goroutine between chunks.
 //
+//lean:requires holds(dst, src, table, inUse, si, di, anchor) && si < stop && stop+14 <= len(src) && len(src) < 281474976710656
+//lean:ensures chunked(old(dst), old(src), old(table), old(inUse), dst, src, table, inUse, stop, result0, result1, result2)
 //go:noinline
 func compressChunk(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint32, si, stop, di, anchor int) (int, int, int) {
 	if si > 0 && si == anchor {
 		// The last call stopped after a match, before hashing its end-2.
-		h := blockHash(newSrcReader(src).load64(src, si-2)) & (htSize - 1)
+		h := blockHash(binary.LittleEndian.Uint64(src[si-2:])) & (htSize - 1)
 		table[h] = uint16(si - 2)
 		if inUse != nil {
 			inUse[h/32] |= 1 << (h % 32)

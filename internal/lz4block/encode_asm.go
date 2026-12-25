@@ -11,6 +11,7 @@ import "encoding/binary"
 //
 //lean:trusted
 //lean:requires holds(dst, src, table, inUse, si, di, anchor) && si < stop && stop+14 <= len(src)
+//lean:requires len(dst)+len(src) < space
 //lean:ensures chunked(old(dst), old(src), old(table), old(inUse), dst, src, table, inUse, stop, nextSi, nextDi, nextAnchor)
 //go:noescape
 func compressBlockChunk(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint32, si, stop, di, anchor int) (nextSi, nextDi, nextAnchor int)
@@ -31,7 +32,7 @@ const (
 
 // compressBlockCore is compressBlockCoreGo in assembly.
 //
-//lean:requires 14 < len(src) && len(src) < 281474976710656 && sized(table, inUse) && unset(inUse)
+//lean:requires 14 < len(src) && len(dst)+len(src) < space && sized(table, inUse) && unset(inUse)
 //lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && sized(table, inUse) && inUse != nil
 //lean:ensures (di < 0 ==> short(dst, src)) && (di >= 0 ==> valid(dst, src, di, anchor))
 func compressBlockCore(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint32) (di, anchor int) {
@@ -58,7 +59,8 @@ func compressBlockCore(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 
 // compressChunk must not be inlined: the check on entry to a Go function is
 // where the scheduler can stop this goroutine between chunks.
 //
-//lean:requires holds(dst, src, table, inUse, si, di, anchor) && si < stop && stop+14 <= len(src) && len(src) < 281474976710656
+//lean:requires holds(dst, src, table, inUse, si, di, anchor) && si < stop && stop+14 <= len(src)
+//lean:requires len(dst)+len(src) < space
 //lean:ensures chunked(old(dst), old(src), old(table), old(inUse), dst, src, table, inUse, stop, result0, result1, result2)
 //go:noinline
 func compressChunk(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint32, si, stop, di, anchor int) (int, int, int) {
@@ -70,6 +72,6 @@ func compressChunk(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]u
 			inUse[h/32] |= 1 << (h % 32)
 		}
 	}
-	checkFast(dst, src, table, inUse, si, stop, di, anchor)
+	checkFast(dst, src, table, inUse)
 	return compressBlockChunk(dst, src, table, inUse, si, stop, di, anchor)
 }

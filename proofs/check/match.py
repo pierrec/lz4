@@ -1,142 +1,112 @@
 # Compares a proved listing with the machine code that Go linked. Both are walked together from the first instruction after the
-# prologue, and every instruction, branch condition, branch target, call and return has to agree. What is linked and not reached is
-# reported, and is an error. A listing is printed by a Dump*.lean: "L" starts a label, "i" is an instruction, and the rest are jumps.
-import collections,os,re,subprocess,tempfile
-
-def listing(path):
-    B={}
-    for l in open(path):
-        k,_,r=l.strip().partition(' ')
-        if k=='L': B[r]=cur=[]
-        elif k: cur.append((k,r.strip()))
-    return B
-def assemble(gas,objdump,src):
-    with tempfile.TemporaryDirectory() as d:
-        s,o=os.path.join(d,'a.s'),os.path.join(d,'a.o'); open(s,'w').write(src)
-        subprocess.run([gas,'-o',o,s],check=True)
-        return subprocess.run([objdump,'-d',o],capture_output=True,text=True,check=True).stdout
+# prologue, and the bytes of every instruction, the condition and target of every branch, and every call and return have to agree. What
+# is linked and not reached is an error too. Dump.lean prints the listings: "L" starts a label, "i" is an instruction, "bool" is
+# CMPB $0 with one of Go's variables, and the rest are jumps.
+import re,struct
 class Mismatch(Exception): pass
 
+def listing(text):
+    B={}
+    for l in text.split('\n'):
+        k,_,r=l.strip().partition(' ')
+        if k=='L': B[r]=cur=[]
+        elif k: cur.append((k,bytes(map(int,r.split())) if k=='i' else r))
+    return B
+
+def linked(path):
+    """The symbols of an executable for Linux: the address and the bytes of each, or no bytes if the file has none for it."""
+    f=open(path,'rb').read(); off,n=struct.unpack_from('<40xQ12xH',f)
+    S=[struct.unpack_from('<IIQQQQIIQQ',f,off+64*i) for i in range(n)]   # name, type, flags, address, offset, size, link
+    tab=next(s for s in S if s[1]==2); names=S[tab[6]][4]; r={}
+    for name,_,_,sec,a,size in struct.iter_unpack('<IBBHQQ',f[tab[4]:tab[4]+tab[5]]):
+        s=S[sec] if 0<sec<n else None; at=s and s[4]+a-s[3]
+        r[f[names+name:f.index(0,names+name)].decode()]=a,f[at:at+size] if s and s[1]==1 else b''
+    return r
+
+i32=lambda b:int.from_bytes(b,'little',signed=True)
 class Arm64:
-    objdump='aarch64-linux-gnu-objdump'; NOP=0xd503201f
+    NOPS=[bytes.fromhex('1f2003d5')]
     # STR X30,[SP,#-n]!; STUR X29,[SP,#-8]; SUB X29,SP,#8. A function that calls nothing keeps X30 on return.
-    PRO={128:[0xf8180ffe,0xf81f83fd,0xd10023fd],80:[0xf81b0ffe,0xf81f83fd,0xd10023fd]}
-    EPI={128:[0xf85f83fd,0xf84807fe,0xd65f03c0],80:[0x910123fd,0x910143ff,0xd65f03c0]}
+    PRO={128:'fe0f18f8 fd831ff8 fd2300d1',80:'fe0f1bf8 fd831ff8 fd2300d1'}
+    EPI={128:'fd835ff8 fe0748f8 c0035fd6',80:'fd230191 ff430191 c0035fd6'}
     @staticmethod
-    def words(t): return {int(m[1],16):int(m[2],16) for m in re.finditer(r'^ +([0-9a-f]+):\t([0-9a-f]{8})',t,re.M)}
-    def __init__(s,B,code,frame,memmove):
-        s.M=s.words(code); s.frame=frame; s.memmove=memmove; s.first=min(s.M); s.nx=lambda a:a+4
-    def nop(s,a): return s.M.get(a)==s.NOP
-    def seq(s,a,W,what):
-        for w in W:
-            if s.M.get(a)!=w: raise Mismatch(what,hex(a),hex(s.M.get(a,0)),hex(w))
-            s.used.add(a); a+=4
-        return a
-    def pro(s,a): return s.seq(a,s.PRO[s.frame],'prologue')
-    def epi(s,a): return s.seq(a,s.EPI[s.frame],'ret')
-    def ins(s,a,k,r): return s.seq(a,[int(x) for x in r.split()],r)
+    def spellings(p): return [p]
     @staticmethod
-    def sx(v,b): return v-(1<<b) if v>>(b-1)&1 else v
-    def jcc(s,a,c):
-        w=s.M[a]
-        if w>>24!=0x54 or w&31!=int(c): raise Mismatch('branch',hex(a),hex(w),c)
-        s.used.add(a); return a+4*s.sx(w>>5&0x7ffff,19)
-    def jmp(s,a):
-        w=s.M[a]
-        if w>>26!=5: return a
-        s.used.add(a); return a+4*s.sx(w&0x3ffffff,26)
-    def call(s,a):
-        w=s.M[a]
-        if w>>26!=0x25 or a+4*s.sx(w&0x3ffffff,26)!=s.memmove: raise Mismatch('call',hex(a),hex(w))
-        s.used.add(a)
+    def branch(c):
+        """The kind of jump that c starts with, its condition, where it goes from its start, and its length."""
+        w=int.from_bytes(c[:4],'little'); rel=lambda v,b:4*(v-(v>>(b-1)<<b))
+        if w>>24==0x54 and not w&16: return 'jcc',w&15,rel(w>>5&0x7ffff,19),4
+        if w>>26 in(5,0x25): return 'jmp' if w>>26==5 else 'call',None,rel(w&0x3ffffff,26),4
 
 class Amd64:
-    """Verified Garbage prints Intel syntax, so GNU as assembles that, objdump reads it and Go's code, and the texts are compared."""
-    objdump='objdump'; gas='as'
-    r64={**{f'r{i}':f'r{i}d' for i in range(8,16)},**{'r'+x:'e'+x for x in('ax','bx','cx','dx','si','di')}}
-    own=lambda r:r=='PREFETCHW'   # Verified Garbage does not have it
+    # As Go's assembler pads.
+    NOPS=[bytes.fromhex(x) for x in('90','6690','0f1f00','0f1f4000','0f1f440000','660f1f440000','0f1f8000000000','0f1f840000000000','660f1f840000000000')]
+    # PUSHQ BP; MOVQ SP, BP; SUBQ $n, SP, and back.
+    PRO={n:f'55 4889e5 4883ec{n:02x}' for n in(0x68,0x40)}
+    EPI={n:f'4883c4{n:02x} 5d c3' for n in(0x68,0x40)}
     @staticmethod
-    def dis(t): return re.findall(r'^ +([0-9a-f]+):\t(?:[0-9a-f]{2} )+ *(?:\t(.*))?$',t,re.M)
-    clean=staticmethod(lambda t:re.sub(r'\s+',' ',re.sub(r'\s*(#|<).*','',t)).strip())
-    def __init__(s,B,code,frame,memmove):
-        raw=[(int(a,16),t) for a,t in s.dis(code) if t]; s.M=dict(raw); s.frame=frame; s.memmove=memmove; s.first=raw[0][0]
-        s.vzu={int(a,16) for a in re.findall(r'^ +([0-9a-f]+):\tc5 f8 77 +\tvzeroupper',code,re.M)}
-        n=dict(zip([a for a,_ in raw],[a for a,_ in raw[1:]]+[None])); s.nx=n.__getitem__; s.eqv=collections.Counter()
-        u=sorted({r for b in B.values() for k,r in b if k=='i' and not Amd64.own(r)})
-        d=[t for _,t in s.dis(assemble(s.gas,s.objdump,'.intel_syntax noprefix\n'+''.join(x+'\n' for x in u))) if t]; assert len(d)==len(u),(len(d),len(u))
-        s.X=dict(zip(u,map(s.clean,d)))
-    def nop(s,a): c=s.clean(s.M[a]) if a in s.M else ''; return bool(re.match(r'nop|cs nopw|data16',c)) or c=='xchg %ax,%ax'
-    def seq(s,a,W,what):
-        for w in W:
-            if s.clean(s.M[a])!=w: raise Mismatch(what,hex(a),s.M[a],w)
-            s.used.add(a); a=s.nx(a)
-        return a
-    def pro(s,a): return s.seq(a,['push %rbp','mov %rsp,%rbp',f'sub ${s.frame:#x},%rsp'],'prologue')
-    def epi(s,a): return s.seq(a,[f'add ${s.frame:#x},%rsp','pop %rbp','ret'],'ret')
-    def same(s,p,g):
-        """Whether the proved `p` and Go's `g` are the same instruction. The spellings that Go picks are counted."""
-        if p==g: return True
-        def ok(w): s.eqv[w]+=1; return True
-        m=re.fullmatch(r'movz([bw])q (.*),%(\w+)',g)
-        if m and p==f'movz{m[1]}l {m[2]},%{s.r64[m[3]]}': return ok('movzx to 64 or 32 bits')
-        a,b=(re.fullmatch(r'mov(?:abs)? \$(0x[0-9a-f]+),%(\w+)',x) for x in(p,g))
-        if a and b:
-            v=int(b[1],16)
-            if b[2]==s.r64.get(a[2]) and int(a[1],16)==v<2**32: return ok('mov imm to 32-bit register')
-            if a[2]==b[2] and int(a[1],16)==v: return ok('mov imm, movabs')
-        m=re.fullmatch(r'(.*\()(%\w+),(%\w+),1(\).*)',g)
-        if m and p==f'{m[1]}{m[3]},{m[2]},1{m[4]}': return ok('base and index swapped, scale 1')
-        m=re.fullmatch(r'test (%\w+),(%\w+)',g)
-        if m and p==f'test {m[2]},{m[1]}': return ok('test operands swapped')
-        m=re.fullmatch(r'movdqu (%xmm\d+,%xmm\d+)',g)
-        if m and p=='movdqa '+m[1]: return ok('movdqu, movdqa between registers')
-        return False
-    def ins(s,a,k,r):
-        t=s.M[a]; c=s.clean(t)
-        if k=='bool': good=re.fullmatch(r'cmpb \$0x0,0x[0-9a-f]+\(%rip\)',c) and f'lz4block.{r}>' in t
-        elif r=='PREFETCHW': good=c=='prefetchw 0x200(%rdi)'
-        else: good=s.same(s.X[r],c) and (c!='vzeroupper' or a in s.vzu)   # objdump prints that for invalid encodings too
-        if not good: raise Mismatch(hex(a),t,r)
-        s.used.add(a); return s.nx(a)
-    def jcc(s,a,c):
-        t=s.clean(s.M[a]).split()
-        if t[0]!='j'+c: raise Mismatch('branch',hex(a),t,c)
-        s.used.add(a); return int(t[1],16)
-    def jmp(s,a):
-        t=s.clean(s.M[a]).split()
-        if t[0]!='jmp': return a
-        s.used.add(a); return int(t[1],16)
-    def call(s,a):
-        t=s.clean(s.M[a]).split()
-        if t[0]!='call' or int(t[1],16)!=s.memmove: raise Mismatch('call',hex(a),s.M[a])
-        s.used.add(a)
+    def spellings(p):
+        """The proved instruction p, and what Go's assembler has in its place. MOVBQZX and MOVWQZX from memory have a REX.W, to say that
+        the register has 64 bits, and p clears its upper half anyway. Between registers, MOVOU is MOVDQU, and p is MOVDQA."""
+        if m:=re.fullmatch(rb'([\x40-\x4f]?)(\x0f[\xb6\xb7][\x00-\xbf].*)',p,re.S): return [p,bytes([(m[1] or b'\x40')[0]|8])+m[2]]
+        if re.fullmatch(rb'\x66[\x40-\x4f]?\x0f\x6f[\xc0-\xff]',p): return [p,b'\xf3'+p[1:]]
+        return [p]
+    @staticmethod
+    def branch(c):
+        if 0x70<=c[0]<0x80: return 'jcc',c[0]&15,2+i32(c[1:2]),2
+        if c[0]==0x0f and 0x80<=c[1]<0x90: return 'jcc',c[1]&15,6+i32(c[2:6]),6
+        if c[0]==0xeb: return 'jmp',None,2+i32(c[1:2]),2
+        if c[0] in(0xe9,0xe8): return 'jmp' if c[0]==0xe9 else 'call',None,5+i32(c[1:5]),5
 
-def match(arch,B,code,frame,memmove):
+def match(A,B,symbols,fn,frame):
     """Returns the numbers of labels and of instructions that agree, or raises Mismatch."""
-    A=arch(B,code,frame,memmove); A.used=set(); seen=set(); silent={}; work=[('L_entry',A.pro(A.first))]
+    pkg='github.com/pierrec/lz4/v4/internal/lz4block.'; base,code=symbols[pkg+fn+'.abi0']; used={}
+    def nop(a): return max((len(x) for x in A.NOPS if code.startswith(x,a)),default=0)
+    def take(a,n): used[a]=n; return a+n
+    def whole(a,h,what):
+        for p in map(bytes.fromhex,h.split()):
+            if not code.startswith(p,a): raise Mismatch(what,hex(base+a),code[a:a+16].hex(),p.hex())
+            a=take(a,len(p))
+        return a
+    def jump(a,kind,cond=None):
+        k,c,d,n=A.branch(code[a:]) or(None,)*4
+        if (k,c)!=(kind,cond): raise Mismatch(kind,cond,hex(base+a),code[a:a+16].hex())
+        take(a,n); return a+d,a+n
+    seen=set(); silent={}; work=[('L_entry',whole(0,A.PRO[frame],'prologue'))]
     while work:
         l,a=work.pop()
         if (l,a) in seen: continue
         seen.add((l,a)); start=a
         for k,r in B[l]:
-            while A.nop(a): A.used.add(a); a=A.nx(a)
-            if a not in A.M: raise Mismatch(l,'past the end')
-            if k=='jcc': c,t=r.split(); work.append((t,A.jcc(a,c))); a=A.nx(a)
+            while n:=nop(a): a=take(a,n)
+            if not 0<=a<len(code): raise Mismatch(l,'past the end')
+            if k=='jcc': c,t=r.split(); b,a=jump(a,k,int(c)); work.append((t,b))
             elif k=='jmp':
-                b=A.jmp(a); work.append((r,b))
+                b=jump(a,k)[0] if (A.branch(code[a:]) or k)[0]==k else a; work.append((r,b))
                 if a==b==start: silent[l,a]=r   # Go left out the jump, and nothing is before it
                 break
-            elif k=='call': A.call(a); a=A.nx(a)
-            elif k=='ret': A.epi(a); break
-            else: a=A.ins(a,k,r)
+            elif k=='call':
+                b,a=jump(a,k)
+                if base+b!=symbols['runtime.memmove.abi0'][0]: raise Mismatch('call',hex(base+a),hex(base+b))
+            elif k=='ret': whole(a,A.EPI[frame],k); break
+            elif k=='bool':
+                if code[a:a+2]!=b'\x80\x3d' or code[a+6]!=0 or base+a+7+i32(code[a+2:a+6])!=symbols[pkg+r][0]: raise Mismatch(r,hex(base+a),code[a:a+16].hex())
+                a=take(a,7)
+            else:
+                p=next((p for p in A.spellings(r) if code.startswith(p,a)),None)
+                if not p: raise Mismatch(l,hex(base+a),code[a:a+16].hex(),r.hex())
+                a=take(a,len(p))
         else: raise Mismatch(l,'the listing runs off its end')
     for l,a in silent:
         n=0
         while (l,a) in silent:
             l=silent[l,a]; n+=1
             if n>len(B): raise Mismatch(l,'the listing loops here, and the code does not')
-    rest=[hex(a) for a in A.M if a not in A.used and not A.nop(a)]
-    if rest: raise Mismatch('linked but not proved',rest)
+    a,n=0,0
+    while a<len(code):
+        if a not in used and not nop(a): raise Mismatch('linked but not proved',hex(base+a),code[a:a+16].hex())
+        n+=a in used; a+=used.get(a) or nop(a)
+    if n!=len(used): raise Mismatch('two ways to read the same bytes')
     left=set(B)-{l for l,_ in seen}
     if left: raise Mismatch('proved but not linked',sorted(left))
-    return len(B),len(A.used)
+    return len(B),len(used)

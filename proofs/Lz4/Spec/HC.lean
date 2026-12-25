@@ -1,7 +1,8 @@
 import Lz4.Spec.Encode
 /-! # What lz4's HC match finder, `hcNext16` and `hcNext32`, must do
 
-Trusted. The assembly only finds matches and keeps two tables; Go chooses among the matches and writes the block. -/
+Not trusted: it is between the proofs of the assembly and of the Go code. The assembly only finds matches and keeps two tables; Go
+chooses among the matches and writes the block. -/
 namespace Lz4.Hc
 open Lz4.Block (Byte)
 

@@ -154,7 +154,8 @@ README describes the package itself.
   - `purego` implies both, as elsewhere in the Go ecosystem. Gate new
     assembly on `!noasm && !purego`.
   - `lz4contract` checks, before each call into the block assembly that has a
-    proof, what the proof assumes of the call. It is for tests and fuzzers. A
+    proof, what the proof assumes of the call and is not proved of the Go code,
+    such as that nothing overlaps. It is for tests and fuzzers. A
     change to that Go code, or to `proofs/Lz4/Contract.lean`, may need one to
     `internal/lz4block/contract_check.go`. Without the tag the checks are empty
     functions, and must not change the machine code.

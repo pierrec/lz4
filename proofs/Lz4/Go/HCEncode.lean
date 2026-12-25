@@ -1,4 +1,4 @@
-import Lz4.Go.Block
+import Lz4.Go.HCNext
 /-! # HC, up to `encodeHC`: the Go functions that work on single matches, and the one that writes them -/
 open Go2Lean Std.WP
 namespace internal.lz4block
@@ -60,19 +60,11 @@ theorem hcSeq.after.correct : hcSeq.after.spec := by
   all_goals rw [min32 m1.mLen 18, s4, c18] at n
   all_goals have D : (min (min m1.mLen 18) (m.pos - m1.pos + m.mLen - 4) - (m.pos - m1.pos)).toInt = _ := sub32 (by rw [n, g]; omega) (by rw [n, g]; omega)
   all_goals rw [n, g] at D
-  case vc3 =>
-    have h := mt lt32.2 ⟪¬ _ < (18 : Int32)⟫
-    replace h : ¬ (m.pos - m1.pos).toInt < (18 : Int32).toInt := h
-    rw [g, c18] at h
-    exact after_eq (by omega) (by omega) (by omega) (by omega) rfl (by rw [ite_eq_right (by omega)]; exact ⟨rfl, rfl⟩)
-  all_goals have h := lt32.1 ⟪_ < (18 : Int32)⟫
-  all_goals replace h : (m.pos - m1.pos).toInt < (18 : Int32).toInt := h
-  all_goals rw [g, c18] at h
-  case vc2 =>
-    have h' := mt lt32.2 ⟪¬ (0 : Int32) < _⟫
-    replace h' : ¬ (0 : Int32).toInt < (min (min m1.mLen 18) (m.pos - m1.pos + m.mLen - 4) - (m.pos - m1.pos)).toInt := h'
-    rw [D, c0] at h'
-    exact after_eq (by omega) (by omega) (by omega) (by omega) rfl (by rw [ite_eq_right (by omega)]; exact ⟨rfl, rfl⟩)
+  -- If the condition of the outer if holds: 1 and 2.
+  all_goals (try (
+    have h := lt32.1 ⟪_ < (18 : Int32)⟫
+    replace h : (m.pos - m1.pos).toInt < (18 : Int32).toInt := h
+    rw [g, c18] at h))
   case vc1 =>
     have h' := lt32.1 ⟪(0 : Int32) < _⟫
     replace h' : (0 : Int32).toInt < (min (min m1.mLen 18) (m.pos - m1.pos + m.mLen - 4) - (m.pos - m1.pos)).toInt := h'
@@ -84,6 +76,16 @@ theorem hcSeq.after.correct : hcSeq.after.spec := by
         rw [add32, D] <;> rw [D] <;> omega
       · show (m.mLen - (min (min m1.mLen 18) (m.pos - m1.pos + m.mLen - 4) - (m.pos - m1.pos))).toInt = _
         rw [sub32, D] <;> rw [D] <;> omega)
+  case vc2 =>
+    have h' := mt lt32.2 ⟪¬ (0 : Int32) < _⟫
+    replace h' : ¬ (0 : Int32).toInt < (min (min m1.mLen 18) (m.pos - m1.pos + m.mLen - 4) - (m.pos - m1.pos)).toInt := h'
+    rw [D, c0] at h'
+    exact after_eq (by omega) (by omega) (by omega) (by omega) rfl (by rw [ite_eq_right (by omega)]; exact ⟨rfl, rfl⟩)
+  case vc3 =>
+    have h := mt lt32.2 ⟪¬ _ < (18 : Int32)⟫
+    replace h : ¬ (m.pos - m1.pos).toInt < (18 : Int32).toInt := h
+    rw [g, c18] at h
+    exact after_eq (by omega) (by omega) (by omega) (by omega) rfl (by rw [ite_eq_right (by omega)]; exact ⟨rfl, rfl⟩)
 go_spec hcSeq.after.correct
 theorem finds_one {src : Slice UInt8} {seqs : Slice hcSeq} {n low longest nxt : Int64} (h : finds src seqs n low longest nxt) (z : (seqs.data.size : Int) = 1)
     (n0 : ¬ n = 0) (n1 : 0 ≤ n.toInt) (n2 : n.toInt ≤ seqs.data.size) : found src seqs.data[(Int64.toInt 0).toNat]! low longest nxt := by
@@ -97,7 +99,7 @@ theorem finds_one {src : Slice UInt8} {seqs : Slice hcSeq} {n low longest nxt : 
   rw [show (Int64.toInt 0).toNat = 0 from rfl, getElem!_pos seqs.data 0 (by omega)]
   exact h
 theorem hcTables.longer.correct : hcTables.longer.spec := by
-  intro T _ _ _ t src seqs start si low sn longest depth
+  intro T _ _ _ _ t src seqs start si low sn longest depth
   vcgen [hcTables.longer]
   all_goals (try dsimp only at *)
   all_goals (try simp only [Lean.Order.meet_prop_eq_and] at *)
@@ -180,7 +182,6 @@ theorem measure_down {α : Type} {f : α → Nat} {a b : α} {m : Nat} (h : (Var
   rw [Variant.evalsBelow_ofMeasure_nat]; simpa using l
 
 /-! ### The match that it encodes -/
-def triple (s : hcSeq) : Int × Int × Int := (s.pos.toInt, s.mLen.toInt, s.offset.toInt)
 theorem cur {d src : Slice UInt8} {seqs : Slice hcSeq} {di an i a0 : Int64} {s : hcSeq}
     (T : ∀ k : Int, k = i.toInt → todo d src seqs di an (Int64.ofInt k) a0) (hi : 0 ≤ i.toInt ∧ i.toInt < seqs.data.size)
     (e : s = seqs.data[i.toInt.toNat]!) :

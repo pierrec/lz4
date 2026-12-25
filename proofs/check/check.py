@@ -6,10 +6,11 @@
      Go code there into .lake/model. Git keeps neither.
   2. The proofs cover every assembly function in the module, for any system or build tag, but for those in OTHERS.
   3. Lean accepts every proof, and so does leanchecker, which gives each one to Lean's kernel again. The proofs use only
-     Lean's three standard axioms, and for the Go code those that its trusted functions keep their contracts.
-  4. The proved listings are, instruction by instruction, the machine code that Go links.
+     Lean's three standard axioms, and for the Go code those that its trusted functions keep their contracts, each of which
+     another theorem proves from what is trusted of the function.
+  4. The proved listings are, byte for byte, the machine code that Go links.
 
-Needs git, lake, go (1.24 or later), and GNU binutils for x86-64 and for aarch64-linux-gnu."""
+Needs git, lake and go (1.24 or later)."""
 import concurrent.futures,os,re,shutil,subprocess,sys,tempfile
 sys.dont_write_bytecode=True
 D=os.path.dirname(os.path.abspath(__file__)); os.chdir(os.path.dirname(D)); sys.path.insert(0,D)
@@ -19,7 +20,7 @@ def die(*a): print('FAIL:',*a); sys.exit(1)
 
 # The files that it uses of each repository. Git names a commit by a hash of its files, so this fixes what they say.
 REPOS={'verified-garbage':('https://github.com/pyca/verified-garbage','22a08b42f3c6193fc57487ef86cad3b5109b4d3b',['/lean/VerifiedGarbage/TCB/','/LICENSE*']),
-  'go2lean':('https://github.com/lizthegrey/go2lean','3ff66754a0cfd81a19db4a2881b04a244d14807b',['/lean/','/cmd/','/internal/','/std/','/go.*','/.gitignore','/LICENSE*'])}
+  'go2lean':('https://github.com/lizthegrey/go2lean','8a9527a39a458a0dcb5c3a2d963749a96092f640',['/lean/','/cmd/','/internal/','/std/','/go.*','/.gitignore','/LICENSE*'])}
 for name,(url,commit,files) in REPOS.items():
     repo='.lake/'+name
     def git(*a): return subprocess.run(['git','-C',repo,*a],check=True,capture_output=True,text=True).stdout.strip()
@@ -27,10 +28,11 @@ for name,(url,commit,files) in REPOS.items():
         try: return git('rev-parse','--show-prefix','HEAD').split()==[commit] and not git('status','--porcelain')
         except (OSError,subprocess.CalledProcessError): return False
     if not have():
-        shutil.rmtree(repo,ignore_errors=True); os.makedirs(repo)
+        os.makedirs(repo,exist_ok=True)
         try:
-            git('init','-q'); git('remote','add','origin',url); git('sparse-checkout','set','--no-cone',*files)
-            git('fetch','-q','--depth=1','--filter=blob:none','origin',commit); git('-c','advice.detachedHead=false','checkout','-q',commit)
+            # This leaves what Lean has built, and Lake builds again only what is out of date.
+            git('init','-q'); git('config','remote.origin.url',url); git('sparse-checkout','set','--no-cone',*files)
+            git('fetch','-q','--depth=1','--filter=blob:none','origin',commit); git('-c','advice.detachedHead=false','checkout','-q','-f',commit); git('clean','-qfd')
         except subprocess.CalledProcessError as e: die('cannot fetch',name+':',e.stderr.strip())
         if not have(): die(repo,'is not',name,'at',commit)
     print('fetched:',name,'at',commit[:12])
@@ -85,14 +87,15 @@ for n in sorted(found.keys()|listed.keys()):
 print('functions: all assembly is proved, but for',*(f'{n} ({", ".join(fns)})' for n,fns in OTHERS.items()))
 
 THEOREMS=[f'Lz4.{a}.{t}' for a in ('AMD64','ARM64') for t in ('Decode.decodeBlock_vg','Fast.compress_vg','HC.hcNext16_vg','HC.hcNext32_vg','Decode.decodeBlock_go','Fast.compress_go','HC.hcNext16_go','HC.hcNext32_go')]+[
-  'internal.lz4block.next_pre','internal.lz4block.next_post']
-# The theorems about the Go code, and the function in assembly, or the method that calls it, whose contract each trusts.
-GO={'UncompressBlock':'decodeBlock','Compressor.CompressBlock':'compressBlockChunk','CompressorHC.CompressBlock':'hcTables.next'}
-TRUST={t:{'propext','Classical.choice','Quot.sound'} for t in THEOREMS}|{f'internal.lz4block.{f}.correct':{'propext','Classical.choice','Quot.sound',f'internal.lz4block.{t}.trusted'} for f,t in GO.items()}
+  'Lz4.Enc.Valid.decode']+[f'internal.lz4block.{f}.contract' for f in('decodeBlock','compressBlockChunk','hcNext16','hcNext32')]
+# The theorems about the Go code, and the functions in assembly whose contracts each takes for axioms.
+# Those contracts are theorems in THEOREMS, if a call of the function is a run of its machine code.
+GO={'UncompressBlock':['decodeBlock'],'Compressor.CompressBlock':['compressBlockChunk'],'CompressorHC.CompressBlock':['hcNext16','hcNext32']}
+TRUST={t:{'propext','Classical.choice','Quot.sound'} for t in THEOREMS}|{f'internal.lz4block.{f}.correct':{'propext','Classical.choice','Quot.sound',*(f'internal.lz4block.{t}.trusted' for t in ts)} for f,ts in GO.items()}
 for p,_,fs in os.walk('Lz4'):
     for f in fs:
         if f.endswith('.lean') and re.search(r'\b(sorry|admit|native_decide|axiom|unsafe|implemented_by|extern|skipKernelTC)\b',open(os.path.join(p,f)).read()): die('not allowed in a proof:',os.path.join(p,f))
-r=subprocess.run(['lake','build','Lz4','VerifiedGarbage.TCB.X86_64.Print','VerifiedGarbage.TCB.AArch64.Encode'],capture_output=True,text=True); out=r.stdout+r.stderr
+r=subprocess.run(['lake','build','Lz4','VerifiedGarbage.TCB.X86_64.Encode','VerifiedGarbage.TCB.AArch64.Encode'],capture_output=True,text=True); out=r.stdout+r.stderr
 if r.returncode:
     # A signal, as when memory runs out, leaves no error to print.
     print('\n'.join(re.findall(r'^error: .*(?:\n(?!\S+ \[|\w+: ).*){0,20}',out,re.M))[:8000] or out[-2000:])
@@ -108,21 +111,17 @@ with concurrent.futures.ThreadPoolExecutor(min(4,len(os.sched_getaffinity(0)))) 
         if r.returncode: ex.shutdown(cancel_futures=True); die('leanchecker:',m,(r.stdout+r.stderr)[-4000:])
 print(f'proofs: Lean accepts all {len(TRUST)} theorems, and leanchecker all {len(mods)} modules')
 
+r=subprocess.run(['lake','env','lean','check/Dump.lean'],capture_output=True,text=True)
+if r.returncode: die('Dump.lean',r.stdout[-2000:]+r.stderr[-2000:])
+listings={n:match.listing(b) for n,_,b in(p.partition('\n') for p in re.split(r'^== ',r.stdout,flags=re.M)[1:])}
 with tempfile.TemporaryDirectory() as T:
-    for d in('Amd64','Arm64'):
-        r=subprocess.run(['lake','env','lean',f'check/Dump{d}.lean'],capture_output=True,text=True)
-        if r.returncode: die(f'Dump{d}.lean',r.stdout[-2000:]+r.stderr[-2000:])
-        for part in re.split(r'^== ',r.stdout,flags=re.M)[1:]: n,_,b=part.partition('\n'); open(f'{T}/{d}.{n}','w').write(b)
-    for arch in('amd64','arm64'):
+    for arch,A in dict(amd64=match.Amd64,arm64=match.Arm64).items():
         bin=f'{T}/{arch}.test'; subprocess.run(['go','test','-c','-o',bin,'./internal/lz4block'],cwd='..',env=dict(os.environ,GOARCH=arch,GOOS='linux',CGO_ENABLED='0'),check=True)
-        A=dict(amd64=match.Amd64,arm64=match.Arm64)[arch]
-        sym=lambda n:re.search(rf'^([0-9a-f]+) .* {re.escape(n)}$',subprocess.run([A.objdump,'-t',bin],capture_output=True,text=True,check=True).stdout,re.M)
-        memmove=int(sym('runtime.memmove.abi0')[1],16)
+        symbols=match.linked(bin)
         for a,fn,frame in FUNCS:
             if a!=arch: continue
-            code=subprocess.run([A.objdump,'-d',f'--disassemble=github.com/pierrec/lz4/v4/internal/lz4block.{fn}.abi0',bin],capture_output=True,text=True,check=True).stdout
-            try: l,n=match.match(A,match.listing(f'{T}/{arch.capitalize()}.{fn}'),code,frame,memmove)
+            try: l,n=match.match(A,listings[f'{arch} {fn}'],symbols,fn,frame)
             except match.Mismatch as e: die(arch,fn,'is not the proved listing:',*e.args)
             print(f'machine code: {arch} {fn}, {l} labels and {n} instructions, with padding, agree')
-for f,t in GO.items(): print(f'Go code: {f}, which trusts the contract of {t}')
+for f,ts in GO.items(): print(f'Go code: {f}, if a call of {" or ".join(ts)} is a run of its machine code')
 print('ok')

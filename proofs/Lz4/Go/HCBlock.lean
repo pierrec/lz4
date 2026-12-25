@@ -2,8 +2,7 @@ import Lz4.Go.HCLoop
 import Go2Lean.Proofs.Bits
 /-! # `CompressorHC.CompressBlock`
 
-It keeps its contract if the assembly keeps its own, and `next_pre` and `next_post` say that the contract of `next`, which calls the
-assembly, is the one in `Lz4/Spec/Go.lean`. -/
+It keeps its contract if `hcNext16` and `hcNext32` keep theirs. -/
 open Go2Lean Std.WP
 namespace internal.lz4block
 set_option maxHeartbeats 64000000
@@ -61,7 +60,7 @@ theorem usable_start {T : Type} [Inhabited T] [DecidableEq T] [GoInteger T] {t :
 theorem e10 : ((1 : Int64) = 0) = False := by decide
 theorem e01 : ((0 : Int64) = 1) = False := by decide
 theorem compressBlockHC.correct : compressBlockHC.spec := by
-  intro T _ _ _ t src dst level
+  intro T _ _ _ _ t src dst level
   vcgen [compressBlockHC, -Slice.set_spec, Slice.set_panics]
   each
     all_goals go_zeta
@@ -258,108 +257,6 @@ theorem CompressorHC.CompressBlock.correct : CompressorHC.CompressBlock.spec := 
   · have H := sound_large_zero R ⟪CompressorHC.large _ = some _⟫; exact H
   · exact sound_large R ⟪_⟫ ⟪_⟫
 go_spec CompressorHC.CompressBlock.correct
-/-! ### `next`'s contract, from what is proved of the assembly -/
-open Bridge (bytes bytes_len)
-section
-open Lz4.Hc (Match Matches Tabs Found Vars)
-open HcGo (entry tabs)
-variable {T : Type} [Inhabited T] [DecidableEq T] [GoInteger T]
-def nats (a : Slice T) : List Nat := a.data.toList.map entry
-/-- A match as the assembly writes it, in unsigned words. -/
-def word (s : hcSeq) : Match := ⟨s.pos.toUInt32.toNat, s.mLen.toUInt32.toNat, s.offset.toUInt32.toNat⟩
-def hcVars (src : Slice UInt8) (t : hcTables T) (seqs : Slice hcSeq) : Vars := ⟨bytes src, nats t.hashTable, nats t.chainTable, seqs.data.toList.map word⟩
-
-theorem small32 {x : Int32} (h : x.toUInt32.toNat < 2147483648) : x.toInt = x.toUInt32.toNat := by
-  show x.toBitVec.toInt = _
-  rw [BitVec.toInt_eq_toNat_cond]
-  have : x.toBitVec.toNat = x.toUInt32.toNat := rfl
-  rw [ite_eq_left (by omega)]; rfl
-
-variable {src src' : Slice UInt8} {t t' : hcTables T} {seqs seqs' : Slice hcSeq} {start si low sn longest depth : Int64}
-omit [DecidableEq T] in
-theorem nats_getD {a : Slice T} (z : a.data.size = 65536) {h : Nat} (l : h < 65536) : (nats a).getD h 0 = entry a.data[h]! := by
-  simp [nats, z, l]
-/-- Entries that no table has do not matter. -/
-theorem tabs_ok {S : Nat → Prop} {lim : Nat} (a : t.hashTable.data.size = 65536) (b : t.chainTable.data.size = 65536) :
-    Tabs.Ok (hcVars src t seqs).tabs S lim ↔ Tabs.Ok (tabs t.hashTable t.chainTable) S lim := by
-  have e : ∀ h, h < 65536 → (hcVars src t seqs).tabs.hash h = (tabs t.hashTable t.chainTable).hash h := fun h l => nats_getD a l
-  have f : ∀ p, (hcVars src t seqs).tabs.chain (p % 65536) = (tabs t.hashTable t.chainTable).chain (p % 65536) := fun p => nats_getD b (by omega)
-  constructor
-  · intro ⟨h1, h2, h3⟩; exact ⟨h1, fun h l => by rw [← e h l]; exact h2 h l, fun p s l => by rw [← f p]; exact h3 p s l⟩
-  · intro ⟨h1, h2, h3⟩; exact ⟨h1, fun h l => by rw [e h l]; exact h2 h l, fun p s l => by rw [f p]; exact h3 p s l⟩
-
-theorem fits16 {n : Nat} (h : HcGo.Fits UInt16 n) : n ≤ 65536 := by
-  apply Nat.le_of_not_lt; intro c
-  exact absurd (h 65536 c) (by decide)
-
-/-- `next` asks for what the assembly asks for, with `from = max(from, si-winSize)`. `w` is 2 for `uint16`, where
-`fits16` gives `hw` from `wide`, and 4 for `int32`. -/
-theorem next_pre {w : Nat} (hw : (src.data.size : Int) ≤ if w = 2 then 65536 else 2147483647) (h : sound (some t) start) (h1 : start.toInt ≤ si.toInt) (h2 : 0 ≤ low.toInt)
-    (h3 : low.toInt ≤ si.toInt) (h4 : si.toInt < sn.toInt) (h5 : sn.toInt + 14 ≤ src.data.size) (h7 : 3 ≤ longest.toInt)
-    (h8 : low.toInt + longest.toInt + 5 ≤ src.data.size) (h9 : 1 ≤ depth.toInt) (h10 : 1 ≤ (seqs.data.size : Int)) (h11 : longest.toInt ≠ 3 → (seqs.data.size : Int) = 1) :
-    (hcVars src t seqs).Ok w (max start.toInt (si.toInt - 65536)) si.toInt low.toInt sn.toInt longest.toInt depth.toInt (12 * seqs.data.size) := by
-  obtain ⟨_, _, a, b, h0, S, o⟩ := h
-  have L : (hcVars src t seqs).src.length = src.data.size := bytes_len src
-  have M : (hcVars src t seqs).seqs.length = seqs.data.size := by simp [hcVars]
-  refine ⟨by rw [L]; split at hw <;> split <;> omega, by rw [L]; exact h5, ⟨S, (tabs_ok a b).2 (Lz4.Hc.Tabs.Ok.mono o (by omega))⟩, by omega, by omega, h2, h3, h4, h7, by rw [L]; exact h8, h9,
-    by rw [M], by rw [M]; omega, fun h => by rw [M]; have := h11 h; omega⟩
-
-theorem matches_ok {src : List Lz4.Block.Byte} {l a e} (h : Matches src a l e) : ∀ m ∈ l, m.Ok src := by
-  induction h with
-  | nil => intro m h; cases h
-  | cons _ o _ ih => intro m h; cases h with | head => exact o | tail _ h => exact ih m h
-theorem word_eq {s : hcSeq} (o : (word s).Ok (bytes src)) (h : (src.data.size : Int) ≤ 2147483647) : HcGo.Pos (triple s) ∧ HcGo.M (triple s) = word s := by
-  have h1 : 4 ≤ s.mLen.toUInt32.toNat := o.len
-  have h2 : s.offset.toUInt32.toNat ≤ 65535 := o.off2
-  have h3 : s.pos.toUInt32.toNat + s.mLen.toUInt32.toNat + 5 ≤ (bytes src).length := o.end_
-  rw [bytes_len] at h3
-  have e1 := small32 (x := s.pos) (by omega)
-  have e2 := small32 (x := s.mLen) (by omega)
-  have e3 := small32 (x := s.offset) (by omega)
-  refine ⟨⟨by show 0 ≤ s.pos.toInt; omega, by show 0 ≤ s.mLen.toInt; omega, by show 0 ≤ s.offset.toInt; omega⟩, ?_⟩
-  show (⟨s.pos.toInt.toNat, s.mLen.toInt.toNat, s.offset.toInt.toNat⟩ : Match) = ⟨_, _, _⟩
-  rw [e1, e2, e3]; rfl
-/-- And it returns what its contract says: `size/12` matches, and `searched+1`. -/
-theorem next_post {size searched : Int} (h : sound (some t) start) (h0 : t'.start = t.start) (h6 : (src.data.size : Int) ≤ 2147483647) (h1 : start.toInt ≤ si.toInt)
-    (h3 : 0 ≤ longest.toInt) (N : (hcVars src t seqs).Next (hcVars src' t' seqs') si.toInt low.toInt sn.toInt longest.toInt size searched)
-    {n nxt : Int64} (e : n.toInt = size / 12) (e' : nxt.toInt = searched + 1) :
-    sound (some t') nxt ∧ start.toInt < nxt.toInt ∧ si.toInt < nxt.toInt ∧ nxt.toInt ≤ sn.toInt ∧ (longest.toInt ≠ 3 → nxt.toInt = si.toInt + 1) ∧
-      same src' src ∧ seqs'.data.size = seqs.data.size ∧ 0 ≤ n.toInt ∧ n.toInt ≤ seqs.data.size ∧ finds src' seqs' n low longest nxt := by
-  obtain ⟨_, z0, a, b, hs, _⟩ := h
-  obtain ⟨s1, s2, s3, s4, s5, k, kl, rfl, F⟩ := N
-  have s1 : bytes src' = bytes src := s1
-  have s2 : t'.hashTable.data.size = 65536 := by simpa [hcVars, nats, show t.hashTable.data.size = 65536 from a] using s2
-  have s3 : t'.chainTable.data.size = 65536 := by simpa [hcVars, nats, show t.chainTable.data.size = 65536 from b] using s3
-  have s4 : seqs'.data.size = seqs.data.size := by simpa [hcVars] using s4
-  obtain ⟨g1, g2, g3, ⟨S, g4⟩, g5, g6, z, g7, g8⟩ := F
-  dsimp only at g1 g2 g3 g4 g5 g6 g7 g8
-  rw [tabs_ok s2 s3] at g4
-  have M : (hcVars src t seqs).seqs.length = seqs.data.size := by simp [hcVars]
-  rw [M] at kl g8
-  have F0 : (hcVars src t seqs).src = bytes src := rfl
-  rw [F0] at g7
-  have E : n.toInt.toNat = k := by omega
-  have W : (hcVars src' t' seqs').seqs.take k = (seqs'.data.toList.take k).map word := by simp only [hcVars, List.map_take]
-  rw [W] at g6 g7 g8
-  have O : ∀ s ∈ seqs'.data.toList.take k, HcGo.Pos (triple s) ∧ HcGo.M (triple s) = word s := fun s h => word_eq (matches_ok g7 _ (List.mem_map_of_mem h)) h6
-  have L : (seqs'.data.toList.map triple).take k = (seqs'.data.toList.take k).map triple := by rw [List.map_take]
-  have R : ((seqs'.data.toList.take k).map triple).map HcGo.M = (seqs'.data.toList.take k).map word := by
-    rw [List.map_map]; exact List.map_congr_left fun s h => (O s h).2
-  refine ⟨⟨Option.some_ne_none _, h0.trans z0, s2, s3, by omega, S, ?_⟩, by omega, by omega, by omega, fun h => by have := g3 (by omega); omega, Bridge.bytes_inj s1, s4, by omega, by omega, ?_⟩
-  · show Tabs.Ok _ S nxt.toInt.toNat
-    rw [show nxt.toInt.toNat = searched.toNat + 1 by omega]; exact g4
-  · show HcGo.Finds (bytes src') ((seqs'.data.toList.map triple).take n.toInt.toNat) seqs'.data.size low.toInt longest.toInt nxt.toInt
-    rw [E, L, s1]
-    refine ⟨fun m hm => ?_, z, by rw [R]; exact g7, fun h => ?_⟩
-    · obtain ⟨s, hs, rfl⟩ := List.mem_map.1 hm
-      have ⟨p, q⟩ := O s hs
-      have ⟨r1, r2⟩ := g6 _ (List.mem_map_of_mem hs)
-      rw [q]; exact ⟨p, r1, by omega⟩
-    · have := g8 (by rw [List.length_map] at h ⊢; omega)
-      omega
-end
 end internal.lz4block
 
 #print axioms internal.lz4block.CompressorHC.CompressBlock.correct
-#print axioms internal.lz4block.next_pre
-#print axioms internal.lz4block.next_post

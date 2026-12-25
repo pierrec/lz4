@@ -1,6 +1,8 @@
 import Lz4.Spec.HC
 /-! # What Go must give each assembly function, and what it gets back
 
+Not trusted: `Lz4/Go/Trusted.lean` connects the proofs of the assembly and of the Go code by way of it.
+
 In Go's terms: its slices and arrays are lists, and its `int`s integers, with no memory or addresses. A call gives new lists for what it
 may write. `Lz4/Go/Call.lean` proves that this follows from `Contract.lean`, given only where the arguments are and what is apart: `EAt`,
 `HAt`, and all of `FPre`. -/

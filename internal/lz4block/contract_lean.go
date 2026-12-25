@@ -7,6 +7,9 @@ package lz4block
 
 // These name what the contracts in this package's comments say. Only go2lean, which reads the package with the tag lean, sees this file.
 
+// space is how many bytes of memory a program has at most, for slices that do not overlap.
+const space = 1<<48 - 32
+
 // decoded is what the assembly promises: Block.Decoded of proofs/Lz4/Spec/Go.lean.
 //
 //lean:def Lz4.Block.Decoded (Bridge.bytes dst0) (Bridge.bytes src0) (Bridge.bytes dict0) (Bridge.bytes dst) (Bridge.bytes src) (Bridge.bytes dict) n.toInt
@@ -95,6 +98,20 @@ func rest(sn, si, di int) int { return 0 }
 //
 //lean:def t ≠ none ∧ (t.getD default).start = 0 ∧ HcGo.Sound (t.getD default).hashTable (t.getD default).chainTable start.toInt
 func sound[T hcPosition](t *hcTables[T], start int) bool { return true }
+
+// asks is what the assembly asks for, with table entries of w bytes: Hc.Vars.Ok of proofs/Lz4/Spec/Go.lean.
+//
+//lean:def HcGo.Arrays hash chain ∧ (HcGo.vars src hash chain (seqs.data.toList.map fun s => (s.pos.toInt, s.mLen.toInt, s.offset.toInt))).Ok w.toInt.toNat start.toInt si.toInt low.toInt sn.toInt longest.toInt depth.toInt room.toInt
+func asks[T hcPosition](w int, src []byte, hash, chain *[htSize]T, seqs []hcSeq, start, si, low, sn, longest, depth, room int) bool {
+	return true
+}
+
+// gives is what a call promises: Hc.Vars.Next.
+//
+//lean:def HcGo.Arrays hash chain ∧ (HcGo.vars src0 hash0 chain0 (seqs0.data.toList.map fun s => (s.pos.toInt, s.mLen.toInt, s.offset.toInt))).Next (HcGo.vars src hash chain (seqs.data.toList.map fun s => (s.pos.toInt, s.mLen.toInt, s.offset.toInt))) si.toInt low.toInt sn.toInt longest.toInt size.toInt searched.toInt
+func gives[T hcPosition](src0 []byte, hash0, chain0 *[htSize]T, seqs0 []hcSeq, src []byte, hash, chain *[htSize]T, seqs []hcSeq, si, low, sn, longest, size, searched int) bool {
+	return true
+}
 
 // wide is that a T can hold each position in src.
 //

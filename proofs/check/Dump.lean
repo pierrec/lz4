@@ -1,0 +1,35 @@
+import Lz4.AMD64.Decode.Theorem
+import Lz4.AMD64.Fast.Theorem
+import Lz4.AMD64.HC.Theorem
+import Lz4.ARM64.Decode.Theorem
+import Lz4.ARM64.Fast.Theorem
+import Lz4.ARM64.HC.Theorem
+import VerifiedGarbage.TCB.X86_64.Encode
+import VerifiedGarbage.TCB.AArch64.Encode
+/-! The machine code of each proved listing, for check/match.py: Verified Garbage's encoding of each instruction, as bytes, and the number of
+each branch's condition. -/
+open Lz4 VG
+deriving instance DecidableEq, Repr for Decode.Lab
+deriving instance DecidableEq, Repr for Fast.Lab
+deriving instance DecidableEq, Repr for HC.Lab
+variable {I C L : Type} [Repr L]
+def name (l : L) : String := ((reprStr l).splitOn ".").getLast!
+def code (bs : List Nat) : String := "i " ++ " ".intercalate (bs.map toString)
+def amd64 : AMD64.VI → String
+  | .vg i => (i.encode.map (code ·.flatten)).getD "BAD"
+  | .cmpBool .avx2 _ => "bool hasAVX2" | .cmpBool .pfw _ => "bool hasPrefetchW"
+  | .prefetchw => code [0x0f, 0x0d, 0x8f, 0, 2, 0, 0]   -- 512(DI)
+def arm64 (i : AArch64.Instr) : String := (i.encode.map fun ws => code (ws.flatMap (X86_64.Enc.le 4))).getD "BAD"
+def line (ins : I → String) (cc : C → Nat) : Line I C L → String
+  | .i x => ins x | .jcc c l => s!"jcc {cc c} {name l}" | .jmp l => s!"jmp {name l}" | .call => "call" | .ret => "ret"
+/-- Of the first `n` labels, but for those that the architecture does not have. match.py stops at a jump to one that is not here. -/
+def dump (f : String) (ins : I → String) (cc : C → Nat) (n : Nat) (of : Nat → L) (code : L → List (Line I C L)) : IO Unit :=
+  IO.print (s!"== {f}\n" ++ String.join (((List.range n).filter fun n => !(code (of n)).isEmpty).map fun n => s!"L {name (of n)}\n" ++ String.join ((code (of n)).map (line ins cc · ++ "\n"))))
+#eval dump "amd64 decodeBlock" amd64 X86_64.Enc.cc 88 Decode.Lab.ofNat (AMD64.Decode.vcode true true)
+#eval dump "amd64 compressBlockChunk" amd64 X86_64.Enc.cc 41 Fast.Lab.ofNat AMD64.Fast.vcode
+#eval dump "amd64 hcNext16" amd64 X86_64.Enc.cc 22 HC.Lab.ofNat AMD64.HC.vcode16
+#eval dump "amd64 hcNext32" amd64 X86_64.Enc.cc 22 HC.Lab.ofNat AMD64.HC.vcode32
+#eval dump "arm64 decodeBlock" arm64 AArch64.Enc.cond 88 Decode.Lab.ofNat ARM64.Decode.vcode
+#eval dump "arm64 compressBlockChunk" arm64 AArch64.Enc.cond 41 Fast.Lab.ofNat ARM64.Fast.vcode
+#eval dump "arm64 hcNext16" arm64 AArch64.Enc.cond 22 HC.Lab.ofNat ARM64.HC.vcode16
+#eval dump "arm64 hcNext32" arm64 AArch64.Enc.cond 22 HC.Lab.ofNat ARM64.HC.vcode32

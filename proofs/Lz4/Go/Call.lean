@@ -1,5 +1,6 @@
 import Lz4.Mem
 import Lz4.Spec.Go
+import Lz4.Go.HC
 /-! From the contracts of `Contract.lean`, about memory, to those of `Spec/Go.lean`, about Go's values. -/
 namespace Lz4
 open VG (Mem Addr Region)
@@ -190,16 +191,12 @@ theorem vars_tabs {w m src hash chain seqs slen room S a} :
     simp only [Vars.tabs, vars, tabsOf]; rw [nums_getD h]
   have h2 : ∀ i, i < 65536 → (vars w m src hash chain seqs slen room).tabs.chain i = (tabsOf w m hash chain).chain i := fun i h => by
     simp only [Vars.tabs, vars, tabsOf]; rw [nums_getD h]
-  revert h1 h2; generalize (vars w m src hash chain seqs slen room).tabs = T; intro h1 h2
-  constructor <;> intro o
-  · exact ⟨o.lt, fun i h => h1 i h ▸ o.hash i h, fun p hp hl => h2 _ (Nat.mod_lt p (by decide)) ▸ o.chain p hp hl⟩
-  · exact ⟨o.lt, fun i h => h1 i h ▸ o.hash i h, fun p hp hl => h2 _ (Nat.mod_lt p (by decide)) ▸ o.chain p hp hl⟩
-
+  exact ⟨fun o => o.congr (fun i h => (h1 i h).symm) (fun i h => (h2 i h).symm), fun o => o.congr h1 h2⟩
 theorem vars_hashed {l : List Byte} {w m src hash chain seqs slen room} :
     (vars w m src hash chain seqs slen room).tabs.Hashed l ↔ (tabsOf w m hash chain).Hashed l := by
   have e : ∀ i, i < 65536 → (vars w m src hash chain seqs slen room).tabs.hash i = (tabsOf w m hash chain).hash i := fun i h => by
     simp only [Vars.tabs, vars, tabsOf]; rw [nums_getD h]
-  exact ⟨fun o i h => e i h ▸ o i h, fun o i h => (e i h).symm ▸ o i h⟩
+  exact ⟨fun o => o.congr fun i h => (e i h).symm, fun o => o.congr e⟩
 
 variable {w : Nat} {v t : Call} {src hash chain seqs : Addr} {slen room : Nat}
 /-- **Trusted**: `HAt` in terms of Go's objects, which are apart: `src`, `seqs`, the stack in use, and an `hcTables` at `h`. It has `hashTable` at 0

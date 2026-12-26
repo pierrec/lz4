@@ -137,8 +137,7 @@ theorem rol_eq {w : BitVec 32} {n : Nat} (h1 : 2 ≤ n) (h2 : n ≤ 31) : (w.rot
 /-- The number of zeros below the lowest bit set is where that bit is. -/
 theorem ctz_low {x : BitVec 64} (h : x.toNat ≠ 0) : x.ctz.toNat = low x.toNat := by
   have hz : x ≠ 0#64 := fun q => h (by rw [q]; rfl)
-  have ⟨_, b⟩ := Lz4.Fast.low_spec h x.isLt
-  have e : x.getLsbD (low x.toNat) = true := Lz4.Fast.low_set h x.isLt
+  have ⟨_, (e : x.getLsbD (low x.toNat) = true), b⟩ := Lz4.Fast.low_spec h x.isLt
   have f : x.toNat.testBit x.ctz.toNat = true := BitVec.getLsbD_true_ctz_of_ne_zero hz
   rcases Nat.lt_trichotomy x.ctz.toNat (low x.toNat) with l | l | l
   · have := b _ l; simp [f] at this

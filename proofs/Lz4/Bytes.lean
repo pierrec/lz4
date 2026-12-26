@@ -53,6 +53,9 @@ theorem le_lt (m : Nat → Byte) (a w : Nat) : le m a w < 256 ^ w := by
   | zero => simp [le]
   | succ w ih => have := ih (a + 1); have := (m a).isLt; rw [Nat.pow_succ]; simp only [le]; omega
 
+theorem getD_app {x y : List Byte} {i : Nat} : (x ++ y).getD i 0 = if i < x.length then x.getD i 0 else y.getD (i - x.length) 0 := by
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_append]; split <;> rfl
+
 theorem byteOf_eq {v u j k : Nat} (h : v / 256 ^ j % 256 = u / 256 ^ k % 256) : byteOf v j = byteOf u k := by
   apply BitVec.eq_of_toNat_eq; simpa only [byteOf, BitVec.toNat_ofNat] using h
 

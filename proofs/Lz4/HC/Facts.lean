@@ -3,7 +3,7 @@ import Lz4.Go.HC
 /-! What the proof of `hcNext16` and `hcNext32` is about: what a call is given, what holds between blocks, and facts about it. -/
 namespace Lz4.HC
 open VG (Mem Addr Region InRegions)
-open Lz4.Fast (low xor64 upd low_spec low_set le_eq)
+open Lz4.Fast (low xor64 upd low_spec le_eq)
 open Lz4.Hc (Match Matches Tabs Found hashAt)
 
 /-- `(sn - si + 7) &^ 7`, the most that the loop over 8 bytes finds. -/
@@ -16,7 +16,7 @@ theorem xor_diff {m : Nat → Byte} {a b : Nat} (h : le m a 8 ≠ le m b 8) :
   have hl := (Lz4.Fast.xor_bytes h).1
   have hx : xor64 (le m a 8) (le m b 8) = le m a 8 ^^^ le m b 8 := by unfold xor64; rfl
   rw [hx] at hl ⊢
-  have hs := low_set (x := le m a 8 ^^^ le m b 8)
+  have ⟨_, hs, _⟩ := low_spec (x := le m a 8 ^^^ le m b 8)
     (fun e => h (Nat.eq_of_testBit_eq fun i => by have := congrArg (·.testBit i) e; simpa using this)) (Nat.xor_lt_two_pow (n := 64) la lb)
   generalize low (le m a 8 ^^^ le m b 8) = l at *
   intro e

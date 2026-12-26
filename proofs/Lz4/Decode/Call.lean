@@ -198,7 +198,7 @@ theorem call_done (l : Stack g v) (p : FPre S v dst src dict dlen slen klen) {u 
       · apply List.ext_getElem bytes_length
         intro i h1 h2
         have := q4 ((before v.mem dst dict klen).length + i) (by omega)
-        rw [← Nat.add_assoc, w5, Dec.getD_app, ite_eq_right (by omega), Nat.add_sub_cancel_left] at this
+        rw [← Nat.add_assoc, w5, getD_app, ite_eq_right (by omega), Nat.add_sub_cancel_left] at this
         have e : (dst + BitVec.ofNat 64 i).toNat = dst.toNat + i := by bv_omega
         simp only [bytes, List.getElem_map, List.getElem_range]
         rw [tm _ (by rw [hid_iff]; omega), e]

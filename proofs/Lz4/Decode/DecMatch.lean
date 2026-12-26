@@ -42,12 +42,6 @@ theorem cm_add (a b : Nat) (out : List Byte) :
   induction a generalizing out with
   | zero => simp [Block.copyMatch]
   | succ a ih => rw [show a + 1 + b = (a + b) + 1 by omega, Block.copyMatch, Block.copyMatch, ih]
-theorem getD_app (x y : List Byte) (i : Nat) :
-    (x ++ y).getD i 0 = if i < x.length then x.getD i 0 else y.getD (i - x.length) 0 := by
-  simp only [List.getD_eq_getElem?_getD]; split
-  · next h => rw [List.getElem?_append_left h]
-  · next h => rw [List.getElem?_append_right (by omega)]
-/-- What was there stays. -/
 theorem cm_lt (n : Nat) (out : List Byte) {i : Nat} (h : i < out.length) :
     (Block.copyMatch dict off n out).getD i 0 = out.getD i 0 := by
   induction n generalizing out with

@@ -30,7 +30,6 @@ def upd (f : Nat → Nat) (h v : Nat) : Nat → Nat := fun i => if i = h then v 
 @[reducible] def InD (W : World) (a w : Nat) : Prop := W.dlo ≤ a ∧ a + w ≤ W.dhi
 @[reducible] def InS (W : World) (a w : Nat) : Prop := W.slo ≤ a ∧ a + w ≤ W.shi
 /-! ### Bytes -/
-theorem le_lt (m : Nat → Byte) (a w : Nat) : le m a w < 256 ^ w := Lz4.le_lt m a w
 theorem le_split (m : Nat → Byte) (k : Nat) : ∀ a n, le m a (k + n) = le m a k + 256 ^ k * le m (a + k) n := by
   induction k with
   | zero => intro a n; simp [le]
@@ -45,7 +44,7 @@ theorem le_trunc (m : Nat → Byte) (a : Nat) {k n : Nat} : le m a (k + n) % 256
 theorem le_eq {m m' : Nat → Byte} {a b w : Nat} (h : le m a w = le m' b w) : ∀ j, j < w → m (a + j) = m' (b + j) := by
   intro j hj; rw [← byte_le m a hj, ← byte_le m' b hj, h]
 
-theorem low_spec {x : Nat} (h0 : x ≠ 0) (h : x < W64) : low x < 64 ∧ ∀ i, i < low x → x.testBit i = false := by
+theorem low_spec {x : Nat} (h0 : x ≠ 0) (h : x < W64) : low x < 64 ∧ x.testBit (low x) = true ∧ ∀ i, i < low x → x.testBit i = false := by
   unfold low
   cases e : (List.range 64).find? x.testBit with
   | none =>
@@ -59,7 +58,7 @@ theorem low_spec {x : Nat} (h0 : x ≠ 0) (h : x < W64) : low x < 64 ∧ ∀ i, 
     rw [Option.getD_some]
     obtain ⟨_, as, bs, e2, e3⟩ := List.find?_eq_some_iff_append.1 e
     have hk := List.mem_range.1 (List.mem_of_find?_eq_some e)
-    refine ⟨hk, fun i hi => ?_⟩
+    refine ⟨hk, List.find?_some e, fun i hi => ?_⟩
     have : i ∈ as := by
       have la : as.length = k := by
         have q := congrArg (·[as.length]?) e2
@@ -72,18 +71,6 @@ theorem low_spec {x : Nat} (h0 : x ≠ 0) (h : x < W64) : low x < 64 ∧ ∀ i, 
       simp only [List.getElem_range] at q
       exact List.mem_of_getElem? q.symm
     simpa using e3 i this
-
-theorem low_set {x : Nat} (h0 : x ≠ 0) (h : x < W64) : x.testBit (low x) = true := by
-  unfold low
-  cases e : (List.range 64).find? x.testBit with
-  | none =>
-    rw [List.find?_eq_none] at e
-    refine absurd (Nat.eq_of_testBit_eq fun i => ?_) h0
-    rw [Nat.zero_testBit]
-    by_cases hi : i < 64
-    · simpa using e i (List.mem_range.2 hi)
-    · exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (show x < 2 ^ 64 from h) (Nat.pow_le_pow_right (by decide) (Nat.le_of_not_lt hi)))
-  | some k => exact List.find?_some e
 /-- The bytes below the first one that differs are the same. -/
 theorem xor_bytes {m : Nat → Byte} {a b : Nat} (h : le m a 8 ≠ le m b 8) :
     low (xor64 (le m a 8) (le m b 8)) / 8 < 8 ∧
@@ -91,7 +78,7 @@ theorem xor_bytes {m : Nat → Byte} {a b : Nat} (h : le m a 8 ≠ le m b 8) :
   have la := le_lt m a 8; have lb := le_lt m b 8
   have hx : xor64 (le m a 8) (le m b 8) = le m a 8 ^^^ le m b 8 := by unfold xor64; rfl
   rw [hx]
-  have ⟨h1, h2⟩ := low_spec (x := le m a 8 ^^^ le m b 8)
+  have ⟨h1, _, h2⟩ := low_spec (x := le m a 8 ^^^ le m b 8)
     (fun e => h (Nat.eq_of_testBit_eq fun i => by have := congrArg (·.testBit i) e; simpa using this))
     (Nat.xor_lt_two_pow (n := 64) la lb)
   refine ⟨by omega, fun j hj => ?_⟩
@@ -178,9 +165,6 @@ theorem join {m : Nat → Byte} {x y k : Nat} (h : ∀ j, j < k → m (x + j) = 
   · have := le_eq e (j - k) (by omega)
     rw [show x + k + (j - k) = x + j by omega, show y + k + (j - k) = y + j by omega] at this
     exact this
-
-theorem getD_app {x y : List Byte} {i : Nat} : (x ++ y).getD i 0 = if i < x.length then x.getD i 0 else y.getD (i - x.length) 0 := by
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_append]; split <;> rfl
 
 theorem put_out {m : Nat → Byte} {x w a : Nat} {v} (h : a < x ∨ x + w ≤ a) : put m x w v a = m a := by
   unfold put; exact ite_eq_right (by omega)

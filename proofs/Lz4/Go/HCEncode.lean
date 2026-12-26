@@ -124,27 +124,6 @@ theorem set_may {α : Type} [Inhabited α] (a : Slice α) (i : Int64) (v : α) (
       ∀ k : Nat, r.data[k]! = if k = i.toInt.toNat then v else a.data[k]!; GoError.onPanic C ⦄ :=
   Triple.intro fun c => (Slice.set_panics a i v _ (GoError.onPanic C)).le_wp ⟨fun h _ e => ⟨h, e⟩, c⟩
 
-/-- `i` bytes of `src` from `anchor` on are in `d` at `di`, and the rest of it is `d0`. -/
-def copied (d d0 src : Slice UInt8) (di anchor i : Int64) : Prop := d.data.size = d0.data.size ∧ ∀ k : Nat, d.data[k]! =
-  if di.toInt ≤ k ∧ k < di.toInt + i.toInt then src.data[(anchor.toInt + k - di.toInt).toNat]! else d0.data[k]!
-/-- After `copy(dst[lo:top], src[anchor:anchor+n])`, from its parts, if there is room. -/
-theorem copied_of {d a part tail r src : Slice UInt8} {di lo top an n hi : Int64} (d0 : 0 ≤ di.toInt) (a0 : 0 ≤ an.toInt) (n0 : 0 ≤ n.toInt)
-    (e : hi.toInt = an.toInt + n.toInt) (l : lo.toInt = di.toInt) (room : di.toInt + n.toInt ≤ top.toInt)
-    (pz : (part.data.size : Int) = top.toInt - lo.toInt) (tz : (tail.data.size : Int) = hi.toInt - an.toInt)
-    (tv : ∀ k : Nat, k < tail.data.size → tail.data[k]! = src.data[an.toInt.toNat + k]!)
-    (pv : ∀ k : Nat, k < part.data.size → part.data[k]! = d.data[lo.toInt.toNat + k]!)
-    (rv : ∀ k : Nat, k < part.data.size → r.data[k]! = if k < tail.data.size then tail.data[k]! else part.data[k]!)
-    (av : ∀ k : Nat, a.data[k]! = if lo.toInt.toNat ≤ k ∧ k < top.toInt.toNat then r.data[k - lo.toInt.toNat]! else d.data[k]!)
-    (az : a.data.size = d.data.size) : copied a d src di an n := by
-  rw [l] at pz pv av
-  refine ⟨az, fun k => ?_⟩
-  rw [av]
-  by_cases c : di.toInt ≤ k ∧ k < di.toInt + n.toInt
-  · rw [ite_eq_left c, ite_eq_left (by omega), rv _ (by omega), ite_eq_left (by omega), tv _ (by omega)]; congr 1; omega
-  · rw [ite_eq_right c]
-    by_cases q : di.toInt.toNat ≤ k ∧ k < top.toInt.toNat
-    · rw [ite_eq_left q, rv _ (by omega), ite_eq_right (by omega), pv _ (by omega)]; congr 1; omega
-    · rw [ite_eq_right q]
 open Bridge (bytes bytes_len bytes_set)
 open Fmt (b nib)
 /-! What the steps of `encodeHC` do to go2lean's slices. -/

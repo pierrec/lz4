@@ -352,9 +352,6 @@ theorem i64 : (64 : Int64).toInt = 64 := rfl
 theorem z32 {x : Int32} : (x = 0) = (x.toInt = 0) := propext ⟨fun h => by rw [h]; rfl, fun h => Int32.toInt_inj.1 h⟩
 theorem e12 : ((1 : Int64) = 2) = False := by simp
 theorem e21 : ((2 : Int64) = 1) = False := by simp
-theorem sn_len' (h : (src.data.size : Int) ≤ 2147483647) : (src.len - 14).toInt = src.data.size - 14 := by
-  have L := len64 src
-  rw [sub64, L, i14] <;> rw [L, i14] <;> omega
 theorem written0 : written dst src 0 0 := ⟨Int.le_refl _, Int.le_refl _, Int.natCast_nonneg _, .nil⟩
 theorem ends_at (h : n.toInt = m.pos.toInt + m.mLen.toInt) (N : Nums src m) :
     (n - 2).toInt = m.pos.toInt + m.mLen.toInt - 2 ∧ (n - 3).toInt = m.pos.toInt + m.mLen.toInt - 3 := by
@@ -391,32 +388,6 @@ theorem short_cap' (p : bounded src.len r) (h : d0.len < r) (e : (d.data.size : 
 theorem short_cap0 (p : bounded (src.len - 0) r) (h : (d0.data.size : Int) < r.toInt) (e : (d.data.size : Int) = d0.data.size) : short d src :=
   short_cap' (by simpa using p) (lt64.2 (by rw [len64]; exact h)) e
 theorem zero_of {d src : Slice UInt8} (_p : bounded (src.len - 0) r) : valid d src 0 0 := valid_zero
-/-- After `copy(dst[di:], src[anchor:])`, from its parts. -/
-theorem block_copy {part tail r : Slice UInt8} (v : heads d src n an) (z : (src.data.size : Int) ≤ 2147483647) (z' : (d.data.size : Int) < 281474976710656)
-    (h : ¬ d.len < n + src.len - an) (n1 : 0 < n.toInt)
-    (pz : (part.data.size : Int) = d.len.toInt - n.toInt) (tz : (tail.data.size : Int) = src.len.toInt - an.toInt)
-    (hi : i.toInt = ((min part.data.size tail.data.size : Nat) : Int))
-    (pv : ∀ k : Nat, k < part.data.size → part.data[k]! = d.data[n.toInt.toNat + k]!)
-    (tv : ∀ k : Nat, k < tail.data.size → tail.data[k]! = src.data[an.toInt.toNat + k]!)
-    (rv : ∀ k : Nat, k < part.data.size → r.data[k]! = if k < tail.data.size then tail.data[k]! else part.data[k]!)
-    (av : ∀ k : Nat, a.data[k]! = if n.toInt.toNat ≤ k ∧ k < d.len.toInt.toNat then r.data[k - n.toInt.toNat]! else d.data[k]!)
-    (az : a.data.size = d.data.size) :
-    block a src (n + i) ∧ 0 < (n + i).toInt := by
-  have f := fits v (by omega) z' h; have ⟨s1, s2⟩ := heads_sizes v; have a0 := v.2.1
-  have L := len64 src; have D := len64 d
-  have l : (src.len - an).toInt = src.data.size - an.toInt := by rw [sub64, L] <;> rw [L] <;> omega
-  have hi : i.toInt = src.data.size - an.toInt := by omega
-  have e : (n + i).toInt = n.toInt + (src.data.size - an.toInt) := by rw [add64, hi] <;> rw [hi] <;> omega
-  have C := copied_of (n := src.len - an) (hi := src.len) (lo := n) (top := d.len) (by omega) a0 (by omega) (by omega) rfl (by omega) pz tz tv pv rv av az
-  refine ⟨⟨?_, by rw [e, az]; omega⟩, by omega⟩
-  rw [e, show (n.toInt + (src.data.size - an.toInt)).toNat = n.toInt.toNat + ((bytes src).length - an.toInt.toNat) by rw [bytes_len]; omega]
-  apply Bridge.headed_block v.2.2
-  rw [bytes_len]
-  refine Bridge.bytes_copied az (by omega) (by omega) fun k => ?_
-  rw [C.2, l]
-  by_cases c : n.toInt ≤ k ∧ (k : Int) < n.toInt + (src.data.size - an.toInt)
-  · rw [ite_eq_left c, ite_eq_left (by omega)]; congr 1; omega
-  · rw [ite_eq_right c, ite_eq_right (by omega)]
 end
 section
 variable {T : Type} [Inhabited T] [DecidableEq T] [GoInteger T] {t : hcTables T} {src : Slice UInt8} {a : Int64}

@@ -113,13 +113,6 @@ theorem entry (hw : w = 2 ∨ w = 4) (m : Mem) {T : Addr} (hT : T.toNat + w * 65
     (m.read (T + BitVec.ofNat 64 (w * i)) w).toNat = le (mm m) (T.toNat + w * i) w := by
   have : w * i + w ≤ w * 65536 := by rcases hw with rfl | rfl <;> omega
   exact mread (by rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show w * i < 2 ^ 64 by omega), Nat.mod_eq_of_lt (by omega)]) w
-/-- `Tabs.Ok` sees only the first 65,536 entries. -/
-theorem ok_congr {t t' : Tabs} {S a} (e1 : ∀ i, i < 65536 → t'.hash i = t.hash i) (e2 : ∀ i, i < 65536 → t'.chain i = t.chain i) (o : t.Ok S a) : t'.Ok S a :=
-  ⟨o.lt, fun i hi => by rw [e1 i hi]; exact o.hash i hi, fun p hp hl => by rw [e2 _ (Nat.mod_lt _ (by decide))]; exact o.chain p hp hl⟩
-
-theorem hashed_congr {src : List Lz4.Block.Byte} {t t' : Tabs} (e : ∀ i, i < 65536 → t'.hash i = t.hash i) (o : t.Hashed src) : t'.Hashed src := fun i hi => by
-  rw [e i hi]; exact o i hi
-
 theorem call_pre (hw : w = 2 ∨ w = 4) (e : HPre w v src hash chain seqs slen start si low sn longest depth room) {s : St}
     (ht : s.t = fun h => le (mm v.mem) (hash.toNat + w * h) w) (hu : s.u = fun h => le (mm v.mem) (chain.toNat + w * h) w) (hm : s.m = mm v.mem) :
     Pre (world ((tabsOf w v.mem hash chain).Hashed (bytes v.mem src slen)) w src hash chain seqs slen start si low sn longest depth room) (bytes v.mem src slen) s := by
@@ -128,8 +121,8 @@ theorem call_pre (hw : w = 2 ∨ w = 4) (e : HPre w v src hash chain seqs slen s
     by rw [bytes_length]; exact mx.2, e.d1, e.d2, e.lo, e.si', e.l3, by rw [bytes_length]; exact e.l5, e.r1, e.r2⟩, rfl, rfl, rfl, rfl, e.st, ?_, fun i hi => ?_⟩
   · obtain ⟨S, o⟩ := e.tabs
     rw [ht, hu]
-    exact ⟨S, ok_congr (t := tabsOf w v.mem hash chain) (fun i hi => (entry hw v.mem e.hhi hi).symm) (fun i hi => (entry hw v.mem e.chi hi).symm) o,
-      hashed_congr (t := tabsOf w v.mem hash chain) fun i hi => (entry hw v.mem e.hhi hi).symm⟩
+    exact ⟨S, Tabs.Ok.congr (t := tabsOf w v.mem hash chain) o (fun i hi => (entry hw v.mem e.hhi hi).symm) (fun i hi => (entry hw v.mem e.chi hi).symm),
+      fun o => Tabs.Hashed.congr (t := tabsOf w v.mem hash chain) o fun i hi => (entry hw v.mem e.hhi hi).symm⟩
   · rw [bytes_length] at hi; rw [hm, bytes_getD hi]; exact mm_at _ src i
 
 theorem call_done (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v src hash chain seqs slen start si low sn longest depth room) {u : St}
@@ -157,8 +150,8 @@ theorem call_done (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v
   refine ⟨⟨k, BitVec.eq_of_toNat_eq (by rw [r0, q1, BitVec.toNat_ofNat]; omega), ?_⟩, ⟨fun x h _ => ?_, sp, kept⟩⟩
   · rw [sq, r1]
     obtain ⟨h1, h2, h3, ⟨S, o⟩, h4, h5, h6, h7⟩ := h
-    exact ⟨h1, h2, h3, ⟨S, ok_congr (t := ⟨u.t, u.u⟩) (fun i hi => (entry hw t.mem hhi hi).trans (mr.tab .t i hi)) (fun i hi => (entry hw t.mem chi hi).trans (mr.tab .u i hi)) o⟩,
-      fun q => hashed_congr (t := ⟨u.t, u.u⟩) (fun i hi => (entry hw t.mem hhi hi).trans (mr.tab .t i hi)) (h4 q), h5, h6, h7⟩
+    exact ⟨h1, h2, h3, ⟨S, Tabs.Ok.congr (t := ⟨u.t, u.u⟩) o (fun i hi => (entry hw t.mem hhi hi).trans (mr.tab .t i hi)) (fun i hi => (entry hw t.mem chi hi).trans (mr.tab .u i hi))⟩,
+      fun q => Tabs.Hashed.congr (t := ⟨u.t, u.u⟩) (h4 q) (fun i hi => (entry hw t.mem hhi hi).trans (mr.tab .t i hi)), h5, h6, h7⟩
   · have f88 := fp_at (v := v) (off := 88) (by omega)
     have ew := e.wr
     have N {r : Region} (hr : r ∈ v.wr) (h1 : r.base.toNat ≤ x.toNat) (h2 : x.toNat < r.base.toNat + r.len) : False :=

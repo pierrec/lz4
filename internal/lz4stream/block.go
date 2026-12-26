@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 
 	"github.com/pierrec/lz4/v4/internal/lz4block"
 	"github.com/pierrec/lz4/v4/internal/lz4errors"
@@ -25,7 +26,7 @@ type Blocks struct {
 type asyncReader struct {
 	mu      sync.Mutex
 	err     error
-	data    chan []byte   // uncompressed blocks, in order
+	data    chan Buffer   // uncompressed blocks, in order
 	stopped chan struct{} // closed once the read loop no longer uses the source
 	frame   Frame         // copy of the frame: an abandoned reader must not touch the next frame's scratch space, flags, or checksum
 }
@@ -49,7 +50,40 @@ func (r *asyncReader) error() error {
 // returning buffers to the pool.
 func (r *asyncReader) drain() {
 	for buf := range r.data {
-		lz4block.Put(buf)
+		buf.Release()
+	}
+}
+
+// Buffer is an uncompressed block of a concurrent read.
+type Buffer struct {
+	Data   []byte
+	linked *linkedBuffer // that Data is in, or nil if Data is from a pool
+}
+
+// Release returns the buffer, whose data must no longer be used.
+func (b Buffer) Release() {
+	if b.linked != nil {
+		b.linked.release()
+	} else {
+		lz4block.Put(b.Data)
+	}
+}
+
+// linkedBuffer is a pooled buffer that several linked blocks are in.
+type linkedBuffer struct {
+	data []byte
+	refs atomic.Int32
+}
+
+func newLinkedBuffer() *linkedBuffer {
+	b := &linkedBuffer{data: lz4block.Index(lz4block.Block256Kb).GetLinked()}
+	b.refs.Store(1)
+	return b
+}
+
+func (b *linkedBuffer) release() {
+	if b.refs.Add(-1) == 0 {
+		lz4block.Put(b.data)
 	}
 }
 
@@ -158,7 +192,7 @@ func (b *Blocks) ErrorR() error {
 //
 // If not in concurrent mode, the uncompressed block is b.Block and the returned error
 // needs to be checked.
-func (b *Blocks) initR(f *Frame, num int, src io.Reader, dict []byte) (chan []byte, error) {
+func (b *Blocks) initR(f *Frame, num int, src io.Reader, dict []byte) (chan Buffer, error) {
 	size := f.BlockSizeIndex()
 	if num == 1 {
 		b.Blocks = nil
@@ -166,9 +200,12 @@ func (b *Blocks) initR(f *Frame, num int, src io.Reader, dict []byte) (chan []by
 		return nil, nil
 	}
 	b.Block = nil
+	if !f.Descriptor.Flags.BlockIndependence() && !f.isLegacy() {
+		return b.initLinkedR(f, src, dict), nil
+	}
 	blocks := make(chan chan []byte, num)
 	// data receives the uncompressed blocks.
-	data := make(chan []byte)
+	data := make(chan Buffer)
 	r := &asyncReader{data: data, stopped: make(chan struct{}), frame: *f}
 	r.frame.Blocks = Blocks{}
 	b.reader = r
@@ -252,12 +289,74 @@ func (b *Blocks) initR(f *Frame, num int, src io.Reader, dict []byte) (chan []by
 			if leg {
 				cum += uint32(len(buf))
 			}
-			data <- buf
+			data <- Buffer{Data: buf}
 			close(c)
 		}
 	}(f.isLegacy())
 	return data, nil
 }
+
+// initLinkedR is initR for linked blocks of a size that GetLinked has buffers
+// for. They need the output before them, so one goroutine decodes them all, but
+// another does the checksum while the caller uses the data.
+func (b *Blocks) initLinkedR(f *Frame, src io.Reader, dict []byte) chan Buffer {
+	size := f.BlockSizeIndex().Size()
+	ahead := (1 << 20) / size // blocks waiting in a channel
+	data := make(chan Buffer, ahead)
+	decoded := data
+	r := &asyncReader{data: data, stopped: make(chan struct{}), frame: *f}
+	r.frame.Blocks = Blocks{}
+	b.reader = r
+	f = &r.frame
+	sum := f.Descriptor.Flags.ContentChecksum()
+	if sum {
+		decoded = make(chan Buffer, ahead)
+		go func() {
+			defer close(data)
+			for buf := range decoded {
+				_, _ = f.checksum.Write(buf.Data)
+				data <- buf
+			}
+		}()
+	}
+	go func() {
+		defer close(decoded)
+		defer close(r.stopped)
+		block := NewFrameDataBlock(f)
+		defer block.Close(f)
+		// Blocks go one after another into out, up to end.
+		out := newLinkedBuffer()
+		defer func() { out.release() }()
+		end := copy(out.data, dict)
+		for r.error() == nil {
+			if _, err := block.Read(f, src, 0); err != nil {
+				r.fail(err)
+				return
+			}
+			window := out.data[max(0, end-linkedWindow):end]
+			if end+size > len(out.data) {
+				next := newLinkedBuffer()
+				end = copy(next.data, window)
+				out.release()
+				out, window = next, next.data[:end]
+			}
+			buf, err := block.Uncompress(f, out.data[end:end+size], window, false)
+			if err != nil {
+				r.fail(err)
+				return
+			}
+			end += len(buf)
+			f.size += uint64(len(buf))
+			out.refs.Add(1)
+			// Clipped, as an append must not reach what is decoded next.
+			decoded <- Buffer{buf[:len(buf):len(buf)], out}
+		}
+	}()
+	return data
+}
+
+// linkedWindow is how far back in the output a linked block can refer to.
+const linkedWindow = 64 << 10
 
 func NewFrameDataBlock(f *Frame) *FrameDataBlock {
 	return (*FrameDataBlock)(nil).init(f)

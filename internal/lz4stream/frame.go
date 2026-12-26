@@ -141,8 +141,9 @@ newFrame:
 }
 
 // InitR starts reading the frame's blocks. With num > 1, the blocks must be
-// independent, and each is decoded with dict, which must not change.
-func (f *Frame) InitR(src io.Reader, num int, dict []byte) (chan []byte, error) {
+// independent, or of a size that GetLinked has buffers for. They are decoded
+// with dict, which must not change.
+func (f *Frame) InitR(src io.Reader, num int, dict []byte) (chan Buffer, error) {
 	return f.Blocks.initR(f, num, src, dict)
 }
 

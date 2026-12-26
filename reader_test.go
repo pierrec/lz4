@@ -10,6 +10,7 @@ import (
 	"os"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -582,14 +583,68 @@ func TestReader_WriteToConcurrentRecyclesBlocks(t *testing.T) {
 	}
 }
 
-// A linked frame is read without concurrency, but those after it, in the same
-// source or after Reset, are read with it again.
-func TestReaderConcurrentAfterLinkedFrame(t *testing.T) {
-	linked := mustLoadFile("testdata/Mark.Twain-Tom.Sawyer_linked.txt.lz4")
-	raw, err := io.ReadAll(lz4.NewReader(bytes.NewReader(linked)))
-	if err != nil {
+// With concurrency, a Reader decodes linked blocks ahead. It still returns each
+// block without waiting for the next, reports each once, and does not return
+// from Reset while it uses the source.
+func TestReaderLinkedConcurrent(t *testing.T) {
+	_, data := linkedData(100000)
+	const block = 10000
+	frame := linkedFrame(t, bd64K, nil, data, block)
+	first := linkedFrame(t, bd64K, nil, data[:block], block)
+	src := &gatedSource{r: bytes.NewReader(frame), gateAt: int64(len(first) - 4), gate: make(chan struct{})}
+	var reported []int
+	zr := lz4.NewReader(src)
+	if err := zr.Apply(lz4.ConcurrencyOption(4), lz4.OnBlockDoneOption(func(n int) { reported = append(reported, n) })); err != nil {
 		t.Fatal(err)
 	}
+	buf := make([]byte, len(data))
+	if n, err := zr.Read(buf); n != block || err != nil {
+		t.Fatalf("Read = %d, %v with one block in the source; want %d", n, err, block)
+	}
+	for i := 0; !src.waiting.Load(); i++ {
+		if i == 500 {
+			t.Fatal("no read-ahead")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	reset := make(chan struct{})
+	go func() {
+		zr.Reset(bytes.NewReader(frame))
+		close(reset)
+	}()
+	select {
+	case <-reset:
+		t.Fatal("Reset returned while a read of the source was in progress")
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(src.gate)
+	<-reset
+
+	reported = nil
+	if n, err := io.ReadFull(zr, buf[:block/2]); err != nil {
+		t.Fatal(n, err)
+	}
+	var out bytes.Buffer
+	if _, err := zr.WriteTo(&out); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(append(buf[:block/2], out.Bytes()...), data) {
+		t.Fatal("output differs")
+	}
+	want := []int{block / 2, block / 2}
+	for n := block; n < len(data); n += block {
+		want = append(want, block)
+	}
+	if !slices.Equal(reported, want) {
+		t.Fatalf("reported blocks of %d; want %d", reported, want)
+	}
+}
+
+// Large linked blocks are read without concurrency, but the frames after them,
+// in the same source or after Reset, are read with it again.
+func TestReaderConcurrentAfterLinkedFrame(t *testing.T) {
+	_, raw := linkedData(400000)
+	linked := linkedFrame(t, bd4M, nil, raw, 100000)
 	const blocks = 4
 	frame := writeFrame(t, make([]byte, blocks*lz4.Block64Kb), lz4.BlockSizeOption(lz4.Block64Kb))
 	for _, reset := range []bool{false, true} {
@@ -970,8 +1025,11 @@ func TestReaderConcurrentResetMidStream(t *testing.T) {
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	compressed := buf.Bytes()
+	t.Run("independent", func(t *testing.T) { testResetMidStream(t, in, buf.Bytes()) })
+	t.Run("linked", func(t *testing.T) { testResetMidStream(t, in, linkedFrame(t, bd64K, nil, in, 64<<10)) })
+}
 
+func testResetMidStream(t *testing.T, in, compressed []byte) {
 	before := runtime.NumGoroutine()
 	zr := lz4.NewReader(nil)
 	if err := zr.Apply(lz4.ConcurrencyOption(4)); err != nil {

@@ -49,15 +49,16 @@ def compressBlockChunk.IsAsm : Prop := ∀ dst src tab inUse si stop di anchor w
       Lz4.Enc.vars t.mem d s c use dst.data.size src.data.size = Bridge.vars dst' src' (some tab') inUse'
 
 /-- **Trusted**: `hcNext16` is its machine code. Its callers give it pointers to the first elements of `src` and `seqs`, and the two tables of
-one `hcTables`. -/
+one `hcTables`. With `//lean:reads src`, its result does not say what `src` is after the call. So this says what the call returns only if `src`
+is as it was, which `hcNext16.contract` proves. -/
 def hcNext16.IsAsm : Prop := ∀ src hash chain seqs start si low sn longest depth room w, hash.data.size = 65536 → chain.data.size = 65536 →
   0 < src.data.size → src.data.size ≤ 2147483647 → 0 < seqs.data.size → seqs.data.size ≤ 64 →
   ∃ v u s h q, Lz4.Hc.Vars.At 2 v s h q src.data.size seqs.data.size ∧ Lz4.HC.Ran 2 v u ∧
     Lz4.Hc.vars 2 v.mem s h (h + BitVec.ofNat 64 (2 * 65536)) q src.data.size seqs.data.size = HcGo.vars src (some hash) (some chain) (seqs.data.toList.map triple) ∧
     v.word 32 = start.toBitVec ∧ v.word 40 = si.toBitVec ∧ v.word 48 = low.toBitVec ∧ v.word 56 = sn.toBitVec ∧
     v.word 64 = longest.toBitVec ∧ v.word 72 = depth.toBitVec ∧ v.word 80 = room.toBitVec ∧
-    ∃ src' hash' chain' seqs', hcNext16 src (some hash) (some chain) seqs start si low sn longest depth room w =
-        .ok ((.ofBitVec (u.word 88), .ofBitVec (u.word 96), src', some hash', some chain', seqs'), w) ∧
+    ∃ src' hash' chain' seqs', (src' = src → hcNext16 src (some hash) (some chain) seqs start si low sn longest depth room w =
+        .ok ((.ofBitVec (u.word 88), .ofBitVec (u.word 96), some hash', some chain', seqs'), w)) ∧
       Lz4.Hc.vars 2 u.mem s h (h + BitVec.ofNat 64 (2 * 65536)) q src.data.size seqs.data.size = HcGo.vars src' (some hash') (some chain') (seqs'.data.toList.map triple)
 
 /-- **Trusted**: `hcNext32` is its machine code. Its callers give it the same as `hcNext16`. -/
@@ -67,8 +68,8 @@ def hcNext32.IsAsm : Prop := ∀ src hash chain seqs start si low sn longest dep
     Lz4.Hc.vars 4 v.mem s h (h + BitVec.ofNat 64 (4 * 65536)) q src.data.size seqs.data.size = HcGo.vars src (some hash) (some chain) (seqs.data.toList.map triple) ∧
     v.word 32 = start.toBitVec ∧ v.word 40 = si.toBitVec ∧ v.word 48 = low.toBitVec ∧ v.word 56 = sn.toBitVec ∧
     v.word 64 = longest.toBitVec ∧ v.word 72 = depth.toBitVec ∧ v.word 80 = room.toBitVec ∧
-    ∃ src' hash' chain' seqs', hcNext32 src (some hash) (some chain) seqs start si low sn longest depth room w =
-        .ok ((.ofBitVec (u.word 88), .ofBitVec (u.word 96), src', some hash', some chain', seqs'), w) ∧
+    ∃ src' hash' chain' seqs', (src' = src → hcNext32 src (some hash) (some chain) seqs start si low sn longest depth room w =
+        .ok ((.ofBitVec (u.word 88), .ofBitVec (u.word 96), some hash', some chain', seqs'), w)) ∧
       Lz4.Hc.vars 4 u.mem s h (h + BitVec.ofNat 64 (4 * 65536)) q src.data.size seqs.data.size = HcGo.vars src' (some hash') (some chain') (seqs'.data.toList.map triple)
 
 theorem io_triple {α : Type} {x : GoIO α} {P : Prop} {Q : α → Prop} (h : P → ∀ w, ∃ r, x w = .ok (r, w) ∧ Q r) : ⦃ fun _ => P ⦄ x ⦃ fun r _ => Q r ⦄ := by
@@ -113,7 +114,6 @@ theorem hcNext16.contract (h : hcNext16.IsAsm) : hcNext16.spec := by
   simp only [HcGo.vars, L, List.length_map, Array.length_toList] at m m' r1
   obtain ⟨v, u, s, k, q, at_, ran, e1, a1, a2, a3, a4, a5, a6, a7, src', tab', ch', seqs', e, f1⟩ := h src tab ch seqs start si low sn longest depth room w z1 z2
     (by omega) (by split at m <;> omega) (by omega) (Int.ofNat_le.1 r)
-  refine ⟨_, e, ?_⟩
   have b0 : start.toInt = (v.word 32).toInt := by rw [a1]; rfl
   have b1 : si.toInt = (v.word 40).toInt := by rw [a2]; rfl
   have b2 : low.toInt = (v.word 48).toInt := by rw [a3]; rfl
@@ -129,7 +129,8 @@ theorem hcNext16.contract (h : hcNext16.IsAsm) : hcNext16.spec := by
     cases ran with
     | amd64_16 n => exact n _ (Lz4.AMD64.HC.hcNext16_go _ _ _ _ _ _ at_ ok)
     | arm64_16 n => exact n _ (Lz4.ARM64.HC.hcNext16_go _ _ _ _ _ _ at_ ok)
-  exact ⟨⟨tab', ch', rfl, rfl, by simpa [HcGo.vars, z1] using N.hash, by simpa [HcGo.vars, z2] using N.chain⟩, N⟩
+  obtain rfl : src' = src := Bridge.bytes_inj N.1
+  exact ⟨_, e rfl, ⟨tab', ch', rfl, rfl, by simpa [HcGo.vars, z1] using N.hash, by simpa [HcGo.vars, z2] using N.chain⟩, N⟩
 
 theorem hcNext32.contract (h : hcNext32.IsAsm) : hcNext32.spec := by
   refine fun src hash chain seqs start si low sn longest depth room => io_triple fun ⟨⟨⟨tab, ch, e1, e2, z1, z2⟩, ok⟩, r⟩ w => ?_
@@ -139,7 +140,6 @@ theorem hcNext32.contract (h : hcNext32.IsAsm) : hcNext32.spec := by
   simp only [HcGo.vars, L, List.length_map, Array.length_toList] at m m' r1
   obtain ⟨v, u, s, k, q, at_, ran, e1, a1, a2, a3, a4, a5, a6, a7, src', tab', ch', seqs', e, f1⟩ := h src tab ch seqs start si low sn longest depth room w z1 z2
     (by omega) (by split at m <;> omega) (by omega) (Int.ofNat_le.1 r)
-  refine ⟨_, e, ?_⟩
   have b0 : start.toInt = (v.word 32).toInt := by rw [a1]; rfl
   have b1 : si.toInt = (v.word 40).toInt := by rw [a2]; rfl
   have b2 : low.toInt = (v.word 48).toInt := by rw [a3]; rfl
@@ -155,6 +155,7 @@ theorem hcNext32.contract (h : hcNext32.IsAsm) : hcNext32.spec := by
     cases ran with
     | amd64_32 n => exact n _ (Lz4.AMD64.HC.hcNext32_go _ _ _ _ _ _ at_ ok)
     | arm64_32 n => exact n _ (Lz4.ARM64.HC.hcNext32_go _ _ _ _ _ _ at_ ok)
-  exact ⟨⟨tab', ch', rfl, rfl, by simpa [HcGo.vars, z1] using N.hash, by simpa [HcGo.vars, z2] using N.chain⟩, N⟩
+  obtain rfl : src' = src := Bridge.bytes_inj N.1
+  exact ⟨_, e rfl, ⟨tab', ch', rfl, rfl, by simpa [HcGo.vars, z1] using N.hash, by simpa [HcGo.vars, z2] using N.chain⟩, N⟩
 
 end internal.lz4block

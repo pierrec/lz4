@@ -671,8 +671,7 @@ func CompressBlockHC(src, dst []byte, depth CompressionLevel) (int, error) {
 }
 
 //lean:requires readyHC(c) && len(src) < 281474976710656 && len(dst) < 281474976710656
-//lean:ensures len(dst) == len(old(dst)) && len(src) == len(old(src)) && readyHC(c) && keepsDictHC(c, old(c))
-//lean:ensures result1 == nil || len(src) > 2147483647 ==> same(src, old(src))
+//lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && readyHC(c) && keepsDictHC(c, old(c))
 //lean:ensures result0 >= 0 && (result1 != nil ==> result0 == 0)
 //lean:ensures result1 == nil && result0 > 0 ==> block(dst, src, result0)
 //lean:ensures result1 == nil && result0 <= 0 ==> short(dst, src)
@@ -710,9 +709,9 @@ func (c *CompressorHC) CompressBlock(src, dst []byte, depth CompressionLevel) (i
 // longer sources should not pay for its buffer.
 //
 //lean:requires empty(t) && wide(t, src) && len(src) <= 768 && len(dst) < 281474976710656
-//lean:ensures len(dst) == len(old(dst)) && len(src) == len(old(src)) && usable(t)
+//lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && usable(t)
 //lean:ensures result0 >= 0 && (result1 != nil ==> result0 == 0)
-//lean:ensures result1 == nil ==> same(src, old(src)) && empty(t)
+//lean:ensures result1 == nil ==> empty(t)
 //lean:ensures result1 == nil && result0 > 0 ==> block(dst, src, result0)
 //lean:ensures result1 != nil || result0 <= 0 ==> short(dst, src)
 //go:noinline
@@ -753,9 +752,9 @@ func (t *hcTables[T]) longer(src []byte, seqs []hcSeq, from, si, low, sn, longes
 // register in the loop.
 //
 //lean:requires sound(t, src, 0) && wide(t, src) && len(src) <= 2147483647 && len(dst) < 281474976710656
-//lean:ensures len(dst) == len(old(dst)) && len(src) == len(old(src)) && usable(t)
+//lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && usable(t)
 //lean:ensures size >= 0 && (err != nil ==> size == 0)
-//lean:ensures err == nil ==> same(src, old(src)) && placed(t, src, 0)
+//lean:ensures err == nil ==> placed(t, src, 0)
 //lean:ensures err == nil && size > 0 ==> block(dst, src, size)
 //lean:ensures err != nil || size <= 0 ==> short(dst, src)
 func compressBlockHC[T hcPosition](t *hcTables[T], src, dst []byte, level CompressionLevel) (size int, err error) {

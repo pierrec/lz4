@@ -29,8 +29,7 @@ The Go functions that call the assembly are proved from those contracts, as they
 
 Each also says that no panic leaves the function, that it returns, that it gives each call of the assembly what its contract asks for,
 that the length it returns is not negative, and is 0 with an error, and that `src`, the dictionary and the compressor's fields for one
-are as they were. What is not proved is that `src` is as it was after HC fails on a short `dst`, only that its length is: that can end in a
-panic, which HC recovers from, and go2lean's model forgets what a slice holds after one.
+are as they were, also when it recovers from a panic.
 
 [go2lean](https://github.com/kitproj/go2lean) makes a model in Lean of the Go code, and `check.py` has it make a new one on each run, so
 the proofs are about the code as it is now. The contracts are the comments that start with `//lean:`. The Go compiler takes them
@@ -52,9 +51,9 @@ what they mean, so these are the parts to read:
   `decodeBlock.IsAsm`, `compressBlockChunk.IsAsm`, `hcNext16.IsAsm` and `hcNext32.IsAsm`, in `Lz4/Go/Trusted.lean`. They say what Go's
   values are in memory with `bytes` and `vars` in `Lz4/Go/Bridge.lean`, `vars` in `Lz4/Go/HCBridge.lean`, and `Enc.vars` and `Hc.vars` in
   `Lz4/Go/Call.lean`. The last two get pointers to the first elements of slices, as their `//lean:slice` lines say. From these,
-  `Trusted.lean` proves the contracts of the Go functions marked `//lean:trusted`, which go2lean takes for axioms. So nobody has to
-  compare those contracts with what is proved of the assembly, or read the contracts between the two, in `Lz4/Spec/Go.lean`,
-  `Lz4/Spec/HC.lean` and the rest of `Lz4/Contract.lean`.
+  `Trusted.lean` proves the contracts of the Go functions marked `//lean:trusted`, which go2lean takes for axioms, and what their
+  `//lean:reads` lines say, that a call leaves `src` as it was. So nobody has to compare those comments with what is proved of the
+  assembly, or read the contracts between the two, in `Lz4/Spec/Go.lean`, `Lz4/Spec/HC.lean` and the rest of `Lz4/Contract.lean`.
 - Where a call finds Go's values: `FPre` in `Lz4/Contract.lean`, `Vars.At` in `Lz4/Go/Call.lean`, and `call` in each `Vg.lean`, which has an
   architecture's stack frame and arguments. They assume that no memory the function writes overlaps anything else that it is given, so
   `dst` overlaps neither `src` nor the dictionary, that one load may read from both if `dst` comes right after the dictionary, and

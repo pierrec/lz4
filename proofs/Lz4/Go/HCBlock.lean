@@ -50,45 +50,77 @@ theorem short_out {d s : Slice UInt8} {n an : Int64} (v : valid d s n an) (n0 : 
   short_valid v (le64.2 (by rw [len64]; omega))
 theorem short_out_run {d s : Slice UInt8} {n an l : Int64} (v : run d s n an l) (h : ¬ (0 ≤ n.toInt ∧ n.toInt < d.data.size)) : short d s :=
   short_run v (le64.2 (by rw [len64]; have := v.1; omega))
+theorem e02 : ((0 : Int64) = 2) = False := by decide
 macro "norm" : tactic => `(tactic| (
-  all_goals (try simp only [i0, i1, i2, i3, i14, i64, e12, e21, z32, lt64, le64, Bool.false_eq_true, not_true_eq_false, not_false_eq_true, false_implies, true_implies, implies_true, true_and, and_true,
+  all_goals (try simp only [e02, and_false, false_or, or_false, i0, i1, i2, i3, i14, i64, e12, e21, z32, lt64, le64, Bool.false_eq_true, not_true_eq_false, not_false_eq_true, false_implies, true_implies, implies_true, true_and, and_true,
       true_or, or_true, Slice.toInt_len, Slice.size, reduceCtorEq, eq_self, ite_true, ite_false, conv_int32_int64, cast_nat, decide_eq_true_eq, Bool.and_eq_true] at *)))
-theorem usable_start {T : Type} [Inhabited T] [DecidableEq T] [GoInteger T] {t : hcTables T} (h : usable (some t)) : t.start = 0 := Int64.toInt_inj.1 h.2.2.2.1
 theorem e10 : ((1 : Int64) = 0) = False := by decide
 theorem e01 : ((0 : Int64) = 1) = False := by decide
+/-! `vcgen +jp` proves the code after an `if` once, not once for each branch. Its goals then have a disjunction of what the branches did.
+These lemmas give what the rest of the proof needs from it, without a goal for each branch. -/
+section
+variable {T : Type} [Inhabited T] [DecidableEq T] [GoInteger T] {t : hcTables T} {t' : Option (hcTables T)} {src dst d d' : Slice UInt8} {i n n' an skip : Int64} {A : Prop}
+  {B C : Int64 → Slice hcSeq → Go2Lean.World → Prop}
+/-- At `lastLiterals`, on each way there. -/
+theorem at_last (g : sound (some t) src 0) (z : (src.data.size : Int) ≤ 2147483647)
+    (h : (skip = 0 ∧ ∃ (t_1 : Option (hcTables T)) (dst_1 : Slice UInt8) (si di anchor credit : Int64) (seqs : Slice hcSeq) (jump start : Int64) (s : Go2Lean.World),
+        ((jump = 0 → (dst_1.data.size : Int) = dst.data.size ∧ ((seqs.data.size : Int) = 64 ∧ si.toInt = anchor.toInt) ∧
+              ((written dst_1 src di anchor ∧ sound t_1 src start) ∧ start.toInt ≤ anchor.toInt) ∧ start.toInt ≤ (src.len - 14).toInt) ∧
+          (jump = 0 ∨ jump = 1) ∧ (jump = 0 → ¬ si < src.len - 14) ∧
+          (jump = 1 → (((dst_1.data.size : Int) = dst.data.size ∧ written dst_1 src di anchor) ∧ usable t_1) ∧ placed t_1 src 0)) ∧
+        (jump = 1 ∧ t' = t_1 ∧ d = dst_1 ∧ i = si ∧ n = di ∧ an = anchor ∧ B credit seqs s ∨
+          ¬ jump = 1 ∧ t' = t_1 ∧ d = dst_1 ∧ i = si ∧ n = di ∧ an = anchor ∧ C credit seqs s)) ∨
+      ¬ skip = 0 ∧ t' = some t ∧ d = dst ∧ i = 0 ∧ A) (a : A → n = 0 ∧ an = 0) :
+    (d.data.size : Int) = dst.data.size ∧ written d src n an ∧ usable t' ∧ placed t' src 0 := by
+  rcases h with ⟨_, t_1, dst_1, si, di, anchor, credit, seqs, jump, start, s, ⟨h0, j, _, h1⟩, e⟩ | ⟨_, rfl, rfl, _, h⟩
+  · have ⟨e1, e2, e3, e4⟩ : t' = t_1 ∧ d = dst_1 ∧ n = di ∧ an = anchor := by
+      rcases e with ⟨_, a, b, _, c, d, _⟩ | ⟨_, a, b, _, c, d, _⟩ <;> exact ⟨a, b, c, d⟩
+    subst e1 e2 e3 e4
+    rcases j with j | j
+    · have ⟨a, _, ⟨⟨b, c⟩, _⟩, l⟩ := h0 j
+      have S := sn_len (Int.lt_of_le_of_lt z (by decide))
+      exact ⟨a, b, sound_usable c, sound_placed c (.inr (by omega))⟩
+    · have ⟨⟨⟨a, b⟩, c⟩, l⟩ := h1 j; exact ⟨a, b, c, l⟩
+  · obtain ⟨rfl, rfl⟩ := a h; exact ⟨rfl, written0, sound_usable g, sound_placed g (.inl rfl)⟩
+/-- After the length of the last literals, on each way there. -/
+theorem at_heads {D : Int64 → Go2Lean.World → Prop} {X : Slice UInt8 → Prop} (v : valid d src n an) (n0 : 0 ≤ n.toInt) (z : (src.data.size : Int) ≤ 2147483647) (z' : (dst.data.size : Int) < 281474976710656)
+    (e : (d.data.size : Int) = dst.data.size)
+    (h : (src.len - an < 15 ∧ (0 ≤ n.toInt ∧ n.toInt < d.data.size) ∧
+          ∃ x : Slice UInt8, (x.data.size = d.data.size ∧ ∀ k : Nat, x.data[k]! = if k = n.toInt.toNat then conv ((src.len - an) <<< 4) else d.data[k]!) ∧ d' = x ∧ n' = n ∧ A) ∨
+        ¬ src.len - an < 15 ∧ (0 ≤ n.toInt ∧ n.toInt < d.data.size) ∧
+          ∃ x : Slice UInt8, X x ∧ ∃ (dst_1 : Slice UInt8) (di lLen : Int64) (s : Go2Lean.World), ((dst_1.data.size : Int) = dst.data.size ∧ run dst_1 src di an lLen ∧ ¬ 255 ≤ lLen) ∧
+            (0 ≤ di.toInt ∧ di.toInt < dst_1.data.size) ∧
+            ∃ x : Slice UInt8, (x.data.size = dst_1.data.size ∧ ∀ k : Nat, x.data[k]! = if k = di.toInt.toNat then conv lLen else dst_1.data[k]!) ∧ d' = x ∧ n' = di ∧ D lLen s) :
+    heads d' src (n' + 1) an ∧ 0 < (n' + 1).toInt ∧ (d'.data.size : Int) = dst.data.size := by
+  rcases h with ⟨l, ⟨_, b⟩, x, ⟨a, c⟩, rfl, rfl, _⟩ | ⟨_, _, _, _, dst_1, di, lLen, _, ⟨a, r, l⟩, ⟨_, b⟩, x, ⟨a', c⟩, rfl, rfl, _⟩
+  · exact ⟨heads_small v n0 (by omega) (by omega) l (room' b) c a, succ_pos n0 (room' b) (by omega), by omega⟩
+  · exact ⟨heads_run r (by omega) (fun c => l c.1) (room' b) c a', succ_pos r.1 (room' b) (by omega), by omega⟩
+end
 theorem compressBlockHC.correct : compressBlockHC.spec := by
   intro T _ _ _ _ t src dst level
-  vcgen [compressBlockHC, -Slice.set_spec, Slice.set_panics]
+  vcgen +jp [compressBlockHC, -Slice.set_spec, Slice.set_panics]
   each
     all_goals go_zeta
     all_goals (try with_reducible assumption)
     all_goals (try dsimp only at *)
-    all_goals (try intros)
     all_goals (try (exfalso; exact panicked ⟪¬ _ = none ∧ (_ ↔ _ ∧ ¬ true = true)⟫ ⟪Option.getD _ default = none⟫))
     all_goals (try (exfalso; exact panicked ⟪¬ _ = none ∧ (_ ↔ _ ∧ ¬ true = true)⟫ (⟪Option.getD _ default = none ∧ _⟫).1))
     all_goals (try simp only [Lean.Order.meet_apply, Lean.Order.meet_prop_eq_and, ev_to, ev_below,
         same, Option.some.injEq, reduceCtorEq, eq_self, Bool.false_eq_true, not_true_eq_false, not_false_eq_true, false_implies, true_implies, implies_true, true_and, and_true,
         Slice.lost_data_size, decide_eq_true_eq, Bool.and_eq_true, cast_nat] at *)
-    all_goals (try intros)
     all_goals split_ands
     all_goals (try (have E := ⟪¬ Option.getD _ default = none ∨ _⟫; rcases E with E | E))
     all_goals (try have E := ⟪¬ Option.getD _ default = none⟫)
     all_goals (try (exfalso; have h := ⟪Option.getD _ default = none ↔ _⟫; exact E (h.2 rfl)))
     all_goals (try subst_vars)
-    -- Whether a `goto matched` led here.
-    all_goals (try (have J := ⟪(_ : Int64) = 0 ∨ (_ : Int64) = 1⟫; rcases J with J | J <;> subst J))
-    all_goals (try exact absurd rfl ⟪¬ (1 : Int64) = 1⟫)
-    all_goals (try exact absurd rfl ⟪¬ (0 : Int64) = 0⟫)
     all_goals (try simp only [eq_self, e10, e01, false_implies, true_implies, true_and, and_true] at *)
     all_goals split_ands
-    all_goals (try subst_vars)
     all_goals (try (have Z := start_of ⟪sound (some _) _ 0⟫; simp only [Z] at *))
     all_goals (try (have Z' := start_of ⟪sound (some _) _ _⟫; simp only [Z'] at *))
-    all_goals (try (have Z'' := usable_start ⟪usable (some _)⟫; simp only [Z''] at *))
+    all_goals (try have L := at_last ⟪sound (some _) _ 0⟫ ⟪_⟫ ⟪_⟫ (by first | exact fun h => ⟨h.1, h.2.1⟩ | exact fun h => ⟨rfl, h.1⟩))
+    all_goals split_ands
     all_goals (try with_reducible assumption)
-    all_goals (try with_reducible rfl)
     all_goals (try exact (⟪usable _⟫).1)
-    all_goals (try exact sound_usable ⟪sound _ _ _⟫)
     all_goals (try exact usable_lost ⟪sound _ _ _⟫ (Slice.lost_data_size ..) (Slice.lost_data_size ..))
     all_goals (try (exfalso; exact absurd ⟪0 < Int64.toInt 0⟫ (by decide)))
     -- The last literals.
@@ -97,11 +129,8 @@ theorem compressBlockHC.correct : compressBlockHC.spec := by
       | (have W := written_valid ⟪written _ _ _ _⟫; have V := W.1; have N := W.2)
       | (have V := zero_of (d := dst) ⟪bounded _ _⟫; have N : 0 ≤ (0 : Int64).toInt := by decide)
       | skip)
+    all_goals (try (have H := at_heads V N ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫; have P := H.2.1; have e := H.2.2; have H := H.1))
     all_goals (try have R := ⟪run _ _ _ _ _⟫)
-    all_goals (first
-      | (have H := heads_run R (by omega) (fun c => ⟪¬ (255 : Int64) ≤ _⟫ c.1) (room' ⟪_⟫) ⟪_⟫ ⟪_⟫; have P := succ_pos R.1 (room' ⟪_⟫) (by omega))
-      | (have H := heads_small V N (by omega) (by omega) ⟪_ < (15 : Int64)⟫ (room' ⟪_⟫) ⟪_⟫ ⟪_⟫; have P := succ_pos N (room' ⟪_⟫) (by omega))
-      | skip)
     all_goals (try have O := heads_bounds H (by omega) (by omega))
     all_goals (try have B := block_copy H (Int.lt_of_le_of_lt z (by decide)) (by omega) ⟪¬ _ < _⟫ P (.inr rfl) ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫)
     all_goals (try with_reducible first
@@ -115,8 +144,6 @@ theorem compressBlockHC.correct : compressBlockHC.spec := by
     all_goals (try omega)
     all_goals (try with_reducible exact ⟨by omega, run_next R (lt64.2 (by rw [len64]; assumption)) ⟪_⟫ (by omega) ⟪_⟫ ⟪_⟫⟩)
     all_goals (try with_reducible exact ⟨by omega, run_first V N (room' ⟪_⟫) ⟪_⟫ (by omega) (by omega) ⟪_⟫ ⟪_⟫⟩)
-    all_goals (try with_reducible exact ⟨⟨by omega, rfl⟩, run_next R (lt64.2 (by rw [len64]; assumption)) ⟪_⟫ (by omega) ⟪_⟫ ⟪_⟫⟩)
-    all_goals (try with_reducible exact ⟨⟨by omega, rfl⟩, run_first V N (room' ⟪_⟫) ⟪_⟫ (by omega) (by omega) ⟪_⟫ ⟪_⟫⟩)
     all_goals (try (exact left_down ⟪(255 : Int64) ≤ _⟫; done))
     -- The matches.
     norm
@@ -124,14 +151,11 @@ theorem compressBlockHC.correct : compressBlockHC.spec := by
     all_goals (try (have L := ⟪(_ : Int64) = 1 ∨ (_ : Int64) = 2⟫; rcases L with L | L <;> subst L))
     norm
     all_goals (try with_reducible exact short_cap0 ⟪bounded _ _⟫ ⟪((Slice.data (α := UInt8) dst).size : Int) < _⟫ (by omega))
-    all_goals (try intros)
     all_goals (repeat' with_reducible apply And.intro)
     all_goals split_ands
     all_goals mp_all
-    all_goals split_ands
     all_goals (try subst_vars)
     all_goals (try with_reducible assumption)
-    all_goals (try with_reducible rfl)
     all_goals (try have S := sn_len (Int.lt_of_le_of_lt ⟪((Slice.data (α := UInt8) _).size : Int) ≤ 2147483647⟫ (by decide)))
     all_goals (try omega)
     all_goals (try (have W := two_nums ⟪atSearch2 _ _ _ _ _⟫; have N1 := W.2.1; have W0 := W.1.all; have W1 := W.2.1.all))
@@ -145,7 +169,6 @@ theorem compressBlockHC.correct : compressBlockHC.spec := by
     all_goals (try have V0 := written_an ⟪written _ _ _ _⟫)
     all_goals split_ands
     all_goals (try omega)
-    all_goals (try with_reducible assumption)
     all_goals (try with_reducible first
       | exact written0
       | exact Int.le_refl _
@@ -156,6 +179,8 @@ theorem compressBlockHC.correct : compressBlockHC.spec := by
       | (refine todo_two ?_ NU (by omega) T.n (by omega) _; assumption))
     all_goals (try have Z := ⟪((Slice.data (α := UInt8) _).size : Int) ≤ 2147483647⟫)
     all_goals (try have F := ⟪found _ _ (conv _) (conv _) _⟫)
+    -- What an `if` before a `goto` left in `m0`, `m1` or `m2`.
+    all_goals (try (have C := ⟪_ ∧ _ ∨ _ ∧ (_ : hcSeq) = _⟫; rcases C with ⟨C, e⟩ | ⟨C, e⟩ <;> (try rcases e with ⟨e, C'⟩ | ⟨e, C'⟩) <;> subst_vars))
     all_goals (try first
       | exact T.left Z F ⟪_⟫
       | exact T.on Z F ⟪_⟫ (by omega) (by omega) ⟪_⟫ En

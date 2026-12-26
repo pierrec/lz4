@@ -130,7 +130,8 @@ README describes the package itself.
   a proof, or adds an assembly function that has none: run
   `proofs/check/check.py` and repair the proof, as `proofs/README.md` says.
   All that has to be trusted is in the files that it lists under "What to
-  trust", such as those in `proofs/Lz4/TCB`. Never weaken one of them to make a proof
+  trust", such as those in `proofs/Lz4/TCB`; `check.py` fails if a statement
+  needs a definition from elsewhere. Never weaken one of them to make a proof
   pass; say so in the PR if one has to change.
 - Each assembly routine has a pure-Go equivalent, and a fuzzer checks it
   against that: `FuzzDecodeBlockDifferential` for `decodeBlockGo`,

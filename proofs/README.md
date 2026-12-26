@@ -40,7 +40,8 @@ A proof is worth no more than the statement it proves. Lean checks everything bu
 these files. A change to any other needs no review of its correctness beyond a passing `check.py`, unless it adds a `notation`, a `macro` or
 a coercion for terms: `TCB/Asm.lean` and `check/Statements.lean` import proofs, so those could change how they read.
 
-- `check/`, which says what is proved. `check/Statements.lean` has the statements in full. `check.py` compares the proved listings byte for byte with the machine code that Go links for
+- `check/`, which says what is proved. `check/Statements.lean` has the statements in full, and fails if one of them says something with a
+  definition that is not in the next two. `check.py` compares the proved listings byte for byte with the machine code that Go links for
   Linux, in Verified Garbage's encoding of each instruction. Go's assembler spells two x86-64 instructions in another way, which
   `spellings` in `check/match.py` has. `check.py` refuses conditions and macros in the assembly, and checks that all other amd64 and
   arm64 systems build the same files, Go files included. It does not compare what a plugin or a Go shared library links, which has

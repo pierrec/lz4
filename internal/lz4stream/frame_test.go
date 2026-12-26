@@ -80,6 +80,9 @@ func TestFrameDataBlock(t *testing.T) {
 		{strings.Repeat(sample, 5000), lz4block.Block1Mb},
 		{strings.Repeat(sample, 23000), lz4block.Block1Mb},
 		{strings.Repeat(sample, 93000), lz4block.Block4Mb},
+		{strings.Repeat("a", 100), lz4block.Block4Mb},
+		{strings.Repeat("a", 1<<20), lz4block.Block4Mb},
+		{strings.Repeat("a", 4<<20), lz4block.Block4Mb},
 	} {
 		label := fmt.Sprintf("%s (%d)", tc.data[:min(len(tc.data), 10)], len(tc.data))
 		t.Run(label, func(t *testing.T) {
@@ -98,7 +101,7 @@ func TestFrameDataBlock(t *testing.T) {
 			if _, err := block.Read(f, zbuf, 0); err != nil {
 				t.Fatal(err)
 			}
-			buf := make([]byte, size)
+			buf := make([]byte, block.MaxLen(f))
 			buf, err := block.Uncompress(f, buf, nil, false)
 			if err != nil {
 				t.Fatal(err)
@@ -127,6 +130,7 @@ func TestBlocksReuseBlockAcrossReset(t *testing.T) {
 			} else {
 				f.InitW(&bytes.Buffer{}, 1, false)
 			}
+			f.Blocks.Block.Compress(f, []byte("a block"), lz4block.Fast)
 		}
 		init()
 		block := f.Blocks.Block

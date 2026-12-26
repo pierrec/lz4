@@ -65,8 +65,13 @@ func (b BlockSizeIndex) IsValid() bool {
 	return false
 }
 
-// Size returns the block size of a valid index.
-func (b BlockSizeIndex) Size() int { return 1 << (8 + 2*b) }
+// Size returns the block size of a valid index, or of Block8Mb's.
+func (b BlockSizeIndex) Size() int {
+	if b == 3 {
+		return int(Block8Mb)
+	}
+	return 1 << (8 + 2*b)
+}
 
 func (b BlockSizeIndex) Get() []byte {
 	switch b {
@@ -83,6 +88,17 @@ func (b BlockSizeIndex) Get() []byte {
 	default:
 		panic(fmt.Errorf("invalid block index %d", b))
 	}
+}
+
+// GetFor returns a buffer for the first n bytes of a block of size b, which may
+// be one for smaller blocks.
+func (b BlockSizeIndex) GetFor(n int) []byte {
+	for s := BlockSizeIndex(4); s < b; s++ {
+		if n <= s.Size() {
+			return s.Get()
+		}
+	}
+	return b.Get()
 }
 
 // HasLinked reports whether GetLinked has buffers for blocks of size b. Larger

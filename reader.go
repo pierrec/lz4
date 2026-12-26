@@ -37,17 +37,14 @@ type Reader struct {
 	num        int                   // concurrency level
 	frameNum   int                   // num for the current frame: 1 if its blocks are linked, and large
 	frame      *lz4stream.Frame      // frame being read
-	data       []byte                // the current block
-	buf        lz4stream.Buffer      // that data is in
+	buf        lz4stream.Buffer      // what the last block is in, or its window
+	end, left  int                   // where that block ends in buf.Data, and how much before it is unread
 	reads      chan lz4stream.Buffer // pending data
-	idx        int                   // size of pending data
 	handler    func(int)
 	cum        uint32
-	dict       []byte // what the next linked block can refer to; see slideWindow
-	linked     []byte // if not nil, linked blocks are decoded into it; see readLinked
-	end        int    // where the last one ends in linked
-	presetDict []byte // at most winSize bytes, never modified
 	dictID     uint32 // from DictionaryIDOption, or 0
+	dict       []byte // what the next linked block can refer to; see slideWindow
+	presetDict []byte // at most winSize bytes, never modified
 }
 
 func (*Reader) private() {}
@@ -113,20 +110,16 @@ func (r *Reader) init() error {
 		return err
 	}
 	r.reads = data
-	r.idx = 0
 	r.cum = 0
 	switch {
 	case r.frameNum > 1:
 	case linked && size.HasLinked():
 		// The window starts as a copy of the preset dictionary: reading
 		// linked blocks overwrites it.
-		r.linked = size.GetLinked()
-		r.buf.Data = r.linked
-		r.end = copy(r.linked, r.presetDict)
+		r.buf.Data = size.GetLinked()
+		r.end = copy(r.buf.Data, r.presetDict)
 	default:
 		r.dict = append(r.dict[:0], r.presetDict...)
-		r.data = size.Get()
-		r.buf.Data = r.data
 	}
 	return nil
 }
@@ -151,7 +144,7 @@ func (r *Reader) Read(buf []byte) (n int, err error) {
 	}
 	defer r.state.check(&err)
 	for n == 0 && len(buf) > 0 { // skip empty blocks
-		if r.idx == 0 {
+		if r.left == 0 {
 		read:
 			if r.isNotConcurrent() {
 				n, err = r.read(buf)
@@ -159,7 +152,7 @@ func (r *Reader) Read(buf []byte) (n int, err error) {
 				r.release()
 				var ok bool
 				r.buf, ok = <-r.reads
-				r.data = r.buf.Data
+				r.end, r.left = len(r.buf.Data), len(r.buf.Data)
 				if !ok {
 					// The read loop has exited: something went wrong or we are done.
 					// An empty block is not a signal, as it may precede an error.
@@ -200,12 +193,8 @@ func (r *Reader) Read(buf []byte) (n int, err error) {
 		}
 		if n == 0 {
 			// Fill buf with buffered data.
-			n = copy(buf, r.data[r.idx:])
-			r.idx += n
-			if r.idx == len(r.data) {
-				// All data read, get ready for the next Read.
-				r.idx = 0
-			}
+			n = copy(buf, r.unread())
+			r.left -= n
 		}
 		r.handler(n)
 	}
@@ -215,28 +204,32 @@ func (r *Reader) Read(buf []byte) (n int, err error) {
 // read uncompresses the next block as follows:
 //   - if buf has enough room, the block is uncompressed into it directly
 //     and the length of used space is returned
-//   - else, the uncompressed data is stored in r.data and 0 is returned
+//   - else, the uncompressed data is what r.unread returns, and 0 is returned
 func (r *Reader) read(buf []byte) (int, error) {
 	block := r.frame.Blocks.Block
 	_, err := block.Read(r.frame, r.src, r.cum)
 	if err != nil {
 		return 0, err
 	}
-	if r.linked != nil {
+	linked := !r.frame.Descriptor.Flags.BlockIndependence()
+	if linked && r.frame.BlockSizeIndex().HasLinked() {
 		return r.readLinked(buf)
 	}
-	var direct bool
-	dst := r.data[:cap(r.data)]
-	if len(buf) >= len(dst) {
+	size := block.MaxLen(r.frame)
+	direct := len(buf) >= size
+	var dst []byte
+	if direct {
 		// Decompress directly into buf.
-		// trim r.data as it is not needed now
-		r.data = r.data[:0]
-		direct = true
 		// No more than a block, so that a block that decompresses to
 		// more than the frame's block size is rejected as it is otherwise.
-		dst = buf[:len(dst)]
+		dst = buf[:size]
+	} else {
+		if size > cap(r.buf.Data) {
+			r.buf.Release()
+			r.buf.Data = r.frame.BlockSizeIndex().GetFor(size)
+		}
+		dst = r.buf.Data[:cap(r.buf.Data)]
 	}
-	linked := !r.frame.Descriptor.Flags.BlockIndependence()
 	dict := r.presetDict
 	if linked {
 		dict = r.dict
@@ -250,53 +243,58 @@ func (r *Reader) read(buf []byte) (int, error) {
 	}
 	r.cum += uint32(len(dst))
 	if direct {
-		r.data = r.data[:0]
 		return len(dst), nil
 	}
-	r.data = dst
+	r.end, r.left = len(dst), len(dst)
 	return 0, nil
 }
 
-// readLinked is read for blocks in r.linked. Each is decoded right after its
-// window, where matches in the window are as fast as those in the block.
+// readLinked is read for linked blocks of a size that GetLinked has buffers
+// for. Each is decoded right after its window, where matches in the window are
+// as fast as those in the block.
 func (r *Reader) readLinked(buf []byte) (int, error) {
 	block := r.frame.Blocks.Block
 	size := r.frame.BlockSizeIndex().Size()
-	window := r.linked[max(0, r.end-winSize):r.end]
+	out := r.buf.Data
+	window := out[max(0, r.end-winSize):r.end]
 	if len(buf) >= size && size > winSize {
 		// Straight into buf, then copy only the next window.
 		dst, err := block.Uncompress(r.frame, buf[:size], window, true)
 		if err != nil {
 			return 0, err
 		}
-		r.data = nil
 		tail := dst[max(0, len(dst)-winSize):]
 		if len(tail) == winSize {
 			r.end = 0
-		} else if r.end+len(tail) > len(r.linked) {
-			r.end = copy(r.linked, window)
+		} else if r.end+len(tail) > len(out) {
+			r.end = copy(out, window)
 		}
-		r.end += copy(r.linked[r.end:], tail)
+		r.end += copy(out[r.end:], tail)
 		return len(dst), nil
 	}
-	if r.end+size > len(r.linked) {
-		r.end = copy(r.linked, window)
-		window = r.linked[:r.end]
+	if r.end+size > len(out) {
+		r.end = copy(out, window)
+		window = out[:r.end]
 	}
-	dst, err := block.Uncompress(r.frame, r.linked[r.end:r.end+size], window, true)
+	dst, err := block.Uncompress(r.frame, out[r.end:r.end+size], window, true)
 	if err != nil {
 		return 0, err
 	}
-	r.data = dst
 	r.end += len(dst)
+	r.left = len(dst)
 	return 0, nil
 }
 
-// release returns the buffer that r.data is in.
+// unread returns what is left to read of the last block.
+func (r *Reader) unread() []byte { return r.buf.Data[r.end-r.left : r.end] }
+
+// release returns the buffer that the last block is in.
 func (r *Reader) release() {
-	r.buf.Release()
-	r.buf = lz4stream.Buffer{}
-	r.data, r.linked = nil, nil
+	if r.buf.Data != nil {
+		r.buf.Release()
+		r.buf = lz4stream.Buffer{}
+	}
+	r.end, r.left = 0, 0
 }
 
 // winSize is how far back a match can reach, so how much of the output a
@@ -362,12 +360,12 @@ func (r *Reader) WriteTo(w io.Writer) (n int64, err error) {
 		}
 	}()
 
-	if r.idx > 0 {
+	if r.left > 0 {
 		// A previous Read left part of the current block unconsumed.
 		var bn int
-		bn, err = lz4stream.WriteAll(w, r.data[r.idx:])
+		bn, err = lz4stream.WriteAll(w, r.unread())
 		n += int64(bn)
-		r.idx = 0
+		r.left = 0
 		if err != nil {
 			return
 		}
@@ -379,10 +377,10 @@ func (r *Reader) WriteTo(w io.Writer) (n int64, err error) {
 		var dst lz4stream.Buffer
 	read:
 		if r.isNotConcurrent() {
-			// Uncompress into r.data, which init sizes for every frame.
 			_, err = r.read(nil)
-			dst.Data = r.data
-			bn = len(r.data)
+			dst.Data = r.unread()
+			bn = r.left
+			r.left = 0
 		} else {
 			var ok bool
 			dst, ok = <-r.reads

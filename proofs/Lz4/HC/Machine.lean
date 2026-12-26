@@ -17,6 +17,8 @@ structure World where
   /-- It has found `k` matches before this one. They are in the list, which is `q`. -/
   k : Nat
   q : Nat → Nat
+  /-- The tables were `Hashed` before the call. -/
+  was : Prop
 def World.arg (W : World) : Arg → Nat
   | .src => W.slo | .hash => W.hash | .chain => W.chain | .seqs => W.seqs | .from_ => W.from_ | .si => W.si0 | .low => W.low0
   | .sn => W.sn | .longest => W.longest0 | .depth => W.depth | .room => 12 * W.room

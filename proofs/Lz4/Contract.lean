@@ -220,6 +220,6 @@ structure HPre (w : Nat) (v : Call) (src hash chain seqs : Addr) (slen start si 
 structure HDone (w : Nat) (v t : Call) (src hash chain seqs : Addr) (slen si low sn longest room : Nat) : Prop where
   /-- The first result is the size of `k` matches. -/
   result : ∃ k, t.word 88 = BitVec.ofNat 64 (12 * k) ∧
-    Hc.Found.Ok (bytes v.mem src slen) si low sn longest room ⟨seqsOf t.mem seqs k, (t.word 96).toNat, tabsOf w t.mem hash chain⟩
+    Hc.Found.Ok ((tabsOf w v.mem hash chain).Hashed (bytes v.mem src slen)) (bytes v.mem src slen) si low sn longest room ⟨seqsOf t.mem seqs k, (t.word 96).toNat, tabsOf w t.mem hash chain⟩
   keeps : v.Keeps 0 t
 end Lz4

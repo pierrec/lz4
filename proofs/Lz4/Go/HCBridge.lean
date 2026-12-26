@@ -161,12 +161,24 @@ def word (m : Int × Int × Int) : Match := ⟨(m.1 % 4294967296).toNat, (m.2.1 
 /-- All that a call of the assembly works on. -/
 def vars {T : Type} [Go2Lean.GoInteger T] (src : Slice UInt8) (hash chain : Option (Slice T)) (l : List (Int × Int × Int)) : Lz4.Hc.Vars :=
   ⟨bytes src, (hash.getD default).data.toList.map entry, (chain.getD default).data.toList.map entry, l.map word⟩
-/-- The tables have positions before `a`. -/
-def Sound {T : Type} [Inhabited T] [Go2Lean.GoInteger T] (hash chain : Slice T) (a : Int) : Prop :=
-  hash.data.size = 65536 ∧ chain.data.size = 65536 ∧ 0 ≤ a ∧ ∃ S, (tabs hash chain).Ok S a.toNat
+/-- The tables have positions of `src` before `a`, each in the entry for its hash. -/
+def Sound {T : Type} [Inhabited T] [Go2Lean.GoInteger T] (src : List Byte) (hash chain : Slice T) (a : Int) : Prop :=
+  hash.data.size = 65536 ∧ chain.data.size = 65536 ∧ 0 ≤ a ∧ (tabs hash chain).Hashed src ∧ ∃ S, (tabs hash chain).Ok S a.toNat
+/-- Each entry of `hash` is 0, or a position from `i` on of 4 bytes of `src`, where their hash puts it. -/
+def Placed {T : Type} [Inhabited T] [Go2Lean.GoInteger T] (src : List Byte) (hash : Slice T) (i : Int) : Prop :=
+  ∀ h : Nat, h < 65536 → entry hash.data[h]! = 0 ∨ hashAt src (entry hash.data[h]!) = h ∧ i ≤ entry hash.data[h]! ∧ entry hash.data[h]! + 4 ≤ src.length
+theorem Sound.placed {T : Type} [Inhabited T] [Go2Lean.GoInteger T] {src : List Byte} {hash chain : Slice T} {a : Int} (h : Sound src hash chain a) (l : a = 0 ∨ a + 3 ≤ src.length) :
+    Placed src hash 0 := by
+  obtain ⟨_, _, a0, H, S, o⟩ := h
+  intro h hh
+  rcases o.hash h hh with z | s
+  · exact .inl z
+  refine (H h hh).imp id fun e => ⟨e, by omega, ?_⟩
+  have : entry hash.data[h]! < a.toNat := o.lt _ s
+  omega
 /-- What `CompressBlock` keeps of its tables from one call to the next. -/
 def Ready {T : Type} [Inhabited T] [Go2Lean.GoInteger T] (hash chain : Slice T) (start : Int) (dirty : Bool) : Prop :=
-  hash.data.size = 65536 ∧ chain.data.size = 65536 ∧ start = 0 ∧ (dirty = false → ∀ h : Nat, entry hash.data[h]! = 0)
+  hash.data.size = 65536 ∧ chain.data.size = 65536 ∧ start = 0 ∧ (dirty = false → ∀ h : Nat, h < 65536 → entry hash.data[h]! = 0)
 /-- `T` can hold each position in a source of `n` bytes. -/
 def Fits (T : Type) [Go2Lean.GoInteger T] (n : Nat) : Prop := ∀ p : Nat, p < n → Go2Lean.GoInteger.toGoInt (Go2Lean.GoInteger.ofGoInt p : T) = p
 /-- `l` are matches that a call may find, if it can return `room` of them. -/

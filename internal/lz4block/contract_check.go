@@ -3,6 +3,7 @@
 package lz4block
 
 import (
+	"encoding/binary"
 	"fmt"
 	"os"
 	"runtime/debug"
@@ -87,10 +88,16 @@ func checkHC[T hcPosition](t *hcTables[T], src []byte, seqs []hcSeq, from, si, l
 	}
 	var seen [winSize / 64]uint64
 	for h, e := range &t.hashTable {
-		for p := int(e); p != 0; {
-			if p < 0 || p >= from {
-				violated("hcNext hash table", h, p, from)
-			}
+		p := int(e)
+		if p < 0 || p > 0 && p >= from {
+			violated("hcNext hash table", h, p, from)
+		}
+		// unset needs this. The bytes of a dictionary may have changed since
+		// their positions were added.
+		if p != 0 && t.start == 0 && int(blockHashHC(binary.LittleEndian.Uint32(src[p:]))) != h {
+			violated("hcNext hash", h, p)
+		}
+		for p != 0 {
 			i := p & winMask
 			if from > p+winSize || seen[i/64]>>(i%64)&1 != 0 {
 				break // out of the window, or walked already

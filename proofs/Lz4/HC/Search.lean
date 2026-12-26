@@ -2,13 +2,13 @@ import Lz4.HC.Compare
 /-! `hcNext16` and `hcNext32`: the whole of them. -/
 namespace Lz4.HC
 open Lz4.Fast (upd le_eq)
-open Lz4.Hc (Match Matches Tabs Found)
+open Lz4.Hc (Match Matches Tabs Found hashAt)
 
 variable {W : World} {src : List Byte} {arch : Arch} {C : Lab → List Ln}
 
 /-- What comes after a candidate in its chain. -/
-theorem next_cd {t u S p c} (o : Tabs.Ok ⟨t, u⟩ S (p + 1)) (h : Cd S p c) : u (c % 65536) = 0 ∨ (S (u (c % 65536)) ∧ u (c % 65536) < p) :=
-  (o.chain c h.s (by have := h.win; omega)).imp id fun q => ⟨q.1, Nat.lt_trans q.2 h.lt⟩
+theorem next_cd {was : Prop} {src : List Byte} {t u S p c} (o : In was src ⟨t, u⟩ S (p + 1)) (h : Cd S p c) : u (c % 65536) = 0 ∨ (S (u (c % 65536)) ∧ u (c % 65536) < p) :=
+  (o.ok.chain c h.s (by have := h.win; omega)).imp id fun q => ⟨q.1, Nat.lt_trans q.2 h.lt⟩
 
 theorem walk (hC : Is arch W C) (x : Ctx arch C W src) {S p} (L : SrchK arch W src C p) (m : Nat) (hm : m ≤ 9223372036854775808) : WalkK W src C S p m := by
   induction m using Nat.strongRecOn with
@@ -51,15 +51,18 @@ theorem search (hC : Is arch W C) (x : Ctx arch C W src) (n : Nat) : ∀ s S, Sr
     uz; zs
     generalize hh : shr32 _ _ = v
     have hv : v < 65536 := hh ▸ shr32_lt _
-    have t' := add_ok (M := 256 ^ W.w) t (Nat.le_refl _) hv (by rw [hw]; omega)
-    have v1 := t.hash v hv
+    first
+      | have hs : hashAt src s.dx = v := by rw [hash_of mem (by omega), ← hh, lo32_le, ax]
+      | have hs : hashAt src s.mb = v := by rw [hash_of mem (by omega), ← hh, lo32_le, ax]
+    have t' := add_ok (M := 256 ^ W.w) t (Nat.le_refl _) hv hs (by rw [hw]; omega)
+    have v1 := t.ok.hash v hv
     dsimp only at v1
     zs
     try rw [Nat.mod_eq_of_lt (show _ < 65536 by omega)] at t'
     zj q
     · exact miss hC' x L ⟨ax, cx, anc, ptr, lq, mem⟩ h rfl t' hb ho
     have v1 := v1.resolve_left q
-    have v2 := t.lt _ v1
+    have v2 := t.ok.lt _ v1
     zs
     try (have lw := low_eq (Nat.lt_trans h.lt (by omega : W.sn < 9223372036854775808))
          generalize (if less _ 65536 = true then 0 else _) = l at lw ⊢; zj q0
@@ -79,11 +82,11 @@ theorem search (hC : Is arch W C) (x : Ctx arch C W src) (n : Nat) : ∀ s S, Sr
       · exact congrArg (fun a => Lz4.le s.m a 4) (by dsimp only [tailAt]; omega)
 
 /-! ### Adding positions -/
-theorem insert (hC : Is arch W C) (x : Ctx arch C W src) (n : Nat) : ∀ {s S}, Add arch W src s S → s.bx + (n + 1) = W.si → s.si = W.hash →
+theorem insert (hC : Is arch W C) (x : Ctx arch C W src) (n : Nat) : ∀ {s S}, Add arch W src s S → s.bx + (n + 1) = W.si → s.si = W.hash → s.di = 2654435761 →
     Runs (machine W.env) C (Post W src) (C .L_insert) s := by
   induction n using Nat.strongRecOn with
   | _ n ih =>
-  intro s S ⟨⟨ax, cx, anc, ptr, lq, mem⟩, pos, hb, ho, t, _⟩ hn hc
+  intro s S ⟨⟨ax, cx, anc, ptr, lq, mem⟩, pos, hb, ho, t, _⟩ hn hc hd
   have hC' := hC
   have := x.sn'; have := x.len; have := x.shi; have := x.shi'; have := x.si
   have ft := x.fit
@@ -92,11 +95,12 @@ theorem insert (hC : Is arch W C) (x : Ctx arch C W src) (n : Nat) : ∀ {s S}, 
     uz; zs
     generalize hh : shr32 _ _ = v
     have hv : v < 65536 := hh ▸ shr32_lt _
-    have t' := add_ok (M := 256 ^ W.w) t (Nat.le_refl _) hv (by rw [hw]; omega)
+    have hs : hashAt src s.bx = v := by rw [← hh, hd, ax]; exact hash_of mem (by omega)
+    have t' := add_ok (M := 256 ^ W.w) t (Nat.le_refl _) hv hs (by rw [hw]; omega)
     zs
     try rw [Nat.mod_eq_of_lt (show s.bx < 65536 by omega)] at t'
     zj q
-    · exact ih (n - 1) (by omega) ⟨⟨ax, cx, anc, ptr, lq, mem⟩, pos, hb, ho, t', by dsimp only; omega⟩ (by dsimp only; omega) hc
+    · exact ih (n - 1) (by omega) ⟨⟨ax, cx, anc, ptr, lq, mem⟩, pos, hb, ho, t', by dsimp only; omega⟩ (by dsimp only; omega) hc hd
     · refine .jmp (search hC' x (W.sn + 1) _ (fun q => S q ∨ q = s.bx) ⟨⟨ax, cx, anc, ptr, lq, mem⟩, ⟨?_, ?_, fun _ => ?_⟩, ?_, hb, ho⟩ ?_) <;> dsimp only [posn]
       · omega
       · omega
@@ -109,7 +113,7 @@ theorem add (hC : Is arch W C) (x : Ctx arch C W src) {s S} (a : Add arch W src 
   zc hC
   all_goals
     uz; zs
-    exact .jmp (insert hC' x (W.si - s.bx - 1) (S := S) ⟨⟨ax, cx, anc, ptr, lq, mem⟩, pos, hb, ho, t, lt⟩ (by dsimp only; omega) rfl)
+    exact .jmp (insert hC' x (W.si - s.bx - 1) (S := S) ⟨⟨ax, cx, anc, ptr, lq, mem⟩, pos, hb, ho, t, lt⟩ (by dsimp only; omega) rfl rfl)
 
 /-- For the last match first, as there is less of `src` after each. -/
 theorem ctx (n : Nat) : ∀ {W : World}, Is arch W C → Lim W src → W.sn < W.si + n → Ctx arch C W src := by

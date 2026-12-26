@@ -4,7 +4,7 @@ import Lz4.Go.HC
 namespace Lz4.HC
 open VG (Mem Addr Region InRegions)
 open Lz4.Fast (low xor64 upd low_spec low_set le_eq)
-open Lz4.Hc (Match Matches Tabs Found)
+open Lz4.Hc (Match Matches Tabs Found hashAt)
 
 /-- `(sn - si + 7) &^ 7`, the most that the loop over 8 bytes finds. -/
 def maxLen (sn si : Nat) : Nat := (sn - si + 7) / 8 * 8
@@ -60,15 +60,35 @@ theorem xor_high {m : Nat → Byte} {a b : Nat} (h : le m a 8 ≠ le m b 8) :
   have := Nat.testBit_lt_two_pow (i := i + 8 * (7 - j)) (Nat.lt_of_lt_of_le q (Nat.pow_le_pow_right (by decide) (by omega)))
   simpa using this
 /-! ### The tables -/
+/-- `Tabs.Ok`, and `Tabs.Hashed` if the tables were before the call. -/
+structure In (was : Prop) (src : List Byte) (t : Tabs) (S : Nat → Prop) (a : Nat) : Prop where
+  ok : t.Ok S a
+  hashed : was → t.Hashed src
+theorem In.mono {was src t S a b} (h : In was src t S a) (hab : a ≤ b) : In was src t S b := ⟨h.ok.mono hab, h.hashed⟩
 /-- Adding position `p`. -/
-theorem add_ok {t u : Nat → Nat} {S a h p M} (o : Tabs.Ok ⟨t, u⟩ S a) (hp : a ≤ p) (hh : h < 65536) (hM : p < M) :
-    Tabs.Ok ⟨upd t h (p % M), upd u (p % 65536) (t h % M)⟩ (fun q => S q ∨ q = p) (p + 1) := by
-  have v := o.hash h hh
+theorem add_ok {was : Prop} {src : List Byte} {t u : Nat → Nat} {S a h p M} (o : In was src ⟨t, u⟩ S a) (hp : a ≤ p) (hh : h < 65536) (hs : hashAt src p = h) (hM : p < M) :
+    In was src ⟨upd t h (p % M), upd u (p % 65536) (t h % M)⟩ (fun q => S q ∨ q = p) (p + 1) := by
+  have v := o.ok.hash h hh
   have e : t h % M = t h := Nat.mod_eq_of_lt (by rcases v with v | v
                                                  · dsimp only at v; omega
-                                                 · have := o.lt _ v; dsimp only at this; omega)
+                                                 · have := o.ok.lt _ v; dsimp only at this; omega)
   rw [e, Nat.mod_eq_of_lt hM]
-  exact (o.setChain hp v).setHash (i := h) (.inr rfl)
+  refine ⟨(o.ok.setChain hp v).setHash (i := h) (.inr rfl), fun w i hi => ?_⟩
+  show upd t h p i = 0 ∨ hashAt src (upd t h p i) = i
+  unfold upd; split
+  · next e => exact .inr (hs.trans e.symm)
+  · exact o.hashed w i hi
+
+/-- What it computes from the 4 bytes at `p` is their hash. -/
+theorem hash_of {src : List Byte} {m : Nat → Byte} {slo p : Nat} (mem : ∀ i, i < src.length → m (slo + i) = src.getD i 0) (h : p + 4 ≤ src.length) :
+    hashAt src p = shr32 (mul32 (le m (slo + p) 4) 2654435761) 16 := by
+  have l := le_lt m (slo + p) 4
+  have e : le m (slo + p) 4 = (src.getD p 0).toNat + 256 * ((src.getD (p + 1) 0).toNat + 256 * ((src.getD (p + 2) 0).toNat + 256 * (src.getD (p + 3) 0).toNat)) := by
+    rw [← mem p (by omega), ← mem (p + 1) (by omega), ← mem (p + 2) (by omega), ← mem (p + 3) (by omega)]; rfl
+  unfold shr32 mul32 hashAt
+  rw [shrw'.2, mulw'.2, ← e]; omega
+theorem lo32_le (m : Nat → Byte) (a : Nat) : lo32 (le m a 4) = le m a 4 := by
+  have l := le_lt m a 4; unfold lo32; rw [lo32'.2]; omega
 
 theorem low_eq {b : Nat} (h : b < 9223372036854775808) :
     (if less b 65536 = true then 0 else (((b : Int) - ((65536 : Nat) : Int)) % W64).toNat) = b - 65536 := by
@@ -123,7 +143,7 @@ structure Pos (W : World) (p : Nat) : Prop where
 
 /-- What it promises from here on: as in `Found.Ok`, for what is left of the list. The matches before this one stay. -/
 def Post (W : World) (src : List Byte) (t : St) : Prop := (∀ i, i < 3 * W.k → t.q i = W.q i) ∧
-  ∃ n, t.o0 = 12 * (W.k + n) ∧ Found.Ok src W.si W.low W.sn W.longest (W.room - W.k) ⟨rd t.q W.k n, t.o1, ⟨t.t, t.u⟩⟩
+  ∃ n, t.o0 = 12 * (W.k + n) ∧ Found.Ok W.was src W.si W.low W.sn W.longest (W.room - W.k) ⟨rd t.q W.k n, t.o1, ⟨t.t, t.u⟩⟩
 
 /-- At `add`, with positions to add. -/
 structure Add (arch : Arch) (W : World) (src : List Byte) (s : St) (S : Nat → Prop) : Prop where
@@ -131,7 +151,7 @@ structure Add (arch : Arch) (W : World) (src : List Byte) (s : St) (S : Nat → 
   pos : posn arch s = W.si
   best : s.best = W.longest
   off : s.off = 0
-  t : Tabs.Ok ⟨s.t, s.u⟩ S s.bx
+  t : In W.was src ⟨s.t, s.u⟩ S s.bx
   lt : s.bx < W.si
 /-- `more` says that going on after a match is right. -/
 structure Ctx (arch : Arch) (C : Lab → List Ln) (W : World) (src : List Byte) : Prop extends Lim W src where
@@ -147,7 +167,7 @@ structure Wk (W : World) (src : List Byte) (s : St) (S : Nat → Prop) (p : Nat)
   f : Fix W src s
   h : Pos W p
   pos : s.pos = p
-  t : Tabs.Ok ⟨s.t, s.u⟩ S (p + 1)
+  t : In W.was src ⟨s.t, s.u⟩ S (p + 1)
   b : Best W src p s.best s.off s.back
   ge : W.longest ≤ s.best
   le : W.low + s.best + 5 ≤ src.length
@@ -197,6 +217,6 @@ structure Pre (W : World) (src : List Byte) (s : St) : Prop where
   longest : W.longest = W.longest0
   k : W.k = 0
   st : W.from_ ≤ W.si
-  t : ∃ S, Tabs.Ok ⟨s.t, s.u⟩ S W.from_
+  t : ∃ S, In W.was src ⟨s.t, s.u⟩ S W.from_
   mem : ∀ i, i < src.length → s.m (W.slo + i) = src.getD i 0
 end Lz4.HC

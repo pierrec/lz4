@@ -10,26 +10,26 @@ variable {W : World} {src : List Byte} {arch : Arch} {C : Lab → List Ln}
 /-! ### The end of a call, or of the search for a match -/
 /-- With `n` matches from here on. -/
 theorem none_ (hC : Is arch W C) (x : Lim W src) {s n} (hn : W.k + n ≤ W.room) (ptr : s.ptr = W.seqs + 12 * (W.k + n)) (q : ∀ i, i < 3 * W.k → s.q i = W.q i)
-    (f : Found.Ok src W.si W.low W.sn W.longest (W.room - W.k) ⟨rd s.q W.k n, s.pos, ⟨s.t, s.u⟩⟩) : Runs (machine W.env) C (Post W src) (C .L_none) s := by
+    (f : Found.Ok W.was src W.si W.low W.sn W.longest (W.room - W.k) ⟨rd s.q W.k n, s.pos, ⟨s.t, s.u⟩⟩) : Runs (machine W.env) C (Post W src) (C .L_none) s := by
   have := x.shq
   zc hC
   all_goals (uz; zs; exact .ret ⟨q, n, by dsimp only; omega, f⟩)
-theorem nothing (hC : Is arch W C) (x : Lim W src) {s S p} (f : Fix W src s) (h : Pos W p) (hp : s.pos = p) (t : Tabs.Ok ⟨s.t, s.u⟩ S (p + 1)) :
+theorem nothing (hC : Is arch W C) (x : Lim W src) {s S p} (f : Fix W src s) (h : Pos W p) (hp : s.pos = p) (t : In W.was src ⟨s.t, s.u⟩ S (p + 1)) :
     Runs (machine W.env) C (Post W src) (C .L_none) s := by
   subst hp
   have := x.k
-  exact none_ hC x (n := 0) (by omega) f.ptr f.q ⟨h.ge, h.lt, h.at_, ⟨S, t⟩, Nat.zero_le _, fun _ m => (nomatch m), ⟨_, .nil, fun z => absurd (rd_length.symm.trans z) (by omega)⟩⟩
+  exact none_ hC x (n := 0) (by omega) f.ptr f.q ⟨h.ge, h.lt, h.at_, ⟨S, t.ok⟩, t.hashed, Nat.zero_le _, fun _ m => (nomatch m), ⟨_, .nil, fun z => absurd (rd_length.symm.trans z) (by omega)⟩⟩
 
 /-- A match, and what a call after it would find. -/
 theorem Post.cons {t p a n o} {q : Nat → Nat} (hk : W.k + 1 < W.room) (hl : W.longest = 3) (m : Match.Ok src ⟨a, n, o⟩) (ha : W.low ≤ a) (hs : W.si ≤ p) (h1 : a ≤ p) (h2 : p ≤ a + n)
     (e0 : q (3 * W.k) = a) (e1 : q (3 * W.k + 1) = n) (e2 : q (3 * W.k + 2) = o) (e : ∀ i, i < 3 * W.k → q i = W.q i) (h : Post (W.after (a + n) q) src t) : Post W src t := by
-  obtain ⟨g, k, g0, f1, f2, f3, f4, f5, f6, e', f7, f8⟩ := h
-  dsimp only at g g0 f1 f2 f3 f4 f5 f6 f7 f8
+  obtain ⟨g, k, g0, f1, f2, f3, f4, fh, f5, f6, e', f7, f8⟩ := h
+  dsimp only at g g0 f1 f2 f3 f4 fh f5 f6 f7 f8
   have m4 := m.len
   dsimp only at m4
   refine ⟨fun i hi => (g i (by omega)).trans (e i hi), k + 1, by omega, ?_⟩
   rw [rd_cons, g _ (by omega), g _ (by omega), g _ (by omega), e0, e1, e2]
-  refine ⟨by dsimp only; omega, f2, fun z => absurd hl z, f4, ?_, ?_, e', .cons ha m f7, fun z => f8 ?_⟩
+  refine ⟨by dsimp only; omega, f2, fun z => absurd hl z, f4, fh, ?_, ?_, e', .cons ha m f7, fun z => f8 ?_⟩
   · simp only [List.length_cons]; omega
   · intro m' hm
     rcases List.mem_cons.1 hm with rfl | hm
@@ -47,7 +47,7 @@ theorem from_max {a b v : Nat} (ha : a < 9223372036854775808) (hb : b < 92233720
   · omega
 
 set_option maxHeartbeats 1000000 in
-theorem found (hC : Is arch W C) (x : Ctx arch C W src) {s S p} (f : Fix W src s) (h : Pos W p) (hp : s.pos = p) (t : Tabs.Ok ⟨s.t, s.u⟩ S (p + 1)) (b : Best W src p s.best s.off s.back) (ho : s.off ≠ 0) :
+theorem found (hC : Is arch W C) (x : Ctx arch C W src) {s S p} (f : Fix W src s) (h : Pos W p) (hp : s.pos = p) (t : In W.was src ⟨s.t, s.u⟩ S (p + 1)) (b : Best W src p s.best s.off s.back) (ho : s.off ≠ 0) :
     Runs (machine W.env) C (Post W src) (C .L_found) s := by
   subst hp
   have ⟨ax, cx, anc, ptr, lq, mem⟩ := f
@@ -64,9 +64,9 @@ theorem found (hC : Is arch W C) (x : Ctx arch C W src) {s S p} (f : Fix W src s
     have q1 : q' (3 * W.k + 1) = s.best := by rw [← hq]; simp only [upd]; (repeat' split) <;> omega
     have q2 : q' (3 * W.k + 2) = s.off := by rw [← hq]; simp only [upd]; (repeat' split) <;> omega
     have q3 : ∀ i, i < 3 * W.k → q' i = W.q i := fun i hi => by rw [← hq, ← lq i hi]; simp only [upd]; (repeat' split) <;> omega
-    have one : Found.Ok src W.si W.low W.sn W.longest (W.room - W.k) ⟨rd q' W.k 1, s.pos, ⟨s.t, s.u⟩⟩ := by
+    have one : Found.Ok W.was src W.si W.low W.sn W.longest (W.room - W.k) ⟨rd q' W.k 1, s.pos, ⟨s.t, s.u⟩⟩ := by
       rw [rd_cons, q0, q1, q2]
-      refine ⟨h.ge, h.lt, h.at_, ⟨S, t⟩, by simp only [rd, List.range_zero, List.map_nil, List.length_cons, List.length_nil]; omega, fun m hm => ?_, _, .cons (by dsimp only; omega) b4 .nil, fun _ => by dsimp only; omega⟩
+      refine ⟨h.ge, h.lt, h.at_, ⟨S, t.ok⟩, t.hashed, by simp only [rd, List.range_zero, List.map_nil, List.length_cons, List.length_nil]; omega, fun m hm => ?_, _, .cons (by dsimp only; omega) b4 .nil, fun _ => by dsimp only; omega⟩
       rcases List.mem_cons.1 hm with rfl | hm
       · dsimp only; omega
       · cases hm
@@ -88,14 +88,14 @@ theorem found (hC : Is arch W C) (x : Ctx arch C W src) {s S p} (f : Fix W src s
 structure Srch (arch : Arch) (W : World) (src : List Byte) (s : St) (S : Nat → Prop) : Prop where
   f : Fix W src s
   h : Pos W (posn arch s)
-  t : Tabs.Ok ⟨s.t, s.u⟩ S (posn arch s)
+  t : In W.was src ⟨s.t, s.u⟩ S (posn arch s)
   best : s.best = W.longest
   off : s.off = 0
 /-- Going on with the search is right, from any later position. -/
 abbrev SrchK (arch : Arch) (W : World) (src : List Byte) (C : Lab → List Ln) (p : Nat) : Prop :=
   ∀ s S, Srch arch W src s S → p < posn arch s → Runs (machine W.env) C (Post W src) (C .L_search) s
 
-theorem miss (hC : Is arch W C) (x : Ctx arch C W src) {s S p} (L : SrchK arch W src C p) (f : Fix W src s) (h : Pos W p) (hp : s.pos = p) (t : Tabs.Ok ⟨s.t, s.u⟩ S (p + 1))
+theorem miss (hC : Is arch W C) (x : Ctx arch C W src) {s S p} (L : SrchK arch W src C p) (f : Fix W src s) (h : Pos W p) (hp : s.pos = p) (t : In W.was src ⟨s.t, s.u⟩ S (p + 1))
     (hb : s.best = W.longest) (ho : s.off = 0) : Runs (machine W.env) C (Post W src) (C .L_miss) s := by
   subst hp
   have ⟨ax, cx, anc, ptr, lq, mem⟩ := f

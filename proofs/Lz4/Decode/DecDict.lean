@@ -4,102 +4,15 @@ namespace Lz4.Decode.Dec
 variable {arch : Arch}
 variable {W : World} {M : Nat → Byte} {Q : St → Prop} {s0 : St} {D a c : Nat}
 
-/-- `k` bytes of the copy done, and what `dictDone` needs of the registers. -/
-structure DI (s0 : St) (D a k : Nat) (t : St) : Prop where
-  cx : t.cx = s0.cx
-  dx : t.dx = s0.dx
-  bx : t.bx = s0.bx
-  r8 : t.r8 = s0.r8
-  r9 : t.r9 = s0.r9
-  si : t.si = s0.si
-  r10 : t.r10 = s0.r10
-  ax : t.ax = D + k
-  m : Cpd s0.m t.m D a k
-
-def DQ (arch : Arch) (W : World) (Q : St → Prop) (s0 : St) (D a c : Nat) : Prop :=
-  ∀ t : St, DI s0 D a c t → At arch W Q .L_dictDone t
-
-theorem dictShort0 (hq : DQ arch W Q s0 D a c) {s : St} (h : DI s0 D a c s) : At arch W Q .L_dictShort0 s := by
-  cases arch <;> (
-  uz; exact .jmp (hq _ h))
-
-theorem dictShort1 (A : Cp W D a c) (hq : DQ arch W Q s0 D a c) {s : St} {k} (h : DI s0 D a k s) (h1 : s.r11 = a + k)
-    (h2 : k + s.r14 % 2 = c) : At arch W Q .L_dictShort1 s := by
-  have ⟨lo, hi, fr, ap, tp, tp'⟩ := A; have ⟨cx, dx, bx, r8, r9, si, r10, ax, m⟩ := h
-  cases arch <;> (
-  uz; zs; zj h3 <;> rw [and1] at h3
-  · have : k = c := by omega
-    subst this; exact dictShort0 hq ⟨cx, dx, bx, r8, r9, si, r10, ax, m⟩
-  · zs; refine .jmp (dictShort0 hq ⟨cx, dx, bx, r8, r9, si, r10, by dsimp only; omega, ?_⟩)
-    cpd m)
-
-theorem dictShort2 (A : Cp W D a c) (hq : DQ arch W Q s0 D a c) {s : St} {k} (h : DI s0 D a k s) (h1 : s.r11 = a + k)
-    (h2 : k + s.r14 % 4 = c) : At arch W Q .L_dictShort2 s := by
-  some_of 2, and2, dictShort1
-
-theorem dictShort4 (A : Cp W D a c) (hq : DQ arch W Q s0 D a c) {s : St} {k} (h : DI s0 D a k s) (h1 : s.r11 = a + k)
-    (h2 : k + s.r14 % 8 = c) : At arch W Q .L_dictShort4 s := by
-  some_of 4, and4, dictShort2
-
-theorem dictShort8 (A : Cp W D a c) (hq : DQ arch W Q s0 D a c) {s : St} {k} (h : DI s0 D a k s) (h1 : s.r11 = a + k)
-    (h2 : k + s.r14 = c) (h4 : s.r14 < 16) : At arch W Q .L_dictShort8 s := by
-  some_of 8, and8, dictShort4
-
-theorem dictShort (A : Cp W D a c) (hq : DQ arch W Q s0 D a c) {s : St} {k} (h : DI s0 D a k s) (h1 : s.r11 = a + k)
-    (h2 : k + s.r14 = c) : At arch W Q .L_dictShort s := by
-  generalize hj : s.r14 = j at h2
-  induction j using Nat.strongRecOn generalizing s k with
-  | _ j ih =>
-  have ⟨lo, hi, fr, ap, tp, tp'⟩ := A; have ⟨cx, dx, bx, r8, r9, si, r10, ax, m⟩ := h
-  cases arch <;> (
-  uz; zs; zj h3
-  · exact dictShort8 A hq (k := k) ⟨cx, dx, bx, r8, r9, si, r10, ax, m⟩ h1 (by dsimp only; omega) h3
-  · zs; refine .jmp (ih (j - 16) (by omega) (k := k + 16) ⟨cx, dx, bx, r8, r9, si, r10, by dsimp only; omega, ?_⟩
-      (by dsimp only; omega) (by dsimp only; omega) (by omega))
-    cpd m)
-
-theorem dictLoop (A : Cp W D a c) (hq : DQ arch W Q s0 D a c) {s : St} {k} (h : DI s0 D a k s) (h1 : s.r11 = a + k)
-    (h2 : s.r12 + 32 = D + c) (h3 : s.di + 32 = a + c) (h4 : k + 32 ≤ c) : At arch W Q .L_dictLoop s := by
-  generalize hj : c - k = j
-  induction j using Nat.strongRecOn generalizing s k with
-  | _ j ih =>
-  have ⟨lo, hi, fr, ap, tp, tp'⟩ := A; have ⟨cx, dx, bx, r8, r9, si, r10, ax, m⟩ := h
-  cases arch <;> (
-  uz; zm
-  have m2 : Cpd s0.m (put (put s.m s.ax 16 fun j => s.m (s.r11 + j)) (s.ax + 16) 16
-      fun j => s.m (s.r11 + 16 + j)) D a (k + 32) := by cpd m
-  revert m2
-  generalize (put (put s.m s.ax 16 fun j => s.m (s.r11 + j)) (s.ax + 16) 16
-      fun j => s.m (s.r11 + 16 + j)) = m'
-  intro m2
-  zs; zj h5
-  · refine ih (c - (k + 32)) (by omega) (k := k + 32) ⟨cx, dx, bx, r8, r9, si, r10, by dsimp only; omega, m2⟩
-      (by dsimp only; omega) h2 h3 (by omega) rfl
-  · zs; refine .jmp (hq _ ⟨cx, dx, bx, r8, r9, si, r10, by dsimp only; omega, ?_⟩)
-    cpd m2)
-
-theorem dictCall (A : Cp W D a c) (hq : DQ arch W Q s0 D a c) {s : St} (h : DI s0 D a 0 s) (h1 : s.r11 = a)
-    (h2 : s.r14 = c) : At arch W Q .L_dictCall s := by
-  have ⟨lo, hi, fr, ap, tp, tp'⟩ := A; have ⟨cx, dx, bx, r8, r9, si, r10, ax, m⟩ := h
-  cases arch <;> (
-  uz; zs
-  refine .call ⟨rfl, by dsimp only [World.env, InD]; omega, by dsimp only [World.env, Rd, InD]; omega⟩ fun t ht => ?_
-  have ⟨tm, t0, t1, t2, t3, t4, t5, t6, t7⟩ := ht
-  zs
-  refine .jmp (hq _ ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩)
-  all_goals (try (simp only [t0, t1, t2, t3, t4, t5, t6, t7]; omega))
-  dsimp only at tm ⊢; rw [tm]
-  cpd m)
-
-theorem dictCopy (A : Cp W D a c) (hq : DQ arch W Q s0 D a c) {s : St} (h : DI s0 D a 0 s) (h1 : s.r11 = a)
+theorem dictCopy (A : Cp W D a c) (hq : Cq arch W Q true s0 D a c) {s : St} (h : Ci true s0 D a 0 s) (h1 : s.r11 = a)
     (h2 : s.r14 = c) : At arch W Q .L_dictCopy s := by
-  have ⟨lo, hi, fr, ap, tp, tp'⟩ := A; have ⟨cx, dx, bx, r8, r9, si, r10, ax, m⟩ := h
+  have ⟨lo, hi, fr, ap, tp, tp'⟩ := A; have ax := h.ax
   cases arch <;> (
   uz; zs; zj h3
-  · exact dictShort A hq (k := 0) ⟨cx, dx, bx, r8, r9, si, r10, ax, m⟩ h1 (by dsimp only; omega)
+  · exact copy16 A hq (k := 0) { h with } h1 (by dsimp only; omega)
   zs; zj h4
-  · exact dictCall A hq ⟨cx, dx, bx, r8, r9, si, r10, ax, m⟩ h1 h2
-  · zs; refine .jmp (dictLoop A hq (k := 0) ⟨cx, dx, bx, r8, r9, si, r10, ax, m⟩ h1 ?_ ?_ ?_) <;> (try dsimp only) <;> omega)
+  · exact copyCall A hq { h with } h1 h2
+  · zs; refine .jmp (copyLoop A hq (k := 0) { h with } h1 ?_ ?_ ?_ nofun) <;> (try dsimp only [cond]) <;> omega)
 
 /-- After `w` bytes from `dict`, of which `c` are of a match. -/
 theorem Dyn.dicted {dict out : List Byte} {t u : St} {off w : Nat} (h : Dyn W M out t) (B : Bufs W) (dl : W.klo + dict.length = W.khi)
@@ -167,9 +80,9 @@ theorem dictOk {dict : List Byte} {N : Nat} {P : Option (List Byte × List Byte)
     have ⟨tcx, tdx, tr8, tbx, tr9, tax, tog, thi, tkeep, tbytes⟩ := ht
     have A : Cp W t.ax (W.khi - (off - out.length)) c :=
       ⟨by omega, by omega, .inr (by omega), apart_of (fun x h1 h2 => apK x (by omega) (by omega)) (by omega) (by omega), by omega, by omega⟩
-    refine dictCopy (s0 := t) A ?_ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, Cpd.zero⟩ t11 t14
-    intro u hu
-    have ⟨ucx, udx, ubx, ur8, ur9, usi, u10, uax, um⟩ := hu
+    refine dictCopy (s0 := t) A ?_ ⟨rfl, rfl, rfl, rfl, rfl, And.intro rfl rfl, rfl, Cpd.zero⟩ t11 t14
+    intro u hu _
+    have ⟨ucx, udx, ubx, ur8, ur9, ⟨usi, u10⟩, uax, um⟩ := hu
     rw [← hcq]
     exact dictDone k (ht.dicted k.bufs dl k.dict e0 (by omega) hc (by omega) (Nat.le_refl _) (by omega) um ucx udx ubx ur8 ur9 uax) (by rw [usi, tsi]; exact hs) hr (by omega) hq0 (by omega) (by omega)
   subst hz; zs; zj h2

@@ -4,6 +4,140 @@ Notable changes to `github.com/pierrec/lz4/v4`, newest first. Entries before
 v4.1.34 were reconstructed from the git history; numbers are pull requests or
 issues in this repository.
 
+## v4.2.1
+
+This is the first release whose block decoder and `Fast` and `Level1` to `Level9`
+block compressors are formally proved correct, from their Go code down to the
+amd64 and arm64 assembly. "Verification" below says what that leaves out.
+
+Faster compression and decoding on amd64 and arm64, and fixes for streams that
+fail or continue after an error, for garbage collection during `Fast`
+compression, and for 32-bit arm. The compressed output of `Level1` to `Level9` and
+of some `CCompat` levels changes; that of `Fast` does not.
+
+### Changed
+
+- Decoding is faster on amd64 and arm64: 13% on a Neoverse V3 and 9% on Sapphire
+  Rapids for frames from this package's `Writer`, and 18 to 19% on both for
+  frames with linked 64 KiB blocks, such as `lz4 -BD -B4` writes (geometric means
+  on 18 real files). Long runs of a short repeated pattern decode 1 to 2% slower
+  on the V3 (#356).
+- `Fast` compresses faster on amd64 and arm64: 64 KiB blocks by 2.9% on a
+  Neoverse V3 and 4.3% on Sapphire Rapids (#357), and with the `Writer`'s default
+  4 MiB blocks by a further 7.0% and 6.1%, or 5.7% and 5.0% with 256 KiB blocks
+  (#358). These are geometric means on 18 real files, for the second change also
+  with random data. In blocks of 4 KiB to 256 KiB, a few files compress 1 to 2%
+  slower than before the second change.
+- `Level1` to `Level9` compress faster, and most data smaller, by looking for a
+  longer match that overlaps the one just found instead of comparing hundreds or
+  thousands of candidates. **Their compressed output changes.** With 4 MiB blocks
+  they are 74 to 84% faster on a Neoverse V3 and on Sapphire Rapids, and the
+  output is 0.7% (`Level1`) to 1.9% (`Level9`) smaller; with 64 KiB blocks, 29 to
+  36% faster and 0.8 to 1.6% smaller (geometric means on 18 real files) (#360).
+- Data with only a few distinct byte values compresses worse at `Level1` to
+  `Level9`. The E. coli genome, in FASTA format and 4 MiB blocks, grows by 34% at
+  `Level1` and 26% at `Level9`, and `Fast` now compresses it more than either.
+  For such data, set `CompressorHC.Level` to 511, which compresses like `Level1`
+  did, or use `CCompatLevel9` in a `Writer`, which is slower and does not take a
+  dictionary.
+- `CompressorHC` with `Level` 0 means `Level9`; it used to search without a
+  maximum depth. A `Level` below `Level1` is still a maximum search depth, but
+  most data compresses 2 to 10% slower with one than before.
+- `CompressorHC` compresses sources of up to 768 bytes faster: 100 bytes in 74 to
+  88% less time, and 768 bytes in 7 to 41% less. It clears only the part of its
+  hash table that they used. The output does not depend on this (#369).
+- `CompressorCCompat` and `CompressorCCompatHC` write what version 1.12.0 of the C
+  library writes, rather than 1.10.0. **Their compressed output changes**, except
+  at `CCompatLevel3` to `CCompatLevel8`, where no test input changed. Sizes change
+  by less than 0.5% on the test inputs. `CCompatLevel12` takes about 12% less time
+  in 64 KiB blocks; `CCompatFast` takes 1.4 to 3.2% more in 4 MiB blocks, and 12%
+  more for the worst file (#370).
+- `Reader` reads frames with linked blocks of 64 KiB, such as `lz4 -BD -B4`
+  writes, in a further 12 to 15% less time, and of 256 KiB in 2 to 6% less. On
+  Zen 4, decoding other blocks takes about 1% longer on average, and over 2% longer
+  for some files (#366).
+- `ConcurrencyOption` now also applies to reading frames with linked blocks of 64
+  and 256 KiB, which takes 31 to 42% less time than before, with the previous
+  change. Any number above 1 has the same effect on them. `Reader` then reads
+  ahead from its source, as it does for independent blocks. **If you stop reading
+  such a frame before its end, call `Reset`**, with `nil` if you have no other
+  source, or its goroutines and buffers are never released. This was already so
+  for independent blocks, but not for linked ones; the docs now say it (#367,
+  #372).
+- `Reader` and `Writer` take buffers that fit the data, rather than whole blocks,
+  4 MiB by default. A new `Reader` takes 13 to 21 µs for a frame of 1 KiB instead
+  of 260 to 485 µs. Reading a frame of 100 bytes with `io.ReadAll` can take a few
+  percent longer. With `LegacyOption` and concurrency, the block after a `Flush`
+  now holds up to 8 MiB, like the others; it held only as much as
+  `BlockSizeOption` says (#368).
+- `Reader.Read` returns the data of one block, as `io.Reader` recommends, rather
+  than reading on until it has filled its buffer. It blocked when a peer called
+  `Writer.Flush` and kept the connection open. If your code relies on `Read` to
+  fill the buffer, use `io.ReadFull`. `io.EOF` now comes from the `Read` after the
+  one that returns the last data, not with it (#354).
+- `Reader` copies its dictionary only for frames with linked blocks, rather than
+  twice for every frame, and keeps only the last 64 KiB of it, all that a match
+  can refer to. Reading a 500-byte frame with a 64 KiB dictionary takes 0.46 µs
+  instead of 3.76 µs on a Neoverse N1 (#347).
+- `CompressingReader` returns its input buffer, 4 MiB by default, to the pool at
+  the end of the stream or on `Reset`, instead of leaving it to the garbage
+  collector (#347).
+
+### Fixed
+
+- Compressing with `Fast` no longer delays garbage collection until the block is
+  finished. Go cannot preempt assembly, so since v4.2.0 stopping the world took a
+  median of 4 to 10 ms with 4 MiB blocks; the compressor now returns to Go every
+  64 KiB, and it takes about 0.1 ms. On its own, this makes `Fast` about 1%
+  faster than v4.2.0 on a Neoverse N1, 1% slower on a V3 and 0.4% slower on
+  Granite Rapids (#349).
+- `Writer` with concurrency returns an error from its destination on the next
+  `Write`, `ReadFrom` or `Flush` after the failure, and on all later ones until
+  `Reset`. They went on accepting data, and only `Close` returned the error
+  (#355).
+- `Writer.Close` waits for the blocks being compressed concurrently after an
+  error, and so does `Reset` without `Close`. A goroutine could go on writing to
+  the destination after `Close` returned, and was never stopped (#345).
+- `Reader.WriteTo`, which `io.Copy` uses, returns no error after `Read` has
+  reached the end of the stream. It returned `io.EOF` (#345).
+- `Reader` keeps the concurrency from `ConcurrencyOption` after a frame with
+  linked blocks. It read every later frame without concurrency, even after
+  `Reset` (#345).
+- The arm block decoder handles destinations that span the address
+  `0x80000000`. It compared addresses as signed numbers, so it could return
+  wrong data without an error, or crash (#346).
+
+### Verification
+
+- Machine-checked proofs in Lean cover the amd64 and arm64 block assembly, for
+  every input. The decoder writes what a block decodes to, or returns an error.
+  What `Fast` writes decodes to its input, and every match that the search for
+  `Level1` to `Level9` finds is a true copy. None of them reads or writes outside
+  the memory it is given. CI checks the proofs on every change (#353, #356, #357,
+  #358, #360, #362, #366, #369).
+- The Go code around that assembly is proved too, from the source that ships, for
+  decoding, `Fast` and `Level1` to `Level9`: a block that the compressors return
+  decodes to its input, without a dictionary (#363, #364). They leave `src` and
+  the dictionary as they were, also when they fail (#374). CI also checks that
+  every amd64 and arm64 system builds this Go code (#371).
+- CI also checks, in tests and fuzzers on amd64 and arm64, what the proofs assume
+  of the calls into the assembly but do not prove, such as that buffers do not
+  overlap (#361). That covers only the inputs that they try. `Reader` and
+  `Writer`, with their goroutines and buffers, compression with a dictionary, the
+  `CCompat` levels, which are compared with the C library's output, the pure Go
+  versions, the 32-bit arm decoder and xxHash are tested but not proved.
+  `proofs/README.md` lists what the proofs cover and what they assume.
+- The proofs assume that `dst` does not overlap `src` or the dictionary, and the
+  block functions and methods now say so. This was always a requirement, but was
+  not written down (#353).
+
+### `lz4c`
+
+This ships in the `cmd/lz4c` release that follows this tag.
+
+- `lz4c compress -bench` counts all of the output. It left out the last block and
+  any still being compressed, and could report a 1.5 MB file as 7 bytes (#348).
+
 ## v4.2.0
 
 The `Fast` and `Level1` to `Level9` compressors are now assembly at their core

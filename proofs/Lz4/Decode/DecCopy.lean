@@ -65,4 +65,14 @@ theorem Dyn.app {out out2 : List Byte} {s t : St} (h : Dyn W M out s) {c : Nat} 
   · rw [m1 _ (by omega) (by omega), h1 i e]; exact h.bytes i e
   · have := m2 (i - out.length) (by omega)
     rw [show W.lo + i = s.ax + (i - out.length) by omega, this]; congr 1; omega
+
+set_option hygiene false in
+/-- A block that copies `n` bytes if bit `n` of the length is set, and goes on to `f`: `lit8` to `lit2`, and `dictShort8` to `dictShort2`. -/
+macro "some_of" n:num "," e:ident "," f:ident : tactic => `(tactic|
+  (have ⟨lo, hi, fr, ap, tp, tp'⟩ := A; have ax := h.ax; have m := h.m
+   cases arch <;> (
+   uz; zs; zj h3 <;> rw [$e:ident] at h3
+   · exact $f A hq (k := k) { h with } h1 (by dsimp only; omega)
+   · zs; refine .jmp ($f A hq (k := k + $n) { h with ax := by dsimp only; omega, m := ?_ } (by dsimp only; omega) (by dsimp only; omega))
+     cpd m)))
 end Lz4.Decode.Dec

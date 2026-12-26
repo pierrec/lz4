@@ -95,13 +95,14 @@ theorem lengthExt_255 {b r} (h : b.toNat = 255) : lengthExt (b :: r) = (lengthEx
 theorem lengthExt_end {b r} (h : ¬ b.toNat = 255) : lengthExt (b :: r) = some (b.toNat, r) := by
   rw [lengthExt, ite_eq_right h]
 
-/-- `litExtLoop` adds up the rest of a literal length. `F` is the spec from there on. -/
-theorem litExtLoop (ok : Bufs W) {out} {s : St} {X : Type} {P : Option X → St → Prop} (hP : P none = Post W M none)
+/-- `litExtLoop` and `matchExtLoop` add up the rest of a length. `F` is the spec from there on. -/
+theorem lengthLoop {l₀ l₁} (which : l₀ = .L_litExtLoop ∧ l₁ = .L_literalsChecked ∨ l₀ = .L_matchExtLoop ∧ l₁ = .L_matchCheck)
+    (ok : Bufs W) {out} {s : St} {X : Type} {P : Option X → St → Prop} (hP : P none = Post W M none)
     (F : Nat → List Byte → Option X) (B N : Nat) (hB : B < 144115188075855872) (h : Dyn W M out s)
     (hF : ∀ n r a b z c l, Src W M a r → r.length < N → n ≤ B →
-      At arch W (P (F n r)) .L_literalsChecked ({ s with si := a, r14 := n, r12 := b, zf := z, cf := c, lt := l })) :
+      At arch W (P (F n r)) l₁ ({ s with si := a, r14 := n, r12 := b, zf := z, cf := c, lt := l })) :
     ∀ r acc a b z c l, Src W M a r → r.length ≤ N → acc + 255 * r.length ≤ B →
-      At arch W (P ((lengthExt r).bind fun (n, r) => F (acc + n) r)) .L_litExtLoop
+      At arch W (P ((lengthExt r).bind fun (n, r) => F (acc + n) r)) l₀
         ({ s with si := a, r14 := acc, r12 := b, zf := z, cf := c, lt := l }) := by
   have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h
   have := ok.shi
@@ -110,7 +111,7 @@ theorem litExtLoop (ok : Bufs W) {out} {s : St} {X : Type} {P : Option X → St 
   | nil =>
     intro acc a b z c l hs hN hA
     have hl := hs.len; simp only [List.length_nil] at hl
-    cases arch <;> (
+    rcases which with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases arch <;> (
     uz; zs; zj h1
     · rw [lengthExt_nil, Option.bind_none, hP]; exact corrupt keep
     · omega)
@@ -119,7 +120,7 @@ theorem litExtLoop (ok : Bufs W) {out} {s : St} {X : Type} {P : Option X → St 
     have hl := hs.len; have hlo := hs.lo; simp only [List.length_cons] at hl hN hA
     have hx : s.m a = x := (h.src ok hlo (by omega)).trans hs.head
     have xl := x.isLt
-    cases arch <;> (
+    rcases which with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases arch <;> (
     uz; zs; zj h1
     · omega
     · z1; rw [le1, hx]; zs; zj h2

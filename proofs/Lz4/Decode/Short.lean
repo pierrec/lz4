@@ -34,33 +34,18 @@ theorem tileEnd (hq : Lands D off n M Q) (s : St) (T b e : Nat) (w : Wild W D of
     refine .jmp (wildDone hq _ T w' ?_)
     pats he)
 
-theorem tileCheck (hq : Lands D off n M Q) (s : St) (T b e : Nat) (w : Wild W D off n s T) (hD : D ≤ s.ax)
+/-- Both tile loops: `tileCheck48` has the length of its tile in the code. -/
+theorem tileCheck {l} (hq : Lands D off n M Q) (s : St) (T b e : Nat) (w : Wild W D off n s T) (hD : D ≤ s.ax)
     (hA : Agree M D off s.m s.ax) (hP : Pat D off M s b) (he : Mul off e) (h1 : b + e = s.ax) (h2 : D ≤ b + off)
-    (h3 : s.r12 + 32 = T) (hd : Mul off s.di) (h4 : 0 < s.di) (h5 : s.di ≤ 64) (h6 : s.ax ≤ T + 32) :
-    Copies arch W Q .L_tileCheck s := by
+    (h3 : s.r12 + 32 = T) (hd : Mul off s.di) (h4 : 0 < s.di) (h5 : s.di ≤ 64) (h6 : s.ax ≤ T + 32)
+    (hl : l = .L_tileCheck ∨ l = .L_tileCheck48 ∧ s.di = 48) : Copies arch W Q l s := by
   generalize hj : T + 64 - s.ax = j
   induction j using Nat.strongRecOn generalizing s e with
   | _ j ih =>
-  cases arch <;> (
+  rcases hl with rfl | ⟨rfl, h48⟩ <;> cases arch <;> (
   open_w; zs; zj h
   · uz; zs
-    refine .jmp (ih _ ?_ _ (e + s.di) w' ?_ ?_ ⟨hP.p0, hP.p1, hP.p2, hP.p3⟩ (he.add hd) ?_ ?_ hd ?_ ?_ ?_ rfl) <;>
-      (try dsimp only) <;> try omega
-    pats he
-  · refine .jmp (tileEnd hq _ T b e w' hD hA ⟨hP.p0, hP.p1, hP.p2, hP.p3⟩ he h1 h2 ?_)
-    (try dsimp only); omega)
-
-theorem tileCheck48 (hq : Lands D off n M Q) (s : St) (T b e : Nat) (w : Wild W D off n s T) (hD : D ≤ s.ax)
-    (hA : Agree M D off s.m s.ax) (hP : Pat D off M s b) (he : Mul off e) (h1 : b + e = s.ax) (h2 : D ≤ b + off)
-    (h3 : s.r12 + 32 = T) (hd : Mul off s.di) (h4 : s.di = 48) (h6 : s.ax ≤ T + 32) :
-    Copies arch W Q .L_tileCheck48 s := by
-  generalize hj : T + 64 - s.ax = j
-  induction j using Nat.strongRecOn generalizing s e with
-  | _ j ih =>
-  cases arch <;> (
-  open_w; zs; zj h
-  · uz; zs
-    refine .jmp (ih _ ?_ _ (e + s.di) w' ?_ ?_ ⟨hP.p0, hP.p1, hP.p2, hP.p3⟩ (he.add hd) ?_ ?_ hd ?_ ?_ rfl) <;>
+    refine .jmp (ih _ ?_ _ (e + s.di) w' ?_ ?_ ⟨hP.p0, hP.p1, hP.p2, hP.p3⟩ (he.add hd) ?_ ?_ hd ?_ ?_ ?_ (by first | exact .inl rfl | exact .inr ⟨rfl, h48⟩) rfl) <;>
       (try dsimp only) <;> try omega
     pats he
   · refine .jmp (tileEnd hq _ T b e w' hD hA ⟨hP.p0, hP.p1, hP.p2, hP.p3⟩ he h1 h2 ?_)
@@ -72,9 +57,9 @@ theorem tile (hq : Lands D off n M Q) (s : St) (T b e : Nat) (w : Wild W D off n
     Copies arch W Q .L_tile s := by
   cases arch <;> (
   open_w; zs; zj h
-  · refine tileCheck48 hq _ T b e w' hD hA ⟨hP.p0, hP.p1, hP.p2, hP.p3⟩ he h1 h2 ?_ hd h h6
+  · refine tileCheck hq _ T b e w' hD hA ⟨hP.p0, hP.p1, hP.p2, hP.p3⟩ he h1 h2 ?_ hd h4 h5 h6 (.inr ⟨rfl, h⟩)
     (try dsimp only); omega
-  · refine .jmp (tileCheck hq _ T b e w' hD hA ⟨hP.p0, hP.p1, hP.p2, hP.p3⟩ he h1 h2 ?_ hd h4 h5 h6)
+  · refine .jmp (tileCheck hq _ T b e w' hD hA ⟨hP.p0, hP.p1, hP.p2, hP.p3⟩ he h1 h2 ?_ hd h4 h5 h6 (.inl rfl))
     (try dsimp only); omega)
 
 theorem tileStep (hq : Lands D off n M Q) (s : St) (T b e : Nat) (w : Wild W D off n s T) (hD : D ≤ s.ax)

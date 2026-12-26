@@ -104,33 +104,15 @@ theorem lit1 (A : Cp W s0.ax a c) (hq : LC arch W Q s0 a c) {s : St} {k} (h : LI
 
 theorem lit2 (A : Cp W s0.ax a c) (hq : LC arch W Q s0 a c) {s : St} {k} (h : LI s0 a k s) (h1 : s.si = a + k)
     (h2 : k + s.r14 % 4 = c) : At arch W Q .L_lit2 s := by
-  have ⟨lo, hi, fr, ap, tp, tp'⟩ := A; have ⟨cx, dx, bx, r8, r9, di, ax, m⟩ := h
-  cases arch <;> (
-  uz; zs; zj h3 <;> rw [and2] at h3
-  · exact lit1 A hq (k := k) ⟨cx, dx, bx, r8, r9, di, ax, m⟩ h1 (by dsimp only; omega)
-  · zs; refine .jmp (lit1 A hq (k := k + 2) ⟨cx, dx, bx, r8, r9, di, by dsimp only; omega, ?_⟩
-      (by dsimp only; omega) (by dsimp only; omega))
-    cpd m)
+  some_of 2, and2, lit1
 
 theorem lit4 (A : Cp W s0.ax a c) (hq : LC arch W Q s0 a c) {s : St} {k} (h : LI s0 a k s) (h1 : s.si = a + k)
     (h2 : k + s.r14 % 8 = c) : At arch W Q .L_lit4 s := by
-  have ⟨lo, hi, fr, ap, tp, tp'⟩ := A; have ⟨cx, dx, bx, r8, r9, di, ax, m⟩ := h
-  cases arch <;> (
-  uz; zs; zj h3 <;> rw [and4] at h3
-  · exact lit2 A hq (k := k) ⟨cx, dx, bx, r8, r9, di, ax, m⟩ h1 (by dsimp only; omega)
-  · zs; refine .jmp (lit2 A hq (k := k + 4) ⟨cx, dx, bx, r8, r9, di, by dsimp only; omega, ?_⟩
-      (by dsimp only; omega) (by dsimp only; omega))
-    cpd m)
+  some_of 4, and4, lit2
 
 theorem lit8 (A : Cp W s0.ax a c) (hq : LC arch W Q s0 a c) {s : St} {k} (h : LI s0 a k s) (h1 : s.si = a + k)
     (h2 : k + s.r14 = c) (h4 : s.r14 < 16) : At arch W Q .L_lit8 s := by
-  have ⟨lo, hi, fr, ap, tp, tp'⟩ := A; have ⟨cx, dx, bx, r8, r9, di, ax, m⟩ := h
-  cases arch <;> (
-  uz; zs; zj h3 <;> rw [and8] at h3
-  · exact lit4 A hq (k := k) ⟨cx, dx, bx, r8, r9, di, ax, m⟩ h1 (by dsimp only; omega)
-  · zs; refine .jmp (lit4 A hq (k := k + 8) ⟨cx, dx, bx, r8, r9, di, by dsimp only; omega, ?_⟩
-      (by dsimp only; omega) (by dsimp only; omega))
-    cpd m)
+  some_of 8, and8, lit4
 
 theorem lit (A : Cp W s0.ax a c) (hq : LC arch W Q s0 a c) {s : St} {k} (h : LI s0 a k s) (h1 : s.si = a + k)
     (h2 : k + s.r14 = c) : At arch W Q .L_lit s := by

@@ -57,7 +57,7 @@ theorem matchLen (k : Cont arch W M dict N P) {s : St} {out r nib off} (h : Dyn 
     exact matchCheck k (dictOk k) (dy h) hs hr h14 (by omega) h10 (by omega) ho
   · have e : length nib r = (lengthExt r).map fun (n, rest) => (15 + n, rest) := by unfold length; rw [ite_eq_left (by omega)]
     rw [afterOff, e, Option.bind_map]
-    have := matchExtLoop (P := P) (s := s) k.bufs k.none_ (fun n r => afterLen dict (W.hi - W.lo) n off r out)
+    have := lengthLoop (.inr ⟨rfl, rfl⟩) (P := P) (s := s) k.bufs k.none_ (fun n r => afterLen dict (W.hi - W.lo) n off r out)
       144115188075855871 (r.length) (by omega) h
       (fun n r' a b z c l hs' hr' hn' => matchCheck k (dictOk k) (dy h) hs' (by omega) rfl (by omega) h10 (by omega) ho)
       r 15 s.si s.r12 (some (decide (s.r14 = 15))) (some (decide (s.r14 < 15))) (some (less s.r14 15)) hs (Nat.le_refl _) (by omega)

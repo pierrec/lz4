@@ -1,7 +1,6 @@
 import Lz4.TCB.Encode
 
-/-! Independent statement of the format, written from lz4_Block_format.md, as an
-ENCODING RELATION (which bytes represent which sequences), not as a decoder. -/
+/-! That `decode` agrees with `Fmt.Block`, which states the format as a relation and not as a decoder, and so that a block has one reading. -/
 namespace Lz4.Block
 theorem lengthExt_lt {s n r} (h : lengthExt s = some (n, r)) : r.length < s.length := by
   induction s generalizing n r with
@@ -46,23 +45,6 @@ namespace Fmt
 set_option linter.deprecated false
 open Lz4.Block (Byte)
 
-/-- `m` is a match: every byte of it equals the byte `off` positions earlier, where
-positions run through dictionary, earlier output and `m` itself. -/
-def IsMatch (dict out m : List Byte) (off : Nat) : Prop :=
-  ∀ i, i < m.length → (dict ++ out ++ m)[dict.length + out.length + i]? =
-                      (dict ++ out ++ m)[dict.length + out.length + i - off]?
-
-/-- `enc` is a run of sequences with matches that takes the output from `out` to `fin`. -/
-inductive Seqs (dict : List Byte) : List Byte → List Byte → List Byte → Prop
-  | nil (out) : Seqs dict out [] out
-  | cons {out lits m rest fin off} : 4 ≤ m.length → 1 ≤ off → off ≤ 65535 →
-      off ≤ dict.length + (out ++ lits).length → IsMatch dict (out ++ lits) m off →
-      Seqs dict (out ++ lits ++ m) rest fin →
-      Seqs dict out (encSeq lits off m.length ++ rest) fin
-
-/-- Block = sequences, then a last sequence of literals only. (End rules 2, 3 not included.) -/
-def Block (dict block out : List Byte) : Prop :=
-  ∃ enc pre lits low, low < 16 ∧ Seqs dict [] enc pre ∧ block = enc ++ encLast lits low ∧ out = pre ++ lits
 /-- NOT in the format: at least one sequence, and the block stops right after a match. -/
 def StopsAfterMatch (dict block out : List Byte) : Prop :=
   block ≠ [] ∧ Seqs dict [] block out
@@ -346,7 +328,7 @@ theorem decode_iff (dict : List Byte) (cap : Nat) (block out : List Byte) :
 /-- Every format block is accepted with the right bytes when they fit. -/
 theorem valid_accepted {dict cap block out} (h : Block dict block out) (hc : out.length ≤ cap) :
     decode dict cap block = some out := (decode_iff ..).2 ⟨hc, .inl h⟩
-/-- A block has at most one meaning. -/
+/-- A block has at most one reading, given the dictionary. -/
 theorem Block.unique {dict block o1 o2} (h1 : Block dict block o1) (h2 : Block dict block o2) : o1 = o2 := by
   have a := valid_accepted (cap := max o1.length o2.length) h1 (by omega)
   rw [valid_accepted h2 (by omega)] at a; exact (Option.some.inj a).symm

@@ -288,4 +288,17 @@ theorem br {k l} (b : Bool) (h : holds s k = some b) (t : b = true → Runs (mac
   · exact .not h (f rfl)
   · exact .taken h (t rfl)
 end
+
+/-! ### Tactics that run a block -/
+/-- Run a step. Each proof has its own rule for this. -/
+syntax "z1" : tactic
+/-- Run on, to a jump, or to a step that needs something said of a number first. -/
+macro "zs" : tactic => `(tactic| repeat z1)
+/-- Go both ways at a branch. -/
+syntax "zj" ppSpace ident : tactic
+macro_rules | `(tactic| zj $h:ident) => `(tactic|
+  (refine br _ rfl ?_ ?_ <;> intro $h:ident <;>
+   try simp only [Option.map_some, Option.bind_some, Bool.not_eq_true', Bool.not_eq_false', Bool.or_eq_true, Bool.or_eq_false_iff,
+     decide_eq_true_eq, decide_eq_false_iff_not, Bool.not_true, Bool.not_false] at $h:ident <;>
+   try dsimp only))
 end Lz4

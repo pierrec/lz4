@@ -18,7 +18,7 @@ macro "uz" : tactic => `(tactic|
    conv => arg 4; dsimp only [code]; first | unfold AMD64.Fast.code | unfold ARM64.Fast.code))
 set_option hygiene false in
 /-- Run a step. -/
-macro "z1" : tactic => `(tactic|
+macro_rules | `(tactic| z1) => `(tactic|
   (refine step (by first
       | exact trivial
       | exact rfl
@@ -27,13 +27,6 @@ macro "z1" : tactic => `(tactic|
    dsimp only [next, World.env, cmpfl, zfl, subv, holds, St.getx, St.setx, St.tab, St.setTab, St.setOut, St.fl, St.set, St.set?, St.get, St.src, St.idx, St.ea, World.arg,
      Option.map, Option.bind]
    nw))
-macro "zs" : tactic => `(tactic| repeat z1)
-/-- Go both ways at a branch. -/
-macro "zj" h:ident : tactic => `(tactic|
-  (refine br _ rfl ?_ ?_ <;> intro $h:ident <;>
-   try simp only [Option.map_some, Option.bind_some, Bool.not_eq_true', Bool.not_eq_false', Bool.or_eq_true, Bool.or_eq_false_iff,
-     decide_eq_true_eq, decide_eq_false_iff_not, Bool.not_true, Bool.not_false] at $h:ident <;>
-   try dsimp only))
 
 /-- What a lookup of entry `k` gives. -/
 @[reducible] def entu (z : Bool) (u : Nat → Nat) (k x : Nat) : Nat := match z with | false => Lz4.ent (u (k / 32)) k x 0 | true => x

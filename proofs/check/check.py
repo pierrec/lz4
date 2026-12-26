@@ -61,12 +61,12 @@ with tempfile.TemporaryDirectory() as T:
     if models['amd64']!=models['arm64']: die('the Go code in internal/lz4block has another model on arm64 than on amd64')
 for m,s in zip(MODELS,models['amd64']): os.makedirs('.lake/model/'+os.path.dirname(m),exist_ok=True); open('.lake/model/'+m,'w').write(s)
 print('model: up to date with the Go code')
-# go2lean read the files that Linux builds with the tag lean. Without it, every system must build the same, but for contract_lean.go.
+# go2lean read the files that Linux builds with the tag lean. Without it, every system must build the same, but for the two *_lean.go.
 def files(goos,arch,cgo,*tags): return subprocess.run(['go','list',*tags,'-f','{{.ImportPath}}: {{.GoFiles}} {{.CgoFiles}} {{.SFiles}}',*('./'+os.path.dirname(m) for m in MODELS)],
     cwd='..',env=dict(os.environ,GOOS=goos,GOARCH=arch,CGO_ENABLED=cgo,GOFLAGS=''),check=True,capture_output=True,text=True).stdout
 systems=re.findall(r'^(\w+)/(amd64|arm64)$',subprocess.run(['go','tool','dist','list'],check=True,capture_output=True,text=True).stdout,re.M)
 for goos,arch in systems:
-    model,built=files('linux',arch,'0','-tags=lean').replace(' contract_lean.go',''),files(goos,arch,'1')
+    model,built=files('linux',arch,'0','-tags=lean').replace(' contract_lean.go','').replace(' proof_lean.go',''),files(goos,arch,'1')
     if model!=built: die(f'the model is not of the files that {goos}/{arch} builds. It is of\n{model}and not of\n{built}')
 print(f'Go files: the model is of those that all {len(systems)} amd64 and arm64 systems build')
 

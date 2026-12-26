@@ -9,8 +9,6 @@ theorem toInt_nat {x : BitVec 64} (h : 0 ≤ x.toInt) : x.toInt = x.toNat := by 
 theorem nat_toInt {x : BitVec 64} (h : x.toNat < 2 ^ 63) : x.toInt = x.toNat := by rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
 theorem word_self (x : BitVec 64) : x = BitVec.ofNat 64 x.toNat := by simp
 
-/-- `n` numbers of `w` bytes each from `a`. -/
-def nums (w : Nat) (m : Mem) (a : Addr) (n : Nat) : List Nat := (List.range n).map fun i => (m.read (a + BitVec.ofNat 64 (w * i)) w).toNat
 theorem nums_length {w m a n} : (nums w m a n).length = n := by simp [nums]
 theorem nums_getD {w m a n i} (h : i < n) : (nums w m a n).getD i 0 = (m.read (a + BitVec.ofNat 64 (w * i)) w).toNat := by
   simp [nums, List.getD_eq_getElem?_getD, h]
@@ -62,10 +60,6 @@ theorem decoded {S v t dst src dict dlen slen klen} (p : FPre S v dst src dict d
 
 /-! ### `compressBlockChunk` -/
 namespace Enc
-/-- They are in memory. -/
-def vars (m : Mem) (dst src tab use : Addr) (dlen slen : Nat) : Vars :=
-  ⟨bytes m dst dlen, bytes m src slen, nums 2 m tab 65536, if use = 0 then none else some (nums 4 m use 2048)⟩
-
 theorem Inv.congr {src cap s s'} (h : Inv src cap s) (o : s'.out = s.out) (i : s'.si = s.si) (a : s'.anchor = s.anchor)
     (t : ∀ h, h < 65536 → s'.t.pos h = s.t.pos h ∧ s'.t.used h = s.t.used h) : Inv src cap s' :=
   ⟨by rw [o, a]; exact h.seqs, by rw [o]; exact h.fits, by rw [a, i]; exact h.anchor,
@@ -80,17 +74,6 @@ theorem vars_state {m dst src tab use dlen slen si di anchor} (h : di ≤ dlen) 
     · simp only [vars, Vars.state, stOf, z, ite_false, decide_false, Bool.false_or]; rw [nums_getD (by omega)]; simp [Mem.readW]
 
 variable {v t : Call} {dst src tab use : Addr} {dlen slen : Nat}
-/-- **Trusted**: `EAt` in terms of Go's objects, which are apart: `dst`, `src`, the stack in use, and a `Compressor` at `c`. It has `table` at 0
-and `inUse` at 131072, and `use` is that `inUse` or nil. -/
-structure Vars.At (v : Call) (dst src c use : Addr) (dlen slen : Nat) : Prop where
-  rd : v.rd = [⟨src, slen⟩, ⟨v.fp 0, 96⟩]
-  wr : v.wr = [⟨dst, dlen⟩, ⟨c, 131072⟩, ⟨use, useLen use⟩] ++ v.frame ++ [⟨v.fp 96, 24⟩]
-  args : v.word 0 = dst ∧ v.word 8 = BitVec.ofNat 64 dlen ∧ v.word 24 = src ∧ v.word 32 = BitVec.ofNat 64 slen ∧ v.word 48 = c ∧ v.word 56 = use
-  use : use = 0 ∨ use = c + 131072
-  /-- User addresses. -/
-  low : dst.toNat + dlen < 2 ^ 48 ∧ src.toNat + slen < 2 ^ 48 ∧ c.toNat + 139264 < 2 ^ 63 ∧ v.sp.toNat + v.up + 120 < 2 ^ 63
-  apart : [⟨src, slen⟩, ⟨dst, dlen⟩, ⟨c, 139264⟩, ⟨v.sp, v.up + 120⟩].Pairwise Region.Disjoint
-
 theorem Vars.At.eat {c : Addr} (h : Vars.At v dst src c use dlen slen) : EAt v dst src c use dlen slen := by
   obtain ⟨rd, wr, ⟨a0, a8, a24, a32, a48, a56⟩, hu, ⟨dhi, shi, chi, sphi⟩, ap⟩ := h
   simp only [List.pairwise_cons, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, List.Pairwise.nil, and_true, false_implies, implies_true] at ap
@@ -178,10 +161,6 @@ end Enc
 
 /-! ### `hcNext16` and `hcNext32` -/
 namespace Hc
-/-- They are in memory. -/
-def vars (w : Nat) (m : Mem) (src hash chain seqs : Addr) (slen room : Nat) : Vars :=
-  ⟨bytes m src slen, nums w m hash 65536, nums w m chain 65536, seqsOf m seqs room⟩
-
 theorem seqsOf_length {m seqs k} : (seqsOf m seqs k).length = k := by simp [seqsOf]
 theorem seqsOf_take {m seqs n k} (h : k ≤ n) : (seqsOf m seqs n).take k = seqsOf m seqs k := by
   simp [seqsOf, ← List.map_take, List.take_range, Nat.min_eq_left h]
@@ -199,16 +178,6 @@ theorem vars_hashed {l : List Byte} {w m src hash chain seqs slen room} :
   exact ⟨fun o => o.congr fun i h => (e i h).symm, fun o => o.congr e⟩
 
 variable {w : Nat} {v t : Call} {src hash chain seqs : Addr} {slen room : Nat}
-/-- **Trusted**: `HAt` in terms of Go's objects, which are apart: `src`, `seqs`, the stack in use, and an `hcTables` at `h`. It has `hashTable` at 0
-and `chainTable` right after it. -/
-structure Vars.At (w : Nat) (v : Call) (src h seqs : Addr) (slen room : Nat) : Prop where
-  rd : v.rd = [⟨src, slen⟩, ⟨v.fp 0, 88⟩]
-  wr : v.wr = [⟨h, w * 65536⟩, ⟨h + BitVec.ofNat 64 (w * 65536), w * 65536⟩, ⟨seqs, 12 * room⟩] ++ v.frame ++ [⟨v.fp 88, 16⟩]
-  args : v.word 0 = src ∧ v.word 8 = h ∧ v.word 16 = h + BitVec.ofNat 64 (w * 65536) ∧ v.word 24 = seqs
-  /-- User addresses. -/
-  low : src.toNat + slen < 2 ^ 48 ∧ h.toNat + 2 * (w * 65536) < 2 ^ 63 ∧ seqs.toNat + 12 * room < 2 ^ 63 ∧ v.sp.toNat + v.up + 104 < 2 ^ 63
-  apart : [⟨src, slen⟩, ⟨h, 2 * (w * 65536)⟩, ⟨seqs, 12 * room⟩, ⟨v.sp, v.up + 104⟩].Pairwise Region.Disjoint
-
 theorem Vars.At.hat {h : Addr} (a : Vars.At w v src h seqs slen room) : HAt w v src h (h + BitVec.ofNat 64 (w * 65536)) seqs slen room := by
   obtain ⟨rd, wr, ⟨a0, a8, a16, a24⟩, ⟨shi, hhi, qhi, sphi⟩, ap⟩ := a
   simp only [List.pairwise_cons, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, List.Pairwise.nil, and_true, false_implies, implies_true] at ap

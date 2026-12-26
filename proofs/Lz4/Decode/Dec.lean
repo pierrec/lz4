@@ -1,5 +1,5 @@
 import Lz4.Decode.Frame
-import Lz4.Spec.Block
+import Lz4.Spec.Format
 /-! What the proofs of the decoder's blocks share. -/
 namespace Lz4.Decode.Dec
 open Lz4.Block (lengthExt length copyMatch sequence sequences)

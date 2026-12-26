@@ -1,33 +1,10 @@
 import Lz4.Spec.Format
-/-! # What lz4's compressors must produce
+/-! # What `compressBlockChunk` keeps from one call to the next
 
-Trusted: a proof about a compressor says only that it does this. `encSeq` and `encLast`, in `Format.lean`, are the bytes
-of one sequence, as the format document gives them. -/
+Not trusted: it is between the proofs of the assembly and of the Go code. -/
 namespace Lz4.Enc
 open Lz4.Block (Byte)
-open Fmt (encSeq encLast)
 
-/-- `n` bytes of `src` from `a`. -/
-def piece (src : List Byte) (a n : Nat) : List Byte := (src.drop a).take n
-
-/-- `Seqs src enc a`: the bytes `enc` are sequences that stand for the first `a` bytes of `src`. Each sequence is the
-literals from where the last one ended, up to `s`, and then a match of `m` bytes, equal to those `off` before them. -/
-inductive Seqs (src : List Byte) : List Byte → Nat → Prop
-  | nil : Seqs src [] 0
-  | snoc {enc a s m off} : Seqs src enc a → a ≤ s →
-      4 ≤ m → 1 ≤ off → off ≤ 65535 → off ≤ s →
-      (∀ i, i < m → src.getD (s + i) 0 = src.getD (s + i - off) 0) →
-      -- The format's rules for the end of a block: a match starts at least 12 bytes before it, and the last 5 are literals.
-      s + 12 ≤ src.length → s + m + 5 ≤ src.length →
-      Seqs src (enc ++ encSeq (piece src a (s - a)) off m) (s + m)
-
-/-- `block` is a valid block that stands for `src`: sequences, and what is left of `src` as literals. -/
-def Valid (src block : List Byte) : Prop := ∃ enc a, Seqs src enc a ∧ block = enc ++ encLast (src.drop a) 0
-
-/-- `CompressBlockBound`. -/
-def bound (n : Nat) : Nat := n + n / 255 + 16
-
-/-! ## The assembly's part, which is not trusted -/
 /-- The hash table: 65,536 positions modulo 2^16, and which are in use. -/
 structure Table where
   pos : Nat → Nat

@@ -1,17 +1,11 @@
 import Lz4.Spec.Encode
+import Lz4.TCB.Vars
 /-! # What lz4's HC match finder, `hcNext16` and `hcNext32`, must do
 
 Not trusted: it is between the proofs of the assembly and of the Go code. The assembly only finds matches and keeps two tables; Go
 chooses among the matches and writes the block. -/
 namespace Lz4.Hc
 open Lz4.Block (Byte)
-
-/-- A match of `len` bytes at `pos`, equal to those `off` before them. -/
-structure Match where
-  pos : Nat
-  len : Nat
-  off : Nat
-  deriving Repr, DecidableEq
 
 /-- It is a true copy, and obeys the format's limits and its rules for the end of a block. -/
 structure Match.Ok (src : List Byte) (m : Match) : Prop where

@@ -129,9 +129,9 @@ README describes the package itself.
   `//lean:` comments. The CI `proofs` job fails when a change to either breaks
   a proof, or adds an assembly function that has none: run
   `proofs/check/check.py` and repair the proof, as `proofs/README.md` says.
-  Never weaken a statement that it lists under "What to trust", or that
-  `proofs/check/Statements.lean` has, to make a proof pass; say so in the PR if
-  one has to change.
+  All that has to be trusted is in the files that it lists under "What to
+  trust", such as those in `proofs/Lz4/TCB`. Never weaken one of them to make a proof
+  pass; say so in the PR if one has to change.
 - Each assembly routine has a pure-Go equivalent, and a fuzzer checks it
   against that: `FuzzDecodeBlockDifferential` for `decodeBlockGo`,
   `FuzzCompressBlockDifferential` for `compressBlockCoreGo` and
@@ -157,7 +157,7 @@ README describes the package itself.
   - `lz4contract` checks, before each call into the block assembly that has a
     proof, what the proof assumes of the call and is not proved of the Go code,
     such as that nothing overlaps. It is for tests and fuzzers. A
-    change to that Go code, or to `proofs/Lz4/Contract.lean`, may need one to
+    change to that Go code, or to `proofs/Lz4/TCB/Call.lean`, may need one to
     `internal/lz4block/contract_check.go`. Without the tag the checks are empty
     functions, and must not change the machine code.
   - Every assembly or `unsafe` path needs a portable fallback.

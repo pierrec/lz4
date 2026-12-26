@@ -57,7 +57,7 @@ func checkFast(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint3
 	var use []uint32
 	if inUse != nil {
 		use = inUse[:]
-		// Enc.Vars.At in proofs/Lz4/Go/Call.lean: both are in one Compressor.
+		// Enc.Vars.At in proofs/Lz4/TCB/Call.lean: both are in one Compressor.
 		if uintptr(unsafe.Pointer(inUse))-uintptr(unsafe.Pointer(table)) != 131072 {
 			violated("compressBlockChunk layout", unsafe.Pointer(table), unsafe.Pointer(inUse))
 		}
@@ -75,7 +75,7 @@ func checkHC[T hcPosition](t *hcTables[T], src []byte, seqs []hcSeq, from, si, l
 		len(seqs) < 1 || longest != minMatch-1 && len(seqs) != 1 {
 		violated("hcNext arguments", len(src), from, si, low, sn, longest, depth, len(seqs))
 	}
-	// Hc.Vars.At in proofs/Lz4/Go/Call.lean.
+	// Hc.Vars.At in proofs/Lz4/TCB/Call.lean.
 	if unsafe.Offsetof(t.hashTable) != 0 || unsafe.Offsetof(t.chainTable) != 65536*unsafe.Sizeof(T(0)) {
 		violated("hcNext layout", unsafe.Offsetof(t.hashTable), unsafe.Offsetof(t.chainTable))
 	}

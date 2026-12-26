@@ -151,16 +151,9 @@ theorem End.of {l : List (Int × Int × Int)} : ∀ {a : Int} {e : Nat}, 0 ≤ a
 
 /-! ### The loop of `compressBlockHC` -/
 open Go2Lean (Slice)
-/-- An entry of a table, as the assembly reads it: unsigned, in at most 4 bytes. -/
-def entry {T : Type} [Go2Lean.GoInteger T] (x : T) : Nat := (Go2Lean.GoInteger.toGoInt x % 4294967296).toNat
 def tabs {T : Type} [Inhabited T] [Go2Lean.GoInteger T] (hash chain : Slice T) : Tabs := ⟨fun h => entry hash.data[h]!, fun p => entry chain.data[p]!⟩
 /-- Pointers to two tables. -/
 def Arrays {T : Type} (hash chain : Option (Slice T)) : Prop := ∃ h c, hash = some h ∧ chain = some c ∧ h.data.size = 65536 ∧ c.data.size = 65536
-/-- An `hcSeq` as the assembly writes it, in unsigned words. -/
-def word (m : Int × Int × Int) : Match := ⟨(m.1 % 4294967296).toNat, (m.2.1 % 4294967296).toNat, (m.2.2 % 4294967296).toNat⟩
-/-- All that a call of the assembly works on. -/
-def vars {T : Type} [Go2Lean.GoInteger T] (src : Slice UInt8) (hash chain : Option (Slice T)) (l : List (Int × Int × Int)) : Lz4.Hc.Vars :=
-  ⟨bytes src, (hash.getD default).data.toList.map entry, (chain.getD default).data.toList.map entry, l.map word⟩
 /-- The tables have positions of `src` before `a`, each in the entry for its hash. -/
 def Sound {T : Type} [Inhabited T] [Go2Lean.GoInteger T] (src : List Byte) (hash chain : Slice T) (a : Int) : Prop :=
   hash.data.size = 65536 ∧ chain.data.size = 65536 ∧ 0 ≤ a ∧ (tabs hash chain).Hashed src ∧ ∃ S, (tabs hash chain).Ok S a.toNat
@@ -176,9 +169,6 @@ theorem Sound.placed {T : Type} [Inhabited T] [Go2Lean.GoInteger T] {src : List 
   refine (H h hh).imp id fun e => ⟨e, by omega, ?_⟩
   have : entry hash.data[h]! < a.toNat := o.lt _ s
   omega
-/-- What `CompressBlock` keeps of its tables from one call to the next. -/
-def Ready {T : Type} [Inhabited T] [Go2Lean.GoInteger T] (hash chain : Slice T) (start : Int) (dirty : Bool) : Prop :=
-  hash.data.size = 65536 ∧ chain.data.size = 65536 ∧ start = 0 ∧ (dirty = false → ∀ h : Nat, h < 65536 → entry hash.data[h]! = 0)
 /-- `T` can hold each position in a source of `n` bytes. -/
 def Fits (T : Type) [Go2Lean.GoInteger T] (n : Nat) : Prop := ∀ p : Nat, p < n → Go2Lean.GoInteger.toGoInt (Go2Lean.GoInteger.ofGoInt p : T) = p
 /-- `l` are matches that a call may find, if it can return `room` of them. -/

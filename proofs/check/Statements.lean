@@ -1,6 +1,6 @@
 import Lz4.Go.Block
 import Lz4.Go.HCBlock
-import Lz4.Go.Trusted
+import Lz4.Go.Contracts
 /-! What the proofs prove, in full, for check.py. Lean compares each statement here with what the theorem states, so nothing can change
 the one without the other. -/
 open Lz4 VG

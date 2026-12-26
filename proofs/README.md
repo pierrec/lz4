@@ -13,9 +13,8 @@ its own `go.mod` so that `go get` does not download it.
 Each is proved for both architectures. Each also says that the function returns, and reads and writes nothing but the memory it is
 given: not one byte past `src` or `dst`.
 
-`Lz4/Spec/Go.lean` says the same in Go's terms, with lists in place of memory and integers in place of registers. `Lz4/Go/Asm.lean`
-proves that the assembly keeps those contracts too (`decodeBlock_go`, `compress_go`, `hcNext16_go`, `hcNext32_go`), whenever its
-arguments and buffers are where `FPre` in `Lz4/Contract.lean` and `Enc.Vars.At` and `Hc.Vars.At` in `Lz4/Go/Call.lean` say. Those two
+`Lz4/Spec/Go.lean` says the same in Go's terms, with lists in place of memory and integers in place of registers. `Lz4/Go/Trusted.lean`
+proves that the assembly keeps those contracts too (`decodeBlock.contract` and so on), whenever its arguments and buffers are where `FPre` in `Lz4/Contract.lean` and `Enc.Vars.At` and `Hc.Vars.At` in `Lz4/Go/Call.lean` say. Those two
 ask only that whole Go objects are apart. That the two tables in a `Compressor` or an `hcTables` are apart from each other follows from
 where the struct has them.
 

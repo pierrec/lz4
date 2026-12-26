@@ -129,9 +129,7 @@ theorem call_done (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v
     (h : Post (world ((tabsOf w v.mem hash chain).Hashed (bytes v.mem src slen)) w src hash chain seqs slen start si low sn longest depth room) (bytes v.mem src slen) u)
     (mr : Mr (lay p slots) (world was w src hash chain seqs slen start si low sn longest depth room).env v.sp.toNat (mm t.mem) u) (hm : u.m = mm v.mem)
     (sp : t.sp = v.sp) (tup : t.up = v.up) (kept : t.kept = v.kept) : HDone w v t src hash chain seqs slen si low sn longest room := by
-  obtain ⟨up, fr, _⟩ := l
-  generalize hq : (lay p slots).q = q at fr
-  dsimp only [lay] at up
+  have up := l.up; dsimp only [lay] at up
   have sphi := e.sphi; have qhi := e.qhi; have hhi := e.hhi; have chi := e.chi
   obtain ⟨_, k, q1, h⟩ := h
   dsimp only [world] at q1 h
@@ -152,19 +150,7 @@ theorem call_done (hw : w = 2 ∨ w = 4) (l : Lay (lay p slots) v) (e : HPre w v
     obtain ⟨h1, h2, h3, ⟨S, o⟩, h4, h5, h6, h7⟩ := h
     exact ⟨h1, h2, h3, ⟨S, Tabs.Ok.congr (t := ⟨u.t, u.u⟩) o (fun i hi => (entry hw t.mem hhi hi).trans (mr.tab .t i hi)) (fun i hi => (entry hw t.mem chi hi).trans (mr.tab .u i hi))⟩,
       fun q => Tabs.Hashed.congr (t := ⟨u.t, u.u⟩) (h4 q) (fun i hi => (entry hw t.mem hhi hi).trans (mr.tab .t i hi)), h5, h6, h7⟩
-  · have f88 := fp_at (v := v) (off := 88) (by omega)
-    have ew := e.wr
-    have N {r : Region} (hr : r ∈ v.wr) (h1 : r.base.toNat ≤ x.toNat) (h2 : x.toNat < r.base.toNat + r.len) : False :=
-      h r hr (by simp only [Region.Contains]; bv_omega)
-    refine (mm_self _ _).symm.trans ((mr.o _ x.isLt ?_).trans (by rw [hm, mm_self]))
-    unfold Hid; rw [hq]; dsimp only [lay, World.env, world]
-    rintro (⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩)
-    · exact N (r := ⟨v.sp, q⟩) (by rw [ew]; simp [fr (by omega)]) h1 h2
-    · exact N (r := ⟨v.fp 88, 16⟩) (by rw [ew]; simp) (by rw [f88, up]; exact h1) (by rw [f88, up]; exact h2)
-    · exact N (r := ⟨hash, w * 65536⟩) (by rw [ew]; simp) h1 h2
-    · exact N (r := ⟨chain, w * 65536⟩) (by rw [ew]; simp) h1 h2
-    · exact N (r := ⟨seqs, 12 * room⟩) (by rw [ew]; simp) h1 h2
-    · omega
+  · exact (mm_self _ _).symm.trans ((mr.o _ x.isLt ((call_fx hw l e).shown h (by dsimp only [lay]; omega))).trans (by rw [hm, mm_self]))
 
 /-! ### `HPre` can be met: 15 zeros to search, with empty tables -/
 def exMem (p : Nat) : Mem := fun a => match a.toNat - p with

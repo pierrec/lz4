@@ -306,7 +306,10 @@ elab "each " t:tacticSeq : tactic => withEnableInfoTree false do
     let left ← getUnsolvedGoals
     unless left.isEmpty do throwError "unsolved goals\n{goalsToMessageData left}"
     -- The other tasks, and what follows, do not see the lemmas that `t` made.
-    g.withContext do Closure.mkValueTypeClosure (← instantiateMVars (← g.getType)) (← inlineNew env (← instantiateMVars (mkMVar g))) false
+    let v ← g.withContext do Closure.mkValueTypeClosure (← instantiateMVars (← g.getType)) (← inlineNew env (← instantiateMVars (mkMVar g))) false
+    -- Lean logged an error in place of this part of the proof, and `s.restore` below forgets what it logged.
+    if v.value.hasSorry then throwError "{(← Core.getMessageLog).toList.map (·.data)}\n{g}"
+    return v
   let done ← TacticM.par' <| (List.range 4).map fun k => do
     let s ← saveState
     let mut out := []

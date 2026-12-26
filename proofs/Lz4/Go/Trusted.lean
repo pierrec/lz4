@@ -158,8 +158,3 @@ theorem hcNext32.contract (h : hcNext32.IsAsm) : hcNext32.spec := by
   exact ⟨⟨tab', ch', rfl, rfl, by simpa [HcGo.vars, z1] using N.hash, by simpa [HcGo.vars, z2] using N.chain⟩, N⟩
 
 end internal.lz4block
-
-#print axioms internal.lz4block.decodeBlock.contract
-#print axioms internal.lz4block.compressBlockChunk.contract
-#print axioms internal.lz4block.hcNext16.contract
-#print axioms internal.lz4block.hcNext32.contract

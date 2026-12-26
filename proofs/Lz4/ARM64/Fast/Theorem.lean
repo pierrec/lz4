@@ -52,5 +52,4 @@ example : EPre (call exNil) 32768 40960 1048576 0 32 15 0 1 0 0 := by
     | rfl
     | decide
     | (intro a h; revert h; simp only [show exNil.sp = 65536 from rfl, show useLen 0 = 0 from rfl, Region.Contains]; bv_omega)
-#print axioms compress_vg
 end Lz4.ARM64.Fast

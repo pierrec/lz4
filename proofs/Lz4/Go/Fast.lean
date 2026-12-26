@@ -57,5 +57,4 @@ theorem Valid.decode {src block} (h : Valid src block) {cap} (hc : src.length �
   obtain ⟨enc, a, h, rfl⟩ := h
   exact Fmt.valid_accepted ⟨enc, src.take a, src.drop a, 0, by omega, h.fmt, rfl, by simp⟩ hc
 
-#print axioms Valid.decode
 end Lz4.Enc

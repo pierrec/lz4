@@ -51,5 +51,4 @@ example : FPre 4096 (call (exState 32767 1)) 32768 40960 32767 8 6 1 := by
 example : Runs (cpu 4096) vcode (fun t => (call t).word 72 = 8 ∧ bytes t.mem 32768 8 = [97, 98, 99, 98, 99, 98, 99, 98]) (vcode .L_entry) (exState 49152 0) :=
   (decodeBlock_vg 4096 (exState 49152 0) _ _ _ _ _ _ ex_pre).mono fun _ h => ex_done (by decide) h
 
-#print axioms decodeBlock_vg
 end Lz4.ARM64.Decode

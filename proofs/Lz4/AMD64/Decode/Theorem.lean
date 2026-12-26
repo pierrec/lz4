@@ -56,5 +56,4 @@ example : Runs (cpu 4096) (vcode true true)
     (fun t => (call t).word 72 = 8 ∧ bytes t.mem 32768 8 = [97, 98, 99, 98, 99, 98, 99, 98]) (vcode true true .L_entry) (exState 49152 0) :=
   (decodeBlock_vg 4096 (exState 49152 0) _ _ _ _ _ _ true true ex_pre).mono fun _ h => ex_done (by decide) h
 
-#print axioms decodeBlock_vg
 end Lz4.AMD64.Decode

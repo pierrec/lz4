@@ -39,5 +39,4 @@ theorem compress_ok {enc s} (h : Pre W src enc M s) : At arch W (Post W src M) .
     · refine .jmp (S ⟨⟨rfl, rfl, rfl, rfl, by first | exact rfl | trivial, ?_, ?_, rfl, ?_⟩, ⟨?_, rfl, fits, ?_, seqs⟩, anc, lt, t⟩ ?_ false ⟨nofun, fun _ => c.ul h⟩) <;> dsimp only <;> try omega
       · intro a _; rw [mem]
       · rw [mem]; exact bytes
-#print axioms compress_ok
 end Lz4.Fast

@@ -215,5 +215,4 @@ example : Bufs ⟨4096, 4096, 4104, 8192, 8198, 4104, 4109, true, true⟩ := by
   constructor <;> (try unfold Hist) <;> dsimp only <;> omega
 example : Bufs ⟨4096, 4101, 4109, 8192, 8198, 4096, 4096, true, true⟩ := by
   constructor <;> (try unfold Hist) <;> dsimp only <;> omega
-#print axioms decodeBlock_ok
 end Lz4.Decode.Dec

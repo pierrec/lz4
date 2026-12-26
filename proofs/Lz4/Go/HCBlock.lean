@@ -309,5 +309,3 @@ theorem CompressorHC.CompressBlock.correct : CompressorHC.CompressBlock.spec := 
   · exact sound_large R ⟪_⟫ ⟪_⟫
 go_spec CompressorHC.CompressBlock.correct
 end internal.lz4block
-
-#print axioms internal.lz4block.CompressorHC.CompressBlock.correct

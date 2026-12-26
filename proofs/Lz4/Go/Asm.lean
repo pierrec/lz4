@@ -46,10 +46,6 @@ theorem HC.hcNext32_go (v : State) (src h seqs : Addr) (slen room : Nat) (e : Hc
     obtain ⟨_, _, _, _, st, l0, lo, si, l3, _⟩ := ok
     rw [toInt_nat (x := (call v).word 40) (by omega), toInt_nat l0, toInt_nat (x := (call v).word 56) (by omega), toInt_nat (x := (call v).word 64) (by omega)]
     exact Hc.vars_next p (by simp [Call.Frame]) d
-#print axioms Decode.decodeBlock_go
-#print axioms Fast.compress_go
-#print axioms HC.hcNext16_go
-#print axioms HC.hcNext32_go
 end AMD64
 
 namespace ARM64
@@ -88,9 +84,5 @@ theorem HC.hcNext32_go (v : State) (src h seqs : Addr) (slen room : Nat) (e : Hc
     obtain ⟨_, _, _, _, st, l0, lo, si, l3, _⟩ := ok
     rw [toInt_nat (x := (call v).word 40) (by omega), toInt_nat l0, toInt_nat (x := (call v).word 56) (by omega), toInt_nat (x := (call v).word 64) (by omega)]
     exact Hc.vars_next p (by simp [Call.Frame]) d
-#print axioms Decode.decodeBlock_go
-#print axioms Fast.compress_go
-#print axioms HC.hcNext16_go
-#print axioms HC.hcNext32_go
 end ARM64
 end Lz4

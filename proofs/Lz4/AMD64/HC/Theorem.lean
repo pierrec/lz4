@@ -51,7 +51,4 @@ theorem ex_pre {w : Nat} (hw : w = 2 ∨ w = 4) : HPre w (call (exState w)) 4096
     | rfl
     | decide
     | (intro a h; revert h; simp only [show (exState 2).gpr .rsp = 65536 from rfl, show (exState 4).gpr .rsp = 65536 from rfl, Region.Contains]; bv_omega)
-#print axioms ex_pre
-#print axioms hcNext16_vg
-#print axioms hcNext32_vg
 end Lz4.AMD64.HC

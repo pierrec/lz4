@@ -329,6 +329,3 @@ theorem Compressor.CompressBlock.correct : Compressor.CompressBlock.spec := by
   all_goals (try (exact left_down ⟪(255 : Int64) ≤ _⟫; done))
 go_spec Compressor.CompressBlock.correct
 end internal.lz4block
-
-#print axioms internal.lz4block.UncompressBlock.correct
-#print axioms internal.lz4block.Compressor.CompressBlock.correct

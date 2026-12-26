@@ -193,5 +193,4 @@ theorem dictOk {dict : List Byte} {N : Nat} {P : Option (List Byte × List Byte)
   subst hz; zs; zj h2
   · refine go (n + 4) 0 _ ?_ ?_ ?_ ?_ (dy h) rfl rfl ?_ h14 <;> (try dsimp only) <;> omega
   · zs; refine .jmp (go (off - out.length) (n + 4 - (off - out.length)) _ ?_ ?_ ?_ ?_ (dy h) rfl ?_ ?_ ?_) <;> (try dsimp only) <;> omega)
-#print axioms dictOk
 end Lz4.Decode.Dec

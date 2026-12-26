@@ -7,6 +7,7 @@ package lz4block
 //
 //lean:trusted
 //lean:slice src, seqs
+//lean:reads src
 //lean:requires asks(2, src, hash, chain, seqs, from, si, low, sn, longest, depth, room) && len(seqs) <= 64
 //lean:ensures gives(old(src), old(hash), old(chain), old(seqs), src, hash, chain, seqs, si, low, sn, longest, size, searched)
 //go:noescape
@@ -17,6 +18,7 @@ func hcNext16(src *byte, hash, chain *[htSize]uint16, seqs *hcSeq, from, si, low
 //
 //lean:trusted
 //lean:slice src, seqs
+//lean:reads src
 //lean:requires asks(4, src, hash, chain, seqs, from, si, low, sn, longest, depth, room) && len(seqs) <= 64
 //lean:ensures gives(old(src), old(hash), old(chain), old(seqs), src, hash, chain, seqs, si, low, sn, longest, size, searched)
 //go:noescape

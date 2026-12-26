@@ -44,9 +44,10 @@ go_spec hcDepth.correct
 theorem panicked {r : Option (Option Go2Lean.Err)} {P : Prop} (h : ¬ r = none ∧ (r.getD default = none ↔ P ∧ ¬ true = true)) (e : r.getD default = none) : False := (h.2.1 e).2 rfl
 /-- Without one, it is what the function returned. -/
 theorem fine {r : Option (Option Go2Lean.Err)} {P : Prop} (h : r.getD default = none ↔ (some none : Option (Option Go2Lean.Err)).getD default = none ∧ P) (p : P) (e : ¬ r.getD default = none) : False := e (h.2 ⟨rfl, p⟩)
-theorem short_lost {d d' s s' : Slice UInt8} (h : short d s) (e : (d'.data.size : Int) = d.data.size) (e' : s'.data.size = s.data.size) : short d' s' := by
+theorem short_lost {β : Type} {place : String} {args : β} {d d' s : Slice UInt8} (h : short d s) (e : (d'.data.size : Int) = d.data.size) :
+    short (Slice.lost place args d') s := by
   have h : d.data.size < Lz4.Enc.bound s.data.size := h
-  show d'.data.size < Lz4.Enc.bound s'.data.size; rw [e']; omega
+  show (Slice.lost place args d').data.size < Lz4.Enc.bound s.data.size; rw [Slice.lost_data_size]; omega
 theorem short_out {d s : Slice UInt8} {n an : Int64} (v : valid d s n an) (n0 : 0 ≤ n.toInt) (h : ¬ (0 ≤ n.toInt ∧ n.toInt < d.data.size)) : short d s :=
   short_valid v (le64.2 (by rw [len64]; omega))
 theorem short_out_run {d s : Slice UInt8} {n an l : Int64} (v : run d s n an l) (h : ¬ (0 ≤ n.toInt ∧ n.toInt < d.data.size)) : short d s :=
@@ -77,6 +78,7 @@ theorem compressBlockHC.correct : compressBlockHC.spec := by
     all_goals (try intros)
     all_goals split_ands
     all_goals (try (have E := ⟪¬ Option.getD _ default = none ∨ _⟫; rcases E with E | E))
+    all_goals (try have E := ⟪¬ Option.getD _ default = none⟫)
     all_goals (try (exfalso; exact fine ⟪_ ↔ _ ∧ _⟫ (by decide) E))
     all_goals (try (exfalso; have h := ⟪Option.getD _ default = none ↔ _⟫; exact E (h.2 rfl)))
     all_goals (try subst_vars)
@@ -110,9 +112,9 @@ theorem compressBlockHC.correct : compressBlockHC.spec := by
     all_goals (try have O := heads_bounds H (by omega) (by omega))
     all_goals (try have B := block_copy H z (by omega) ⟪¬ _ < _⟫ P ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫)
     all_goals (try with_reducible first
-      | exact short_lost ⟪short _ _⟫ (by rw [Slice.lost_data_size] <;> omega) (Slice.lost_data_size ..)
-      | exact short_lost (short_out_run R ⟪¬ (_ ∧ _)⟫) (by rw [Slice.lost_data_size] <;> omega) (Slice.lost_data_size ..)
-      | exact short_lost (short_out V N ⟪¬ (_ ∧ _)⟫) (by rw [Slice.lost_data_size] <;> omega) (Slice.lost_data_size ..))
+      | exact short_lost ⟪short _ _⟫ (by omega)
+      | exact short_lost (short_out_run R ⟪¬ (_ ∧ _)⟫) (by omega)
+      | exact short_lost (short_out V N ⟪¬ (_ ∧ _)⟫) (by omega))
     all_goals (try exact short_heads H (by omega) (by omega) ⟪_ < _⟫)
     all_goals (try exact B.1)
     all_goals (try exact absurd B.2 (Int.not_lt.2 ⟪_⟫))
@@ -171,7 +173,7 @@ theorem compressBlockHC.correct : compressBlockHC.spec := by
       | exact sound_usable ⟪sound _ _ _⟫
       | exact sound_placed ⟪sound _ _ _⟫ (.inr (by omega))
       | exact sound_placed ⟪sound _ _ _⟫ (.inl rfl)
-      | exact short_lost ⟪short _ _⟫ (by rw [Slice.lost_data_size] <;> omega) (Slice.lost_data_size ..))
+      | exact short_lost ⟪short _ _⟫ (by omega))
     all_goals (try have Q := same_spliced ⟪((Slice.data (α := hcSeq) _).size : Int) = (Slice.data (α := hcSeq) _).size⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫; subst Q)
     all_goals (try first
       | (refine todo_list' ?_ ⟪finds _ _ _ _ _ _⟫ (by omega) (by omega) ⟪_⟫ ⟪_⟫; with_reducible assumption)
@@ -252,13 +254,10 @@ theorem hcTables.compressShort.correct : hcTables.compressShort.spec := by
   tidy
   all_goals (try dsimp only at *)
   all_goals (try simp only [eq_self, true_and, true_implies, i0, i768] at *)
-  -- The copy is src, and so is what the call leaves of it.
+  -- The copy is src.
   all_goals (try (have Q := append_empty ⟪((Slice.data (α := UInt8) _).size : Int) = 0⟫ ⟪_⟫ ⟪∀ k : Nat, _ = ite _ _ _⟫; subst Q))
   all_goals (try (have E := Option.isNone_iff_eq_none.1 ⟪Option.isNone _ = true⟫; subst E))
-  all_goals (try (have Q := (⟪none = none → _ ∧ placed _ _ _⟫ rfl).1; subst Q))
-  all_goals (try (have Q := (⟪_ ∧ placed _ _ _⟫).1; subst Q))
-  all_goals (try (have P := (⟪none = none → _ ∧ placed _ _ _⟫ rfl).2; exact P))
-  all_goals (try (have P := (⟪_ ∧ placed _ _ _⟫).2; exact P))
+  all_goals (try exact ⟪none = none → placed _ _ _⟫ rfl)
   all_goals (try exact absurd rfl ⟪¬ Option.isNone none = true⟫)
   all_goals (try with_reducible rfl)
   all_goals (try with_reducible assumption)
@@ -268,7 +267,8 @@ theorem hcTables.compressShort.correct : hcTables.compressShort.spec := by
   all_goals (try exact empty_usable ⟪empty _⟫)
   all_goals (try exact ⟪_ ∧ _ → block _ _ _⟫ ⟪_ ∧ _⟫)
   all_goals (try exact ⟪0 < Int64.toInt _ → block _ _ _⟫ (by omega))
-  all_goals (try exact short_lost (⟪_ ∨ _ → short _ _⟫ ⟪_ ∨ _⟫) rfl (by omega))
+  all_goals (try exact ⟪_ ∨ _ → short _ _⟫ ⟪_ ∨ _⟫)
+  all_goals (try exact ⟪_ → Int64.toInt _ = 0⟫ ⟪_⟫)
 go_spec hcTables.compressShort.correct
 theorem CompressorHC.CompressBlock.correct : CompressorHC.CompressBlock.spec := by
   intro c src dst depth
@@ -279,12 +279,12 @@ theorem CompressorHC.CompressBlock.correct : CompressorHC.CompressBlock.spec := 
   all_goals (try dsimp only at *)
   all_goals (try simp only [eq_self, true_and, true_implies, le64, lt64, len64, i0, i768, i65536, i2147483647] at *)
   all_goals have R := ⟪readyHC _⟫
-  all_goals (try (have P := (⟪_ ∧ placed _ _ _⟫).1; exact P))
   all_goals (try exact R.1)
   all_goals (try with_reducible assumption)
   all_goals (try (rename _ = none => e; exact nomatch e))
   all_goals (try omega)
-  all_goals (try exact ⟪_ → same _ _⟫ rfl)
+  all_goals (try exact ⟪_ → Int64.toInt _ = 0⟫ ⟪_⟫)
+  all_goals (try (show keepsDictHC _ _; exact (rfl : _ = _)))
   all_goals (try exact ⟪0 < Int64.toInt _ → _⟫ (by omega))
   all_goals (try exact ⟪_ ∨ Int64.toInt _ ≤ 0 → _⟫ (.inr (by omega)))
   all_goals (try exact .inl (⟪¬ _ = none ∨ _ → short _ _⟫ (.inl ⟪_⟫)))
@@ -305,5 +305,3 @@ theorem CompressorHC.CompressBlock.correct : CompressorHC.CompressBlock.spec := 
   · exact sound_large R ⟪_⟫ ⟪_⟫
 go_spec CompressorHC.CompressBlock.correct
 end internal.lz4block
-
-#print axioms internal.lz4block.CompressorHC.CompressBlock.correct

@@ -136,5 +136,4 @@ theorem hcNext_ok (hC : Is arch W C) {s} (p : Pre W src s) : Runs (machine W.env
     uz; zs; zj q
     · refine search hC' x (W.sn + 1) _ S ⟨⟨rfl, rfl, e2.symm, ?_, fun i h => absurd h ?_, mem⟩, ⟨?_, ?_, fun _ => ?_⟩, t.mono ?_, e3.symm, rfl⟩ ?_ <;> (try dsimp only [posn]) <;> omega
     · refine .jmp (add hC' x (S := S) ⟨⟨rfl, rfl, e2.symm, ?_, fun i h => absurd h ?_, mem⟩, ?_, e3.symm, rfl, t, ?_⟩) <;> (try dsimp only [posn]) <;> omega
-#print axioms hcNext_ok
 end Lz4.HC

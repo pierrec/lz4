@@ -129,8 +129,9 @@ README describes the package itself.
   `//lean:` comments. The CI `proofs` job fails when a change to either breaks
   a proof, or adds an assembly function that has none: run
   `proofs/check/check.py` and repair the proof, as `proofs/README.md` says.
-  Never weaken a statement that it lists under "What to trust" to make a proof
-  pass; say so in the PR if one has to change.
+  Never weaken a statement that it lists under "What to trust", or that
+  `proofs/check/Statements.lean` has, to make a proof pass; say so in the PR if
+  one has to change.
 - Each assembly routine has a pure-Go equivalent, and a fuzzer checks it
   against that: `FuzzDecodeBlockDifferential` for `decodeBlockGo`,
   `FuzzCompressBlockDifferential` for `compressBlockCoreGo` and

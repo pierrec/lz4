@@ -3,11 +3,11 @@
 
   0. Fetches Verified Garbage's instruction models and go2lean, at the commits that REPOS names, into .lake.
   1. Writes the listings, the files Code.lean, from ../internal/lz4block/*.s, and has go2lean write a model in Lean of the
-     Go code there into .lake/model. Git keeps neither.
+     Go code there into .lake/model. Git keeps neither. Every amd64 and arm64 system builds the Go files that go2lean reads.
   2. The proofs cover every assembly function in the module, for any system or build tag, but for those in OTHERS.
-  3. Lean accepts every proof, and so does leanchecker, which gives each one to Lean's kernel again. The proofs use only
-     Lean's three standard axioms, and for the Go code those that its trusted functions keep their contracts, each of which
-     another theorem proves from what is trusted of the function.
+  3. Lean accepts every proof, and so does leanchecker, which gives each one to Lean's kernel again. The theorems state what
+     Statements.lean says. They use only Lean's three standard axioms, and for the Go code those that its trusted functions keep
+     their contracts, each of which another theorem proves from what is trusted of the function.
   4. The proved listings are, byte for byte, the machine code that Go links.
 
 Needs git, lake and go (1.24 or later)."""
@@ -61,6 +61,14 @@ with tempfile.TemporaryDirectory() as T:
     if models['amd64']!=models['arm64']: die('the Go code in internal/lz4block has another model on arm64 than on amd64')
 for m,s in zip(MODELS,models['amd64']): os.makedirs('.lake/model/'+os.path.dirname(m),exist_ok=True); open('.lake/model/'+m,'w').write(s)
 print('model: up to date with the Go code')
+# go2lean read the files that Linux builds with the tag lean. Without it, every system must build the same, but for contract_lean.go.
+def files(goos,arch,cgo,*tags): return subprocess.run(['go','list',*tags,'-f','{{.ImportPath}}: {{.GoFiles}} {{.CgoFiles}} {{.SFiles}}',*('./'+os.path.dirname(m) for m in MODELS)],
+    cwd='..',env=dict(os.environ,GOOS=goos,GOARCH=arch,CGO_ENABLED=cgo,GOFLAGS=''),check=True,capture_output=True,text=True).stdout
+systems=re.findall(r'^(\w+)/(amd64|arm64)$',subprocess.run(['go','tool','dist','list'],check=True,capture_output=True,text=True).stdout,re.M)
+for goos,arch in systems:
+    model,built=files('linux',arch,'0','-tags=lean').replace(' contract_lean.go',''),files(goos,arch,'1')
+    if model!=built: die(f'the model is not of the files that {goos}/{arch} builds. It is of\n{model}and not of\n{built}')
+print(f'Go files: the model is of those that all {len(systems)} amd64 and arm64 systems build')
 
 # Each function, and the size of its frame, with what arm64 saves there.
 FUNCS=[('amd64','decodeBlock',0x68),('arm64','decodeBlock',128)]+[(a,f,n) for f in('compressBlockChunk','hcNext16','hcNext32') for a,n in(('amd64',0x40),('arm64',80))]
@@ -86,12 +94,6 @@ for n in sorted(found.keys()|listed.keys()):
     if len(found[n])!=len(have): die(n,'has a function twice:',*found[n])
 print('functions: all assembly is proved, but for',*(f'{n} ({", ".join(fns)})' for n,fns in OTHERS.items()))
 
-THEOREMS=[f'Lz4.{a}.{t}' for a in ('AMD64','ARM64') for t in ('Decode.decodeBlock_vg','Fast.compress_vg','HC.hcNext16_vg','HC.hcNext32_vg','Decode.decodeBlock_go','Fast.compress_go','HC.hcNext16_go','HC.hcNext32_go')]+[
-  'Lz4.Enc.Valid.decode']+[f'internal.lz4block.{f}.contract' for f in('decodeBlock','compressBlockChunk','hcNext16','hcNext32')]
-# The theorems about the Go code, and the functions in assembly whose contracts each takes for axioms.
-# Those contracts are theorems in THEOREMS, if a call of the function is a run of its machine code.
-GO={'UncompressBlock':['decodeBlock'],'Compressor.CompressBlock':['compressBlockChunk'],'CompressorHC.CompressBlock':['hcNext16','hcNext32']}
-TRUST={t:{'propext','Classical.choice','Quot.sound'} for t in THEOREMS}|{f'internal.lz4block.{f}.correct':{'propext','Classical.choice','Quot.sound',*(f'internal.lz4block.{t}.trusted' for t in ts)} for f,ts in GO.items()}
 for p,_,fs in os.walk('Lz4'):
     for f in fs:
         if f.endswith('.lean') and re.search(r'\b(sorry|admit|native_decide|axiom|unsafe|implemented_by|extern|skipKernelTC)\b',open(os.path.join(p,f)).read()): die('not allowed in a proof:',os.path.join(p,f))
@@ -100,16 +102,17 @@ if r.returncode:
     # A signal, as when memory runs out, leaves no error to print.
     print('\n'.join(re.findall(r'^error: .*(?:\n(?!\S+ \[|\w+: ).*){0,20}',out,re.M))[:8000] or out[-2000:])
     die(f'lake build, exit status {r.returncode}. If the assembly, or the Go code around it, has changed, the proofs about what changed need repair')
-ax=dict(re.findall(r"'([\w.]+)' depends on axioms: \[([^\]]*)\]",out))
-for t in TRUST:
-    if t not in ax: die('no report of the axioms of',t)
-    if set(re.split(r',\s*',ax[t]))-TRUST[t]: die(t,'depends on',ax[t])
+# `stop` leaves the rest of a proof out, and needs none of those words.
+if x:=re.findall(r'^warning: (.*declaration uses .*)',out,re.M): die('not proved:',*x)
+r=subprocess.run(['lake','env','lean','check/Statements.lean'],capture_output=True,text=True)
+if r.returncode: die('Statements.lean:',(r.stdout+r.stderr)[-4000:])
+print(r.stdout,end='')
 mods=sorted(os.path.join(p,f)[:-5].replace(os.sep,'.') for p,_,fs in os.walk('Lz4') for f in fs if f.endswith('.lean'))+[m[:-5].replace('/','.') for m in MODELS]
 # One process for each, as one for all of them needs over 6 GB of memory.
 with concurrent.futures.ThreadPoolExecutor(min(4,len(os.sched_getaffinity(0)))) as ex:
     for m,r in zip(mods,ex.map(lambda m:subprocess.run(['lake','env','leanchecker',m],capture_output=True,text=True),mods)):
         if r.returncode: ex.shutdown(cancel_futures=True); die('leanchecker:',m,(r.stdout+r.stderr)[-4000:])
-print(f'proofs: Lean accepts all {len(TRUST)} theorems, and leanchecker all {len(mods)} modules')
+print(f'proofs: Lean accepts all, and leanchecker all {len(mods)} modules')
 
 r=subprocess.run(['lake','env','lean','check/Dump.lean'],capture_output=True,text=True)
 if r.returncode: die('Dump.lean',r.stdout[-2000:]+r.stderr[-2000:])
@@ -123,5 +126,4 @@ with tempfile.TemporaryDirectory() as T:
             try: l,n=match.match(A,listings[f'{arch} {fn}'],symbols,fn,frame)
             except match.Mismatch as e: die(arch,fn,'is not the proved listing:',*e.args)
             print(f'machine code: {arch} {fn}, {l} labels and {n} instructions, with padding, agree')
-for f,ts in GO.items(): print(f'Go code: {f}, if a call of {" or ".join(ts)} is a run of its machine code')
 print('ok')

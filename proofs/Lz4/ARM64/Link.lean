@@ -2,7 +2,7 @@ import Lz4.ARM64.Vg
 /-! Each step of the machine is some of arm64's instructions, so what is proved of the first holds of the second. -/
 namespace Lz4.ARM64
 open VG VG.AArch64
-open Lz4.Fast (slt low low_spec low_set xor64 bit upd)
+open Lz4.Fast (slt low xor64 bit upd)
 variable {A : Type} {R : N → Option Reg} {L : Layout A} {E : Env A} {F : Nat} {v0 v : State} {s : St}
 
 /-- What a choice of registers has to be. Nothing is both in a register and in the frame. -/
@@ -70,7 +70,6 @@ theorem write_w {k : Nat} (hk : k ≤ 32) {x : BitVec k} {d : Reg} : v.write .w 
     have := x.isLt; have := Nat.pow_le_pow_right (n := 2) (by decide) hk
     apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_setWidth]; omega
   simp only [State.write, Size.bits, this]
-theorem set_self (s : St) (d : N) : s.set d (s.get d) = s := by cases d <;> rfl
 theorem set_fl (s : St) (d : N) (n : Nat) (a b c) : (s.fl a b c).set d n = (s.set d n).fl a b c := by cases d <;> rfl
 
 /-! ### Flags of a comparison -/

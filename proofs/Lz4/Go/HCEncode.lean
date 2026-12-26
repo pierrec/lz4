@@ -343,7 +343,6 @@ structure Cx (d dst src : Slice UInt8) (seqs : Slice hcSeq) (di an i f : Int64) 
   e : s = seqs.data[i.toInt.toNat]!
   d0 : 0 ≤ di.toInt
   a0 : 0 ≤ an.toInt
-  dl : di.toInt ≤ d.data.size
   S : Lz4.Enc.Seqs (bytes src) ((bytes d).take di.toInt.toNat) an.toInt.toNat
   L : (conv s.pos - an : Int64).toInt = s.pos.toInt - an.toInt
   M : (conv s.mLen - 4 : Int64).toInt = s.mLen.toInt - 4
@@ -371,10 +370,9 @@ theorem ctx {d dst src : Slice UInt8} {seqs : Slice hcSeq} {di an i f : Int64} {
     Cx d dst src seqs di an i f s := by
   obtain ⟨T, p, le, o⟩ := cur I.2.2.2.2.1 g.1 g.2
   have D := T.1.1
-  obtain ⟨d0, a0, dl, S⟩ := D
+  obtain ⟨d0, a0, _, S⟩ := D
   obtain ⟨L, M, l1, l2, _, l3, _⟩ := lens a0 p le o
-  rw [bytes_len] at dl
-  exact ⟨pre.1.1, pre.1.2, I.2.2.2.1.1, T, p, le, o, g.1, g.2, d0, a0, dl, S, L, M, l1, l2, l3⟩
+  exact ⟨pre.1.1, pre.1.2, I.2.2.2.1.1, T, p, le, o, g.1, g.2, d0, a0, S, L, M, l1, l2, l3⟩
 
 variable {d dst src a c r o1 o2 e : Slice UInt8} {seqs : Slice hcSeq} {di an i q l f : Int64} {s : hcSeq} {v w t : UInt8} {mb : Nat}
 

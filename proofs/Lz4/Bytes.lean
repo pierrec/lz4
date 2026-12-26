@@ -26,15 +26,13 @@ def put (m : Nat → Byte) (a w : Nat) (v : Nat → Byte) : Nat → Byte :=
 theorem ea_pos {a x d : Nat} (h : a + x + (OfNat.ofNat d : Nat) < W64) :
     (((a : Int) + (x : Int) + no_index (OfNat.ofNat d : Int)) % W64).toNat = a + x + (OfNat.ofNat d : Nat) := by
   show (((a : Int) + (x : Int) + (d : Int)) % W64).toNat = a + x + d; have : a + x + d < W64 := h; omega
-theorem ea_zero {a x : Nat} (h : a + x < W64) : (((a : Int) + (x : Int) + 0) % W64).toNat = a + x := by omega
 theorem ea_neg {a x d : Nat} (h : a + x < W64) (h' : (OfNat.ofNat d : Nat) ≤ a + x) :
     (((a : Int) + (x : Int) + -(no_index (OfNat.ofNat d : Int))) % W64).toNat = a + x - (OfNat.ofNat d : Nat) := by
   show (((a : Int) + (x : Int) + -(d : Int)) % W64).toNat = a + x - d; have : d ≤ a + x := h'; omega
 theorem sub_nw {a b : Nat} (h : a < W64) (h' : b ≤ a) : (((a : Int) - (b : Int)) % W64).toNat = a - b := by omega
-theorem dec_nw {a : Nat} (h : a < W64) (h' : 1 ≤ a) : (((a : Int) - 1) % W64).toNat = a - 1 := by omega
 theorem mod_nw {a : Nat} (h : a < W64) : a % W64 = a := Nat.mod_eq_of_lt h
 /-- Drops each `% 2^64` that omega shows does nothing. -/
-macro "nw" : tactic => `(tactic| try simp (disch := omega) only [ea_pos, ea_neg, ea_zero, sub_nw, dec_nw, mod_nw, Nat.add_zero])
+macro "nw" : tactic => `(tactic| try simp (disch := omega) only [ea_pos, ea_neg, sub_nw, mod_nw, Nat.add_zero])
 
 /-! ### Bytes -/
 theorem byte_le (m : Nat → Byte) (a : Nat) {w j : Nat} (h : j < w) : byteOf (le m a w) j = m (a + j) := by

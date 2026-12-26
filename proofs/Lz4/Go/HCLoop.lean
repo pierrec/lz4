@@ -151,7 +151,6 @@ structure Three (src : Slice UInt8) (m1 m : hcSeq) (start an : Int64) : Prop whe
   a : an.toInt ≤ m1.pos.toInt
   gap : m1.pos.toInt + 4 ≤ m.pos.toInt
   st : start.toInt + 3 ≤ m.pos.toInt + m.mLen.toInt
-  z : m1.pos.toInt + m1.mLen.toInt + 12 ≤ src.data.size
 theorem three_nums (w : atSearch3 src m1 m2 start an) : Nums src m1 ∧ Nums src m2 ∧ m1.pos.toInt ≤ m2.pos.toInt := by
   obtain ⟨p1, p2, w⟩ := w
   have N1 := nums p1 w.1
@@ -169,10 +168,8 @@ theorem three (w : atSearch3 src m1 m2 start an) (h : isAfter m2 m1 m) : Three s
   have a : an.toInt.toNat ≤ m1.pos.toInt.toNat := M.w1
   have g : m1.pos.toInt.toNat + 4 ≤ m.pos.toInt.toNat := M.a3
   have s : start.toInt.toNat + 3 ≤ m.pos.toInt.toNat + m.mLen.toInt.toNat := M.st
-  have z : m1.pos.toInt.toNat + m1.mLen.toInt.toNat + 12 ≤ (bytes src).length := M.z
-  rw [bytes_len] at z
   have := N1.p; have := N1.l; have := N.p; have := N.l
-  exact ⟨N1, N, M, by omega, by omega, by omega, by omega⟩
+  exact ⟨N1, N, M, by omega, by omega, by omega⟩
 
 /-- `u` is `m1.until(m.pos)`. -/
 theorem Three.until (w : Three src m1 m start an) (h : isUntil m1 m.pos u) : Nums src u ∧ an.toInt ≤ u.pos.toInt ∧ u.pos.toInt + u.mLen.toInt ≤ m.pos.toInt ∧
@@ -355,11 +352,9 @@ theorem i64 : (64 : Int64).toInt = 64 := rfl
 theorem z32 {x : Int32} : (x = 0) = (x.toInt = 0) := propext ⟨fun h => by rw [h]; rfl, fun h => Int32.toInt_inj.1 h⟩
 theorem e12 : ((1 : Int64) = 2) = False := by simp
 theorem e21 : ((2 : Int64) = 1) = False := by simp
-theorem lenH (s : Slice hcSeq) : s.len.toInt = s.data.size := Slice.toInt_len s
 theorem sn_len' (h : (src.data.size : Int) ≤ 2147483647) : (src.len - 14).toInt = src.data.size - 14 := by
   have L := len64 src
   rw [sub64, L, i14] <;> rw [L, i14] <;> omega
-theorem start0 {T : Type} [Inhabited T] [DecidableEq T] [GoInteger T] {t : hcTables T} {src : Slice UInt8} (h : sound (some t) src 0) : t.start = 0 := h.2.1
 theorem written0 : written dst src 0 0 := ⟨Int.le_refl _, Int.le_refl _, Int.natCast_nonneg _, .nil⟩
 theorem ends_at (h : n.toInt = m.pos.toInt + m.mLen.toInt) (N : Nums src m) :
     (n - 2).toInt = m.pos.toInt + m.mLen.toInt - 2 ∧ (n - 3).toInt = m.pos.toInt + m.mLen.toInt - 3 := by

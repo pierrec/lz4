@@ -115,9 +115,6 @@ theorem less_lt {a b : Nat} (ha : a < 9223372036854775808) (hb : b < 92233720368
 theorem less_sub {a b k : Nat} (ha : a < 9223372036854775808) (hb : b < 9223372036854775808) (hk : k < 9223372036854775808) :
     less a (((b : Int) - (k : Int)) % W64).toNat = decide (a + k < b) := by
   unfold less; rw [less'.2]; unfold slt; rw [decide_eq_decide]; omega
-theorem sub_less {a b k : Nat} (ha : a < 9223372036854775808) (hb : b < 9223372036854775808) (hk : k < 9223372036854775808) :
-    less (((b : Int) - (k : Int)) % W64).toNat a = decide (b < a + k) := by
-  unfold less; rw [less'.2]; unfold slt; rw [decide_eq_decide]; omega
 
 theorem lo32_eq (x : Nat) : lo32 x = x % 4294967296 := lo32'.2 x
 theorem rol_eq {w : BitVec 32} {n : Nat} (h1 : 2 ≤ n) (h2 : n ≤ 31) : (w.rotateLeft n).toNat = rol32 w.toNat n := by

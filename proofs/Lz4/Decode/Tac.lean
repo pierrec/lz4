@@ -109,7 +109,6 @@ macro "open_w" : tactic => `(tactic|
 set_option hygiene false in
 /-- `Wild` of a later state. -/
 macro "w'" : term => `(⟨cx, by (try dsimp only); omega, by (try dsimp only); omega, by (try dsimp only); omega, rm⟩)
-macro "arith" : tactic => `(tactic| all_goals (try dsimp only) <;> try omega)
 set_option hygiene false in
 macro "cut" q:term "," hk:term : tactic => `(tactic|
   (refine Runs.cut (M := M) (D := D) (off := off) $q (by bytes $hk) ?_

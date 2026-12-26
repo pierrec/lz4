@@ -10,7 +10,7 @@ macro "uz" : tactic => `(tactic|
   conv => arg 4; dsimp only [code16, code32]; first | unfold AMD64.HC.code16 | unfold AMD64.HC.code32 | unfold ARM64.HC.code16
                                                     | unfold ARM64.HC.code32)
 /-- Run a step. -/
-macro "z1" : tactic => `(tactic|
+macro_rules | `(tactic| z1) => `(tactic|
   (refine step (by first
       | exact trivial
       | exact rfl
@@ -18,10 +18,8 @@ macro "z1" : tactic => `(tactic|
       | (dsimp only [ok, World.env, InS, St.fl, St.set, St.get, St.src, St.idx, St.ea]; nw; omega)) ?_
    dsimp only [next, World.env, cmpfl, zfl, subv, holds, St.tab, St.setTab, St.setOut, St.fl, St.set, St.get, St.src, St.idx, St.ea, World.arg, Option.map, Option.bind]
    nw))
-/-- Run on, to a branch, or to a step that needs something said of a number first. -/
-macro "zs" : tactic => `(tactic| repeat z1)
-/-- Go both ways at a branch. -/
-macro "zj" h:ident : tactic => `(tactic|
+/-- Go both ways at a branch, and say what a signed comparison means. -/
+macro_rules | `(tactic| zj $h:ident) => `(tactic|
   (refine br _ rfl ?_ ?_ <;> intro $h:ident <;>
    try simp (disch := omega) only [Option.map_some, Option.bind_some, Bool.not_eq_true', Bool.not_eq_false', Bool.or_eq_true, Bool.or_eq_false_iff,
      decide_eq_true_eq, decide_eq_false_iff_not, Bool.not_true, Bool.not_false, less_lt] at $h:ident <;>

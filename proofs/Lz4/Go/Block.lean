@@ -180,13 +180,10 @@ end
 
 /-- Both are short, if they are together. -/
 theorem shorts {a b : Nat} (h : (a : Int) + b < 281474976710624) : (a : Int) < 281474976710656 ∧ (b : Int) < 281474976710656 := by omega
-theorem sn_len {src : Slice UInt8} (h : 14 < (src.data.size : Int)) (h' : (src.data.size : Int) < 281474976710656) : (src.len - 14).toInt = src.data.size - 14 := by
-  have c : (14 : Int64).toInt = 14 := rfl
-  rw [sub64, len64, c] <;> rw [len64, c] <;> omega
 theorem next_stop {src : Slice UInt8} {si : Int64} (h : 14 < (src.data.size : Int)) (h' : (src.data.size : Int) < 281474976710656)
     (s0 : 0 ≤ si.toInt) (l : si < src.len - 14) :
     si.toInt < (min (src.len - 14) (si + 65536)).toInt ∧ (min (src.len - 14) (si + 65536)).toInt + 14 ≤ src.data.size := by
-  have L := sn_len h h'; have l := lt64.1 l
+  have L := sn_len h'; have l := lt64.1 l
   have c : (65536 : Int64).toInt = 65536 := rfl
   have a : (si + 65536).toInt = si.toInt + 65536 := by rw [add64, c] <;> rw [c] <;> omega
   rcases Std.min_eq_or (a := src.len - 14) (b := si + 65536) with e | e
@@ -317,7 +314,7 @@ theorem Compressor.CompressBlock.correct : Compressor.CompressBlock.spec := by
     | (have H := heads_small V N ⟪_⟫ (by omega) ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫; have P := succ_pos N ⟪_⟫ (by omega))
     | skip)
   all_goals (try have O := heads_bounds H ⟪_⟫ (by omega))
-  all_goals (try have B := block_end H ⟪_⟫ (by omega) P ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫)
+  all_goals (try have B := block_copy H ⟪_⟫ (by omega) ⟪_⟫ P (.inl rfl) ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫)
   all_goals (try exact B.1)
   all_goals (try short_cases)
   all_goals (try omega)

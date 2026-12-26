@@ -8,6 +8,11 @@ def Tabs.setHash (t : Tabs) (h p : Nat) : Tabs := { t with hash := fun i => if i
 def Tabs.setChain (t : Tabs) (p v : Nat) : Tabs := { t with chain := fun i => if i = p % 65536 then v else t.chain i }
 theorem Tabs.Ok.mono {t S a b'} (h : Tabs.Ok t S a) (hab : a ≤ b') : Tabs.Ok t S b' :=
   ⟨fun p hp => Nat.lt_of_lt_of_le (h.lt p hp) hab, h.hash, fun p hp hl => h.chain p hp (by omega)⟩
+/-- `Tabs.Ok` and `Tabs.Hashed` see only the first 65,536 entries. -/
+theorem Tabs.Ok.congr {t t' : Tabs} {S a} (o : t.Ok S a) (e1 : ∀ i, i < 65536 → t'.hash i = t.hash i) (e2 : ∀ i, i < 65536 → t'.chain i = t.chain i) : t'.Ok S a :=
+  ⟨o.lt, fun i hi => by rw [e1 i hi]; exact o.hash i hi, fun p hp hl => by rw [e2 _ (Nat.mod_lt _ (by decide))]; exact o.chain p hp hl⟩
+theorem Tabs.Hashed.congr {src : List Byte} {t t' : Tabs} (o : t.Hashed src) (e : ∀ i, i < 65536 → t'.hash i = t.hash i) : t'.Hashed src := fun i hi => by
+  rw [e i hi]; exact o i hi
 theorem Tabs.Ok.setHash {t S a} (h : Tabs.Ok t S a) {i p} (hp : S p) : Tabs.Ok (t.setHash i p) S a := by
   refine ⟨h.lt, fun j hj => ?_, h.chain⟩
   simp only [Tabs.setHash]; split

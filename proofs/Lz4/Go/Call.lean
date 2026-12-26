@@ -1,5 +1,6 @@
 import Lz4.Mem
 import Lz4.Spec.Go
+import Lz4.Go.HC
 /-! From the contracts of `Contract.lean`, about memory, to those of `Spec/Go.lean`, about Go's values. -/
 namespace Lz4
 open VG (Mem Addr Region)
@@ -131,8 +132,13 @@ theorem Vars.Ok.pre (e : EAt v dst src tab use dlen slen)
   exact ⟨e, word_self _, word_self _, word_self _, word_self _,
     inv.congr q.1.symm rfl rfl fun h hh => ⟨(q.2 h hh).1.symm, (q.2 h hh).2.symm⟩, by omega, by omega⟩
 
-theorem vars_chunk {si stop di anchor} (e : EPre v dst src tab use dlen slen si stop di anchor) (f : v.Frame) (d : EDone v t dst src tab use dlen slen stop) :
-    (vars v.mem dst src tab use dlen slen).Chunk (vars t.mem dst src tab use dlen slen) stop (t.word 96).toInt (t.word 104).toInt (t.word 112).toInt := by
+theorem vars_chunk (a : EAt v dst src tab use dlen slen)
+    (ok : (vars v.mem dst src tab use dlen slen).Ok (v.word 64).toInt (v.word 80).toInt (v.word 88).toInt)
+    (lt : (v.word 64).toInt < (v.word 72).toInt) (stop : (v.word 72).toInt + 14 ≤ slen) (f : v.Frame) (d : EDone v t dst src tab use dlen slen (v.word 72).toNat) :
+    (vars v.mem dst src tab use dlen slen).Chunk (vars t.mem dst src tab use dlen slen)
+      (v.word 72).toInt (t.word 96).toInt (t.word 104).toInt (t.word 112).toInt := by
+  have e := ok.pre a lt stop
+  rw [toInt_nat (x := v.word 72) (by have := ok.si0; omega)]
   have dhi := e.dhi; have shi := e.shi; have sphi := e.sphi
   have same : bytes t.mem src slen = bytes v.mem src slen := by
     refine d.keeps.same (by omega) (fun r hr x h1 h2 h => ?_) (fun x _ _ h => by unfold Call.Below at h; omega)
@@ -185,16 +191,12 @@ theorem vars_tabs {w m src hash chain seqs slen room S a} :
     simp only [Vars.tabs, vars, tabsOf]; rw [nums_getD h]
   have h2 : ∀ i, i < 65536 → (vars w m src hash chain seqs slen room).tabs.chain i = (tabsOf w m hash chain).chain i := fun i h => by
     simp only [Vars.tabs, vars, tabsOf]; rw [nums_getD h]
-  revert h1 h2; generalize (vars w m src hash chain seqs slen room).tabs = T; intro h1 h2
-  constructor <;> intro o
-  · exact ⟨o.lt, fun i h => h1 i h ▸ o.hash i h, fun p hp hl => h2 _ (Nat.mod_lt p (by decide)) ▸ o.chain p hp hl⟩
-  · exact ⟨o.lt, fun i h => h1 i h ▸ o.hash i h, fun p hp hl => h2 _ (Nat.mod_lt p (by decide)) ▸ o.chain p hp hl⟩
-
+  exact ⟨fun o => o.congr (fun i h => (h1 i h).symm) (fun i h => (h2 i h).symm), fun o => o.congr h1 h2⟩
 theorem vars_hashed {l : List Byte} {w m src hash chain seqs slen room} :
     (vars w m src hash chain seqs slen room).tabs.Hashed l ↔ (tabsOf w m hash chain).Hashed l := by
   have e : ∀ i, i < 65536 → (vars w m src hash chain seqs slen room).tabs.hash i = (tabsOf w m hash chain).hash i := fun i h => by
     simp only [Vars.tabs, vars, tabsOf]; rw [nums_getD h]
-  exact ⟨fun o i h => e i h ▸ o i h, fun o i h => (e i h).symm ▸ o i h⟩
+  exact ⟨fun o => o.congr fun i h => (e i h).symm, fun o => o.congr e⟩
 
 variable {w : Nat} {v t : Call} {src hash chain seqs : Addr} {slen room : Nat}
 /-- **Trusted**: `HAt` in terms of Go's objects, which are apart: `src`, `seqs`, the stack in use, and an `hcTables` at `h`. It has `hashTable` at 0
@@ -243,9 +245,15 @@ theorem Vars.Ok.pre (e : HAt w v src hash chain seqs slen room)
   exact ⟨e, word_self _, word_self _, word_self _, word_self _, word_self _, word_self _, by rw [word_self (v.word 80)]; congr 1; omega,
     max, by omega, ⟨S, by rwa [a] at tabs⟩, by omega, by omega, by omega, by omega, by omega, by omega, r1, fun h => r2 (by omega), by omega⟩
 
-theorem vars_next {start si low sn longest depth} (e : HPre w v src hash chain seqs slen start si low sn longest depth room) (f : v.Frame)
-    (d : HDone w v t src hash chain seqs slen si low sn longest room) :
-    (vars w v.mem src hash chain seqs slen room).Next (vars w t.mem src hash chain seqs slen room) si low sn longest (t.word 88).toInt (t.word 96).toInt := by
+theorem vars_next (a : HAt w v src hash chain seqs slen room)
+    (ok : (vars w v.mem src hash chain seqs slen room).Ok w (v.word 32).toInt (v.word 40).toInt (v.word 48).toInt (v.word 56).toInt
+      (v.word 64).toInt (v.word 72).toInt (v.word 80).toInt) (f : v.Frame)
+    (d : HDone w v t src hash chain seqs slen (v.word 40).toNat (v.word 48).toNat (v.word 56).toNat (v.word 64).toNat room) :
+    (vars w v.mem src hash chain seqs slen room).Next (vars w t.mem src hash chain seqs slen room)
+      (v.word 40).toInt (v.word 48).toInt (v.word 56).toInt (v.word 64).toInt (t.word 88).toInt (t.word 96).toInt := by
+  have e := ok.pre a
+  obtain ⟨_, _, _, _, _, l0, _, _, _, _⟩ := ok
+  rw [toInt_nat (x := v.word 40) (by omega), toInt_nat l0, toInt_nat (x := v.word 56) (by omega), toInt_nat (x := v.word 64) (by omega)]
   have shi := e.shi; have sphi := e.sphi; have qhi := e.qhi; have sn' := e.sn'
   obtain ⟨⟨k, hk, o⟩, keeps⟩ := d
   have kr : k ≤ room := by have := o.size; rwa [seqsOf_length] at this

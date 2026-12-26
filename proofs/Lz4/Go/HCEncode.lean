@@ -124,27 +124,6 @@ theorem set_may {α : Type} [Inhabited α] (a : Slice α) (i : Int64) (v : α) (
       ∀ k : Nat, r.data[k]! = if k = i.toInt.toNat then v else a.data[k]!; GoError.onPanic C ⦄ :=
   Triple.intro fun c => (Slice.set_panics a i v _ (GoError.onPanic C)).le_wp ⟨fun h _ e => ⟨h, e⟩, c⟩
 
-/-- `i` bytes of `src` from `anchor` on are in `d` at `di`, and the rest of it is `d0`. -/
-def copied (d d0 src : Slice UInt8) (di anchor i : Int64) : Prop := d.data.size = d0.data.size ∧ ∀ k : Nat, d.data[k]! =
-  if di.toInt ≤ k ∧ k < di.toInt + i.toInt then src.data[(anchor.toInt + k - di.toInt).toNat]! else d0.data[k]!
-/-- After `copy(dst[lo:top], src[anchor:anchor+n])`, from its parts, if there is room. -/
-theorem copied_of {d a part tail r src : Slice UInt8} {di lo top an n hi : Int64} (d0 : 0 ≤ di.toInt) (a0 : 0 ≤ an.toInt) (n0 : 0 ≤ n.toInt)
-    (e : hi.toInt = an.toInt + n.toInt) (l : lo.toInt = di.toInt) (room : di.toInt + n.toInt ≤ top.toInt)
-    (pz : (part.data.size : Int) = top.toInt - lo.toInt) (tz : (tail.data.size : Int) = hi.toInt - an.toInt)
-    (tv : ∀ k : Nat, k < tail.data.size → tail.data[k]! = src.data[an.toInt.toNat + k]!)
-    (pv : ∀ k : Nat, k < part.data.size → part.data[k]! = d.data[lo.toInt.toNat + k]!)
-    (rv : ∀ k : Nat, k < part.data.size → r.data[k]! = if k < tail.data.size then tail.data[k]! else part.data[k]!)
-    (av : ∀ k : Nat, a.data[k]! = if lo.toInt.toNat ≤ k ∧ k < top.toInt.toNat then r.data[k - lo.toInt.toNat]! else d.data[k]!)
-    (az : a.data.size = d.data.size) : copied a d src di an n := by
-  rw [l] at pz pv av
-  refine ⟨az, fun k => ?_⟩
-  rw [av]
-  by_cases c : di.toInt ≤ k ∧ k < di.toInt + n.toInt
-  · rw [ite_eq_left c, ite_eq_left (by omega), rv _ (by omega), ite_eq_left (by omega), tv _ (by omega)]; congr 1; omega
-  · rw [ite_eq_right c]
-    by_cases q : di.toInt.toNat ≤ k ∧ k < top.toInt.toNat
-    · rw [ite_eq_left q, rv _ (by omega), ite_eq_right (by omega), pv _ (by omega)]; congr 1; omega
-    · rw [ite_eq_right q]
 open Bridge (bytes bytes_len bytes_set)
 open Fmt (b nib)
 /-! What the steps of `encodeHC` do to go2lean's slices. -/
@@ -343,7 +322,6 @@ structure Cx (d dst src : Slice UInt8) (seqs : Slice hcSeq) (di an i f : Int64) 
   e : s = seqs.data[i.toInt.toNat]!
   d0 : 0 ≤ di.toInt
   a0 : 0 ≤ an.toInt
-  dl : di.toInt ≤ d.data.size
   S : Lz4.Enc.Seqs (bytes src) ((bytes d).take di.toInt.toNat) an.toInt.toNat
   L : (conv s.pos - an : Int64).toInt = s.pos.toInt - an.toInt
   M : (conv s.mLen - 4 : Int64).toInt = s.mLen.toInt - 4
@@ -371,10 +349,9 @@ theorem ctx {d dst src : Slice UInt8} {seqs : Slice hcSeq} {di an i f : Int64} {
     Cx d dst src seqs di an i f s := by
   obtain ⟨T, p, le, o⟩ := cur I.2.2.2.2.1 g.1 g.2
   have D := T.1.1
-  obtain ⟨d0, a0, dl, S⟩ := D
+  obtain ⟨d0, a0, _, S⟩ := D
   obtain ⟨L, M, l1, l2, _, l3, _⟩ := lens a0 p le o
-  rw [bytes_len] at dl
-  exact ⟨pre.1.1, pre.1.2, I.2.2.2.1.1, T, p, le, o, g.1, g.2, d0, a0, dl, S, L, M, l1, l2, l3⟩
+  exact ⟨pre.1.1, pre.1.2, I.2.2.2.1.1, T, p, le, o, g.1, g.2, d0, a0, S, L, M, l1, l2, l3⟩
 
 variable {d dst src a c r o1 o2 e : Slice UInt8} {seqs : Slice hcSeq} {di an i q l f : Int64} {s : hcSeq} {v w t : UInt8} {mb : Nat}
 
@@ -420,23 +397,30 @@ theorem Cx.start (X : Cx d dst src seqs di an i f s) (lt : ¬ (conv s.pos - an :
   rw [← e5, ← e1, e2, e3, e4] at R
   exact R
 
-theorem lstep {L M : Int64} (zd : (dst.data.size : Int) < 281474976710656)
-    (E : (Variant.ofMeasure (Pred := Prop) fun x : Slice UInt8 × Int64 × Int64 => x.2.2.toInt.toNat).EvalsTo (e, q, l) mb)
-    (z : (e.data.size : Int) = dst.data.size) (R : litRun e src q an L M l) (h : 255 ≤ l) (st : St c e q 255) :
-    (Variant.ofMeasure (Pred := Prop) fun x : Slice UInt8 × Int64 × Int64 => x.2.2.toInt.toNat).EvalsBelow (c, q + 1, l - 255) mb ∧
-      (((c.data.size : Int) = dst.data.size ∧ True) ∧ litRun c src (q + 1) an L M (l - 255)) ∧ (false = true → ¬ 255 ≤ l - 255) := by
+/-- What the two loops that write the rest of a length get smaller. -/
+noncomputable abbrev Rest : Variant (Slice UInt8 × Int64 × Int64) Prop := Variant.ofMeasure (Pred := Prop) fun x => x.2.2.toInt.toNat
+/-- What they keep, which includes `r`, after one more 255. -/
+abbrev Kept (dst c : Slice UInt8) (q l : Int64) (mb : Nat) (r : Prop) : Prop :=
+  Rest.EvalsBelow (c, q + 1, l - 255) mb ∧ (((c.data.size : Int) = dst.data.size ∧ True) ∧ r) ∧ (false = true → ¬ 255 ≤ l - 255)
+theorem more {R : List (BitVec 8) → Int → Int → Prop}
+    (S : ∀ {d : List (BitVec 8)} {di l : Int}, R d di l → di < d.length → 255 ≤ l → R (d.set di.toNat (b 255)) (di + 1) (l - 255))
+    (zd : (dst.data.size : Int) < 281474976710656) (E : Rest.EvalsTo (e, q, l) mb) (z : (e.data.size : Int) = dst.data.size)
+    (r : R (bytes e) q.toInt l.toInt) (h : 255 ≤ l) (st : St c e q 255) : Kept dst c q l mb (R (bytes c) (q + 1).toInt (l - 255).toInt) := by
   have h : 255 ≤ l.toInt := le64.1 h
   have ⟨r1, r2⟩ := st.1
   have z' := st.2.1
   have cc : (255 : Int64).toInt = 255 := rfl
   have B := l.toInt_lt
   have e1 : (l - 255).toInt = l.toInt - 255 := by rw [sub64, cc] <;> rw [cc] <;> omega
-  have e2 : (q + 1).toInt = q.toInt + 1 := one r1 (by omega)
   refine ⟨measure_down E (by dsimp only; omega), ⟨⟨by omega, trivial⟩, ?_⟩, nofun⟩
-  have R := HcGo.lit_step R (by rw [bytes_len]; exact r2) h
-  show HcGo.LitRun _ _ _ _ _ _ _
-  rw [e1, e2, bytes_set st.2.1 st.2.2]
-  exact R
+  rw [e1, one r1 (by omega), bytes_set st.2.1 st.2.2]
+  exact S r (by rw [bytes_len]; exact r2) h
+theorem lstep {L M : Int64} (zd : (dst.data.size : Int) < 281474976710656) (E : Rest.EvalsTo (e, q, l) mb) (z : (e.data.size : Int) = dst.data.size)
+    (r : litRun e src q an L M l) (h : 255 ≤ l) (st : St c e q 255) : Kept dst c q l mb (litRun c src (q + 1) an L M (l - 255)) :=
+  more (R := fun d di l => HcGo.LitRun d (bytes src) di an.toInt L.toInt M.toInt l) HcGo.lit_step zd E z r h st
+theorem mstep (zd : (dst.data.size : Int) < 281474976710656) (E : Rest.EvalsTo (e, q, l) mb) (z : (e.data.size : Int) = dst.data.size)
+    (r : matchRun e src s q l) (h : 255 ≤ l) (st : St c e q 255) : Kept dst c q l mb (matchRun c src s (q + 1) (l - 255)) :=
+  more (R := fun d di l => HcGo.MatchRun d (bytes src) (triple s) di l) HcGo.match_step zd E z r h st
 
 theorem Cx.fin (X : Cx d dst src seqs di an i f s) (z : (e.data.size : Int) = dst.data.size)
     (R : litRun e src q an (conv s.pos - an) (conv s.mLen - 4) l) (h : ¬ (255 : Int64) ≤ l) (st : St c e q (conv l)) : Hd c dst src (q + 1) an s := by
@@ -508,24 +492,6 @@ theorem Cx.mstart (X : Cx d dst src seqs di an i f s) (h : (15 : Int64) ≤ conv
   rw [show ((q.toInt.toNat : Nat) : Int) = q.toInt by have := F.2.1; omega] at R
   show HcGo.MatchRun _ _ _ _ _
   rw [e5]
-  exact R
-
-theorem mstep (zd : (dst.data.size : Int) < 281474976710656)
-    (E : (Variant.ofMeasure (Pred := Prop) fun x : Slice UInt8 × Int64 × Int64 => x.2.2.toInt.toNat).EvalsTo (e, q, l) mb)
-    (z : (e.data.size : Int) = dst.data.size) (R : matchRun e src s q l) (h : 255 ≤ l) (st : St c e q 255) :
-    (Variant.ofMeasure (Pred := Prop) fun x : Slice UInt8 × Int64 × Int64 => x.2.2.toInt.toNat).EvalsBelow (c, q + 1, l - 255) mb ∧
-      (((c.data.size : Int) = dst.data.size ∧ True) ∧ matchRun c src s (q + 1) (l - 255)) ∧ (false = true → ¬ 255 ≤ l - 255) := by
-  have h : 255 ≤ l.toInt := le64.1 h
-  have ⟨r1, r2⟩ := st.1
-  have z' := st.2.1
-  have cc : (255 : Int64).toInt = 255 := rfl
-  have B := l.toInt_lt
-  have e1 : (l - 255).toInt = l.toInt - 255 := by rw [sub64, cc] <;> rw [cc] <;> omega
-  have e2 : (q + 1).toInt = q.toInt + 1 := one r1 (by omega)
-  refine ⟨measure_down E (by dsimp only; omega), ⟨⟨by omega, trivial⟩, ?_⟩, nofun⟩
-  have R := HcGo.match_step R (by rw [bytes_len]; exact r2) h
-  show HcGo.MatchRun _ _ _ _ _
-  rw [e1, e2, bytes_set st.2.1 st.2.2]
   exact R
 
 theorem Cx.mend (X : Cx d dst src seqs di an i f s) (E : Ev seqs d di an i mb) (z : (e.data.size : Int) = dst.data.size)

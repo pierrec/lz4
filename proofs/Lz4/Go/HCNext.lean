@@ -23,10 +23,8 @@ omit [DecidableEq T] in
 theorem tabs_ok {S : Nat → Prop} {lim : Nat} (a : hash.data.size = 65536) (b : chain.data.size = 65536) :
     Tabs.Ok (hcVars src hash chain seqs).tabs S lim ↔ Tabs.Ok (tabs hash chain) S lim := by
   have e : ∀ h, h < 65536 → (hcVars src hash chain seqs).tabs.hash h = (tabs hash chain).hash h := fun h l => entries_getD a l
-  have f : ∀ p, (hcVars src hash chain seqs).tabs.chain (p % 65536) = (tabs hash chain).chain (p % 65536) := fun p => entries_getD b (by omega)
-  constructor
-  · intro ⟨h1, h2, h3⟩; exact ⟨h1, fun h l => by rw [← e h l]; exact h2 h l, fun p s l => by rw [← f p]; exact h3 p s l⟩
-  · intro ⟨h1, h2, h3⟩; exact ⟨h1, fun h l => by rw [e h l]; exact h2 h l, fun p s l => by rw [f p]; exact h3 p s l⟩
+  have f : ∀ p, p < 65536 → (hcVars src hash chain seqs).tabs.chain p = (tabs hash chain).chain p := fun p l => entries_getD b l
+  exact ⟨fun o => o.congr (fun h l => (e h l).symm) (fun p l => (f p l).symm), fun o => o.congr e f⟩
 
 theorem max64 {a b : Int64} (h : -2 ^ 63 ≤ b.toInt - 65536) : (max a (b - 65536)).toInt = max a.toInt (b.toInt - 65536) := by
   have e : (b - 65536).toInt = b.toInt - 65536 := sub64 h (by have := b.toInt_lt; show b.toInt - 65536 < _; omega)
@@ -47,7 +45,7 @@ theorem div12 {x : Int64} (h : 0 ≤ x.toInt) : (x / 12).toInt = x.toInt / 12 :=
 omit [DecidableEq T] in
 theorem tabs_hashed {l : List Lz4.Block.Byte} (a : hash.data.size = 65536) : (hcVars src hash chain seqs).tabs.Hashed l ↔ (tabs hash chain).Hashed l := by
   have e : ∀ h, h < 65536 → (hcVars src hash chain seqs).tabs.hash h = (tabs hash chain).hash h := fun h l => entries_getD a l
-  exact ⟨fun o h l => e h l ▸ o h l, fun o h l => (e h l).symm ▸ o h l⟩
+  exact ⟨fun o => o.congr fun h l => (e h l).symm, fun o => o.congr e⟩
 /-- `next` gives the assembly what it asks for, with `max(from, si-winSize)`. -/
 theorem next_pre {w : Int64} (hw : (src.data.size : Int) ≤ if w.toInt.toNat = 2 then 65536 else 2147483647) (h : sound (some t) src start) (h1 : start.toInt ≤ si.toInt)
     (h2 : 0 ≤ low.toInt) (h3 : low.toInt ≤ si.toInt) (h4 : si.toInt < sn.toInt) (h5 : sn.toInt + 14 ≤ src.data.size) (h7 : 3 ≤ longest.toInt)

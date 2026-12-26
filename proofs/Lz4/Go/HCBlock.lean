@@ -42,8 +42,6 @@ theorem hcDepth.correct : hcDepth.spec := by
 go_spec hcDepth.correct
 /-- After a panic, `err` is not nil. -/
 theorem panicked {r : Option (Option Go2Lean.Err)} {P : Prop} (h : ¬ r = none ∧ (r.getD default = none ↔ P ∧ ¬ true = true)) (e : r.getD default = none) : False := (h.2.1 e).2 rfl
-/-- Without one, it is what the function returned. -/
-theorem fine {r : Option (Option Go2Lean.Err)} {P : Prop} (h : r.getD default = none ↔ (some none : Option (Option Go2Lean.Err)).getD default = none ∧ P) (p : P) (e : ¬ r.getD default = none) : False := e (h.2 ⟨rfl, p⟩)
 theorem short_lost {β : Type} {place : String} {args : β} {d d' s : Slice UInt8} (h : short d s) (e : (d'.data.size : Int) = d.data.size) :
     short (Slice.lost place args d') s := by
   have h : d.data.size < Lz4.Enc.bound s.data.size := h
@@ -52,11 +50,9 @@ theorem short_out {d s : Slice UInt8} {n an : Int64} (v : valid d s n an) (n0 : 
   short_valid v (le64.2 (by rw [len64]; omega))
 theorem short_out_run {d s : Slice UInt8} {n an l : Int64} (v : run d s n an l) (h : ¬ (0 ≤ n.toInt ∧ n.toInt < d.data.size)) : short d s :=
   short_run v (le64.2 (by rw [len64]; have := v.1; omega))
-theorem errored {r : Option (Option Go2Lean.Err)} {x : Go2Lean.Err} {P : Prop} (h : ¬ r = none ∧ (r.getD default = none ↔ (some (some x)).getD default = none ∧ P)) (e : r.getD default = none) : False := by
-  simpa using (h.2.1 e).1
 macro "norm" : tactic => `(tactic| (
   all_goals (try simp only [i0, i1, i2, i3, i14, i64, e12, e21, z32, lt64, le64, Bool.false_eq_true, not_true_eq_false, not_false_eq_true, false_implies, true_implies, implies_true, true_and, and_true,
-      true_or, or_true, Slice.toInt_len, lenH, Slice.size, reduceCtorEq, eq_self, ite_true, ite_false, conv_int32_int64, cast_nat, decide_eq_true_eq, Bool.and_eq_true] at *)))
+      true_or, or_true, Slice.toInt_len, Slice.size, reduceCtorEq, eq_self, ite_true, ite_false, conv_int32_int64, cast_nat, decide_eq_true_eq, Bool.and_eq_true] at *)))
 theorem usable_start {T : Type} [Inhabited T] [DecidableEq T] [GoInteger T] {t : hcTables T} (h : usable (some t)) : t.start = 0 := Int64.toInt_inj.1 h.2.2.2.1
 theorem e10 : ((1 : Int64) = 0) = False := by decide
 theorem e01 : ((0 : Int64) = 1) = False := by decide
@@ -70,8 +66,6 @@ theorem compressBlockHC.correct : compressBlockHC.spec := by
     all_goals (try intros)
     all_goals (try (exfalso; exact panicked ⟪¬ _ = none ∧ (_ ↔ _ ∧ ¬ true = true)⟫ ⟪Option.getD _ default = none⟫))
     all_goals (try (exfalso; exact panicked ⟪¬ _ = none ∧ (_ ↔ _ ∧ ¬ true = true)⟫ (⟪Option.getD _ default = none ∧ _⟫).1))
-    all_goals (try (exfalso; exact errored ⟪¬ _ = none ∧ (_ ↔ _ ∧ _)⟫ ⟪Option.getD _ default = none⟫))
-    all_goals (try (exfalso; exact errored ⟪¬ _ = none ∧ (_ ↔ _ ∧ _)⟫ (⟪Option.getD _ default = none ∧ _⟫).1))
     all_goals (try simp only [Lean.Order.meet_apply, Lean.Order.meet_prop_eq_and, ev_to, ev_below,
         same, Option.some.injEq, reduceCtorEq, eq_self, Bool.false_eq_true, not_true_eq_false, not_false_eq_true, false_implies, true_implies, implies_true, true_and, and_true,
         Slice.lost_data_size, decide_eq_true_eq, Bool.and_eq_true, cast_nat] at *)
@@ -79,7 +73,6 @@ theorem compressBlockHC.correct : compressBlockHC.spec := by
     all_goals split_ands
     all_goals (try (have E := ⟪¬ Option.getD _ default = none ∨ _⟫; rcases E with E | E))
     all_goals (try have E := ⟪¬ Option.getD _ default = none⟫)
-    all_goals (try (exfalso; exact fine ⟪_ ↔ _ ∧ _⟫ (by decide) E))
     all_goals (try (exfalso; have h := ⟪Option.getD _ default = none ↔ _⟫; exact E (h.2 rfl)))
     all_goals (try subst_vars)
     -- Whether a `goto matched` led here.
@@ -110,7 +103,7 @@ theorem compressBlockHC.correct : compressBlockHC.spec := by
       | (have H := heads_small V N (by omega) (by omega) ⟪_ < (15 : Int64)⟫ (room' ⟪_⟫) ⟪_⟫ ⟪_⟫; have P := succ_pos N (room' ⟪_⟫) (by omega))
       | skip)
     all_goals (try have O := heads_bounds H (by omega) (by omega))
-    all_goals (try have B := block_copy H z (by omega) ⟪¬ _ < _⟫ P ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫)
+    all_goals (try have B := block_copy H (Int.lt_of_le_of_lt z (by decide)) (by omega) ⟪¬ _ < _⟫ P (.inr rfl) ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫)
     all_goals (try with_reducible first
       | exact short_lost ⟪short _ _⟫ (by omega)
       | exact short_lost (short_out_run R ⟪¬ (_ ∧ _)⟫) (by omega)
@@ -139,7 +132,7 @@ theorem compressBlockHC.correct : compressBlockHC.spec := by
     all_goals (try subst_vars)
     all_goals (try with_reducible assumption)
     all_goals (try with_reducible rfl)
-    all_goals (try have S := sn_len' ⟪((Slice.data (α := UInt8) _).size : Int) ≤ 2147483647⟫)
+    all_goals (try have S := sn_len (Int.lt_of_le_of_lt ⟪((Slice.data (α := UInt8) _).size : Int) ≤ 2147483647⟫ (by decide)))
     all_goals (try omega)
     all_goals (try (have W := two_nums ⟪atSearch2 _ _ _ _ _⟫; have N1 := W.2.1; have W0 := W.1.all; have W1 := W.2.1.all))
     all_goals (try (have W := three_nums ⟪atSearch3 _ _ _ _ _⟫; have W0 := W.1.all; have W1 := W.2.1.all))
@@ -214,7 +207,6 @@ end
 theorem zeros_len {T : Type} [Inhabited T] (x : T) : (Slice.ofList (List.replicate 65536 x)).data.size = 65536 := Slice.ofList_replicate_data_size _ _ _
 section
 variable {v : CompressorHC} {t : Option (hcTables UInt16)} {l : Option (hcTables Int32)} {b : Bool} {src : Slice UInt8}
-theorem start_zero {x : Int64} (h : x.toInt = 0) : x = 0 := Int64.toInt_inj.1 h
 theorem empty_small_zero (R : readyHC (some v)) : empty (some { v.small with hashTable := Slice.ofList (List.replicate 65536 0) }) :=
   ⟨Option.some_ne_none _, zeros_len _, R.2.1.2.1, R.2.1.2.2.1, fun _ => zeros_entry rfl⟩
 theorem empty_small (R : readyHC (some v)) (c : ¬ v.smallDirty = true) : empty (some v.small) :=

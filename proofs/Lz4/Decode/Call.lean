@@ -175,7 +175,7 @@ theorem call_done (l : Stack g v) (p : FPre S v dst src dict dlen slen klen) {u 
       ((Block.decode (bytes v.mem dict klen) dlen (bytes v.mem src slen)).map (before v.mem dst dict klen ++ ·)) u)
     (mr : Mr (lay g S) (world dst src dict dlen slen klen avx2 pfw).env (v.sp.toNat + g) (mm t.mem) u)
     (sp : t.sp = v.sp) (tup : t.up = v.up) (kept : t.kept = v.kept) : FDone S v t dst src dict dlen slen klen := by
-  obtain ⟨g8, up, gap, fr⟩ := l
+  have ⟨g8, up, gap, _⟩ := l
   have ⟨_, wr, _, _, _, _, _, _, dhi, shi, khi, sphi, splo, low, _, _, stD, stS, stK⟩ := p
   simp only [Call.Apart, up, gap] at stD stS stK sphi splo
   have ⟨w1, w2, _, _, w5⟩ := world_eq (dst := dst) (src := src) (dict := dict) (dlen := dlen) (slen := slen) (klen := klen) (avx2 := avx2) (pfw := pfw) v.mem
@@ -198,21 +198,15 @@ theorem call_done (l : Stack g v) (p : FPre S v dst src dict dlen slen klen) {u 
       · apply List.ext_getElem bytes_length
         intro i h1 h2
         have := q4 ((before v.mem dst dict klen).length + i) (by omega)
-        rw [← Nat.add_assoc, w5, Dec.getD_app, ite_eq_right (by omega), Nat.add_sub_cancel_left] at this
+        rw [← Nat.add_assoc, w5, getD_app, ite_eq_right (by omega), Nat.add_sub_cancel_left] at this
         have e : (dst + BitVec.ofNat 64 i).toNat = dst.toNat + i := by bv_omega
         simp only [bytes, List.getElem_map, List.getElem_range]
         rw [tm _ (by rw [hid_iff]; omega), e]
         simpa [List.getD_eq_getElem?_getD, h2] using this
-  · have f72 := fp_at (v := v) (off := 72) (by omega)
-    have N {r : Region} (hr : r ∈ v.wr) (h1 : r.base.toNat ≤ x.toNat) (h2 : x.toNat < r.base.toNat + r.len) : False :=
-      h r hr (by simp only [Region.Contains]; bv_omega)
-    simp only [Call.Below, gap] at h'
+  · simp only [Call.Below, gap] at h'
     rw [tm x ?_, q1 _ ?_, mm_self]
-    · intro ⟨h1, h2⟩; exact N (r := ⟨dst, dlen⟩) (by rw [wr]; simp) h1 h2
-    · rw [hid_iff]; rintro (⟨h1, h2⟩ | ⟨h1, h2⟩ | h1)
-      · refine N (r := ⟨BitVec.ofNat 64 (v.sp.toNat + g), 104⟩) (by rw [wr, fr]; simp) ?_ ?_ <;> simp only [BitVec.toNat_ofNat] <;> omega
-      · exact N (r := ⟨v.fp 72, 8⟩) (by rw [wr]; simp) (by rw [f72]; omega) (by rw [f72]; simp only; omega)
-      · omega
+    · exact fun (c : dst.toNat ≤ x.toNat ∧ x.toNat < dst.toNat + dlen) => h ⟨dst, dlen⟩ (by rw [wr]; simp) (by simp only [Region.Contains]; bv_omega)
+    · exact (call_fx l p).shown h (by dsimp only [lay]; omega)
 
 /-! ### `FPre` can be met: 6 bytes of `src`, "abc" and then 5 bytes from 2 back, 8 bytes of `dst`, and no `dict` or one right before `dst` -/
 /-- FP is `p` above 65536. `dict` has `k` bytes at `d`. -/

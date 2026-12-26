@@ -59,7 +59,7 @@ theorem litExt (k : Cont arch W M dict N P) {s : St} {out r a} {t : Byte} (h : D
   rw [← h14]
   cases arch <;> (
   uz; zs
-  exact .jmp (litExtLoop (P := P) (s := s) k.bufs k.none_ (fun n r => afterLit dict (W.hi - W.lo) (t.toNat % 16) n r out)
+  exact .jmp (lengthLoop (.inl ⟨rfl, rfl⟩) (P := P) (s := s) k.bufs k.none_ (fun n r => afterLit dict (W.hi - W.lo) (t.toNat % 16) n r out)
     144115188075855871 r.length (by omega) h
     (fun n r' a b z c l hs' hr' hn' => literalsChecked k (dy h) hs' (by omega) hdi rfl (by omega))
     r s.r14 (s.si - 2) s.r12 _ _ _ (hs.tail.at (by omega)) (Nat.le_refl _) (by omega)))

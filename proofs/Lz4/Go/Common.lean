@@ -88,6 +88,9 @@ theorem short_run (v : run d src n an left) (h : d.len ≤ n) : short d src := b
   have h := le64.1 h; rw [len64] at h
   show d.data.size < _; simpa only [bytes_len] using Bridge.short_run v (by rw [bytes_len]; exact h)
 
+theorem sn_len (h : (src.data.size : Int) < 281474976710656) : (src.len - 14).toInt = src.data.size - 14 := by
+  have c : (14 : Int64).toInt = 14 := rfl
+  rw [sub64, len64, c] <;> rw [len64, c] <;> omega
 theorem lit_len (v : valid d src n an) (z : (src.data.size : Int) < 281474976710656) : (src.len - an).toInt = src.data.size - an.toInt ∧ an.toInt ≤ src.data.size := by
   have := v.1.le; rw [bytes_len] at this; have := v.2.2
   exact ⟨by rw [sub64, len64] <;> rw [len64] <;> omega, by omega⟩
@@ -163,27 +166,56 @@ theorem short_heads (v : heads d src n an) (z : (src.data.size : Int) < 28147497
 theorem fits (v : heads d src n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656)
     (h : ¬ d.len < n + src.len - an) : n.toInt + src.data.size - an.toInt ≤ d.data.size := by
   have h := mt lt64.2 h; rw [len64, end_len v z z'] at h; omega
-/-- After `copy(dst[di:di+len(src)-anchor], src[anchor:])`, from its parts. -/
-theorem block_end {part tail r : Slice UInt8} (v : heads d src n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656)
-    (n1 : 0 < n.toInt) (h : ¬ d.len < n + src.len - an)
-    (pz : (part.data.size : Int) = (n + src.len - an).toInt - n.toInt) (tz : (tail.data.size : Int) = src.len.toInt - an.toInt)
-    (hi : i.toInt = (min part.data.size tail.data.size : Nat))
+/-- `i` bytes of `src` from `anchor` on are in `d` at `di`, and the rest of it is `d0`. -/
+def copied (d d0 src : Slice UInt8) (di anchor i : Int64) : Prop := d.data.size = d0.data.size ∧ ∀ k : Nat, d.data[k]! =
+  if di.toInt ≤ k ∧ k < di.toInt + i.toInt then src.data[(anchor.toInt + k - di.toInt).toNat]! else d0.data[k]!
+/-- After `copy(dst[lo:top], src[anchor:anchor+n])`, from its parts, if there is room. -/
+theorem copied_of {d a part tail r src : Slice UInt8} {di lo top an n hi : Int64} (d0 : 0 ≤ di.toInt) (a0 : 0 ≤ an.toInt) (n0 : 0 ≤ n.toInt)
+    (e : hi.toInt = an.toInt + n.toInt) (l : lo.toInt = di.toInt) (room : di.toInt + n.toInt ≤ top.toInt)
+    (pz : (part.data.size : Int) = top.toInt - lo.toInt) (tz : (tail.data.size : Int) = hi.toInt - an.toInt)
+    (tv : ∀ k : Nat, k < tail.data.size → tail.data[k]! = src.data[an.toInt.toNat + k]!)
+    (pv : ∀ k : Nat, k < part.data.size → part.data[k]! = d.data[lo.toInt.toNat + k]!)
+    (rv : ∀ k : Nat, k < part.data.size → r.data[k]! = if k < tail.data.size then tail.data[k]! else part.data[k]!)
+    (av : ∀ k : Nat, a.data[k]! = if lo.toInt.toNat ≤ k ∧ k < top.toInt.toNat then r.data[k - lo.toInt.toNat]! else d.data[k]!)
+    (az : a.data.size = d.data.size) : copied a d src di an n := by
+  rw [l] at pz pv av
+  refine ⟨az, fun k => ?_⟩
+  rw [av]
+  by_cases c : di.toInt ≤ k ∧ k < di.toInt + n.toInt
+  · rw [ite_eq_left c, ite_eq_left (by omega), rv _ (by omega), ite_eq_left (by omega), tv _ (by omega)]; congr 1; omega
+  · rw [ite_eq_right c]
+    by_cases q : di.toInt.toNat ≤ k ∧ k < top.toInt.toNat
+    · rw [ite_eq_left q, rv _ (by omega), ite_eq_right (by omega), pv _ (by omega)]; congr 1; omega
+    · rw [ite_eq_right q]
+/-- After `copy(dst[di:top], src[anchor:])`, from its parts. `Fast` and HC have one `top` each. -/
+theorem block_copy {part tail r : Slice UInt8} {top : Int64} (v : heads d src n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656)
+    (h : ¬ d.len < n + src.len - an) (n1 : 0 < n.toInt) (t : top = n + src.len - an ∨ top = d.len)
+    (pz : (part.data.size : Int) = top.toInt - n.toInt) (tz : (tail.data.size : Int) = src.len.toInt - an.toInt)
+    (hi : i.toInt = ((min part.data.size tail.data.size : Nat) : Int))
+    (pv : ∀ k : Nat, k < part.data.size → part.data[k]! = d.data[n.toInt.toNat + k]!)
     (tv : ∀ k : Nat, k < tail.data.size → tail.data[k]! = src.data[an.toInt.toNat + k]!)
     (rv : ∀ k : Nat, k < part.data.size → r.data[k]! = if k < tail.data.size then tail.data[k]! else part.data[k]!)
-    (av : ∀ k : Nat, a.data[k]! = if n.toInt.toNat ≤ k ∧ k < (n + src.len - an).toInt.toNat then r.data[k - n.toInt.toNat]! else d.data[k]!)
-    (az : a.data.size = d.data.size) : block a src (n + i) ∧ 0 < (n + i).toInt := by
+    (av : ∀ k : Nat, a.data[k]! = if n.toInt.toNat ≤ k ∧ k < top.toInt.toNat then r.data[k - n.toInt.toNat]! else d.data[k]!)
+    (az : a.data.size = d.data.size) :
+    block a src (n + i) ∧ 0 < (n + i).toInt := by
   have f := fits v z z' h; have ⟨s1, s2⟩ := heads_sizes v; have a0 := v.2.1
-  rw [len64] at tz; rw [end_len v z z'] at pz av
+  have L := len64 src
+  have T : n.toInt + src.data.size - an.toInt ≤ top.toInt := by
+    rcases t with rfl | rfl
+    · rw [end_len v z z']; omega
+    · rw [len64]; exact f
+  have l : (src.len - an).toInt = src.data.size - an.toInt := by rw [sub64, L] <;> rw [L] <;> omega
   have hi : i.toInt = src.data.size - an.toInt := by omega
   have e : (n + i).toInt = n.toInt + (src.data.size - an.toInt) := by rw [add64, hi] <;> rw [hi] <;> omega
+  have C := copied_of (n := src.len - an) (hi := src.len) (lo := n) (top := top) (by omega) a0 (by omega) (by omega) rfl (by omega) pz tz tv pv rv av az
   refine ⟨⟨?_, by rw [e, az]; omega⟩, by omega⟩
   rw [e, show (n.toInt + (src.data.size - an.toInt)).toNat = n.toInt.toNat + ((bytes src).length - an.toInt.toNat) by rw [bytes_len]; omega]
   apply Bridge.headed_block v.2.2
   rw [bytes_len]
   refine Bridge.bytes_copied az (by omega) (by omega) fun k => ?_
-  rw [av]
-  by_cases c : n.toInt.toNat ≤ k ∧ k < (n.toInt + src.data.size - an.toInt).toNat
-  · rw [ite_eq_left c, ite_eq_left (by omega), rv _ (by omega), ite_eq_left (by omega), tv _ (by omega)]; congr 1; omega
+  rw [C.2, l]
+  by_cases c : n.toInt ≤ k ∧ (k : Int) < n.toInt + (src.data.size - an.toInt)
+  · rw [ite_eq_left c, ite_eq_left (by omega)]; congr 1; omega
   · rw [ite_eq_right c, ite_eq_right (by omega)]
 theorem valid_zero : valid d src 0 0 := ⟨by simpa using Lz4.Enc.Seqs.nil, Int.natCast_nonneg _, by decide⟩
 theorem heads_bounds (v : heads d src n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656) :

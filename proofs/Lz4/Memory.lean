@@ -88,6 +88,22 @@ theorem Fx.cell (X : Fx L E F rd wr) {k h} (o : h < E.len k) : E.size k * h + E.
 theorem Fx.cells (X : Fx L E F rd wr) {k i h} (n : i ≠ h) : Dj (E.size k * i) (E.size k) (E.size k * h) (E.size k) := by
   rcases X.size k with w | w <;> rw [w] <;> dsimp only [Dj] <;> omega
 
+/-- What is hidden is in a region of `wr`, or is what a function that this one calls uses. -/
+theorem Fx.shown (X : Fx L E F rd wr) {x : Addr} (h : ∀ r ∈ wr, ¬ r.Contains x 1) (g : ¬ (F - 2 * L.g - L.S ≤ x.toNat ∧ x.toNat < F - 2 * L.g)) :
+    ¬ Hid L E F x.toNat := by
+  have pq := X.l.pq; have top := X.top
+  have N {a n : Nat} (w : 0 < n → ⟨BitVec.ofNat 64 a, n⟩ ∈ wr) (t : a + n < 9223372036854775808) (c : a ≤ x.toNat ∧ x.toNat < a + n) : False :=
+    h _ (w (by omega)) (by simp only [Region.Contains]; bv_omega)
+  have T (k : Tb) := N (a := E.base k) (n := E.size k * E.len k) (fun p => X.rtab k (Nat.pos_of_ne_zero fun e => by rw [e] at p; exact Nat.lt_irrefl 0 p)) (X.thi k)
+  unfold Hid
+  rintro (c | c | c | c | c | c)
+  · exact N X.rfr (by omega) c
+  · exact N (fun _ => X.rres) (by omega) c
+  · exact T .t c
+  · exact T .u c
+  · exact N X.rseq X.qhi c
+  · exact g c
+
 /-- What `Mr` sees of a state. -/
 structure Same (L : Layout A) (s s' : St) : Prop where
   m : s'.m = s.m

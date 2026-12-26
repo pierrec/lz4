@@ -115,9 +115,6 @@ theorem less_lt {a b : Nat} (ha : a < 9223372036854775808) (hb : b < 92233720368
 theorem less_sub {a b k : Nat} (ha : a < 9223372036854775808) (hb : b < 9223372036854775808) (hk : k < 9223372036854775808) :
     less a (((b : Int) - (k : Int)) % W64).toNat = decide (a + k < b) := by
   unfold less; rw [less'.2]; unfold slt; rw [decide_eq_decide]; omega
-theorem sub_less {a b k : Nat} (ha : a < 9223372036854775808) (hb : b < 9223372036854775808) (hk : k < 9223372036854775808) :
-    less (((b : Int) - (k : Int)) % W64).toNat a = decide (b < a + k) := by
-  unfold less; rw [less'.2]; unfold slt; rw [decide_eq_decide]; omega
 
 theorem lo32_eq (x : Nat) : lo32 x = x % 4294967296 := lo32'.2 x
 theorem rol_eq {w : BitVec 32} {n : Nat} (h1 : 2 ≤ n) (h2 : n ≤ 31) : (w.rotateLeft n).toNat = rol32 w.toNat n := by
@@ -140,8 +137,7 @@ theorem rol_eq {w : BitVec 32} {n : Nat} (h1 : 2 ≤ n) (h2 : n ≤ 31) : (w.rot
 /-- The number of zeros below the lowest bit set is where that bit is. -/
 theorem ctz_low {x : BitVec 64} (h : x.toNat ≠ 0) : x.ctz.toNat = low x.toNat := by
   have hz : x ≠ 0#64 := fun q => h (by rw [q]; rfl)
-  have ⟨_, b⟩ := Lz4.Fast.low_spec h x.isLt
-  have e : x.getLsbD (low x.toNat) = true := Lz4.Fast.low_set h x.isLt
+  have ⟨_, (e : x.getLsbD (low x.toNat) = true), b⟩ := Lz4.Fast.low_spec h x.isLt
   have f : x.toNat.testBit x.ctz.toNat = true := BitVec.getLsbD_true_ctz_of_ne_zero hz
   rcases Nat.lt_trichotomy x.ctz.toNat (low x.toNat) with l | l | l
   · have := b _ l; simp [f] at this
@@ -292,4 +288,17 @@ theorem br {k l} (b : Bool) (h : holds s k = some b) (t : b = true → Runs (mac
   · exact .not h (f rfl)
   · exact .taken h (t rfl)
 end
+
+/-! ### Tactics that run a block -/
+/-- Run a step. Each proof has its own rule for this. -/
+syntax "z1" : tactic
+/-- Run on, to a jump, or to a step that needs something said of a number first. -/
+macro "zs" : tactic => `(tactic| repeat z1)
+/-- Go both ways at a branch. -/
+syntax "zj" ppSpace ident : tactic
+macro_rules | `(tactic| zj $h:ident) => `(tactic|
+  (refine br _ rfl ?_ ?_ <;> intro $h:ident <;>
+   try simp only [Option.map_some, Option.bind_some, Bool.not_eq_true', Bool.not_eq_false', Bool.or_eq_true, Bool.or_eq_false_iff,
+     decide_eq_true_eq, decide_eq_false_iff_not, Bool.not_true, Bool.not_false] at $h:ident <;>
+   try dsimp only))
 end Lz4

@@ -2,7 +2,7 @@ import Lz4.AMD64.Vg
 /-! Each step of the machine is some of x86-64's instructions, so what is proved of the first holds of the second. -/
 namespace Lz4.AMD64
 open VG VG.X86_64
-open Lz4.Fast (slt low low_spec xor64 bit upd and_bit)
+open Lz4.Fast (slt low xor64 bit upd and_bit)
 variable {A : Type} {L : Layout A} {E : Env A} {F : Nat} {v0 v : State} {s : St}
 
 /-! ### Registers -/

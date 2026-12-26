@@ -122,9 +122,7 @@ theorem call_done (l : Lay (lay p slots) v) (e : EPre v dst src tab use dlen sle
     (mr : Mr (lay p slots) (world dst src tab use dlen slen si stop di anchor).env v.sp.toNat (mm t.mem) u) (sp : t.sp = v.sp) (tup : t.up = v.up) (kept : t.kept = v.kept) :
     EDone v t dst src tab use dlen slen stop := by
   have X := call_fx l e
-  obtain ⟨up, fr, _⟩ := l
-  generalize hq : (lay p slots).q = q at fr
-  dsimp only [lay] at up
+  have up := l.up; dsimp only [lay] at up
   have ⟨⟨_, wr, _, _, _, _, _, _, dhi, shi, thi, uhi, sphi, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, _, _, _, _⟩ := e
   obtain ⟨q1, q2⟩ := h
   have wd {off n} (h : off ≤ 112) (r : le (mm t.mem) (v.sp.toNat + p + off) 8 = n) : (t.word off).toNat = n := by
@@ -163,21 +161,9 @@ theorem call_done (l : Lay (lay p slots) v) (e : EPre v dst src tab use dlen sle
         have b := mr.tab .u (i / 32) (by simp only [world]; omega)
         dsimp only [World.env, world, size, St.tab] at b; rw [b] at hu
         exact q8 i hi (.inr hu)
-  · have f96 := fp_at (v := v) (off := 96) (by omega)
-    have N {r : Region} (hr : r ∈ v.wr) (h1 : r.base.toNat ≤ x.toNat) (h2 : x.toNat < r.base.toNat + r.len) : False :=
-      h r hr (by simp only [Region.Contains]; bv_omega)
-    have w := wr
-    rw [tm x ?_, q1 _ ?_, mm_self]
-    · intro ⟨h1, h2⟩; exact N (r := ⟨dst, dlen⟩) (by rw [w]; simp) h1 h2
-    · unfold Hid; rw [hq]; dsimp only [lay, World.env, world, size]
-      rintro (⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩)
-      · exact N (r := ⟨v.sp, q⟩) (by rw [w]; simp [fr (by omega)]) h1 h2
-      · exact N (r := ⟨v.fp 96, 24⟩) (by rw [w]; simp) (by rw [f96, up]; exact h1) (by rw [f96, up]; exact h2)
-      · exact N (r := ⟨tab, 131072⟩) (by rw [w]; simp) h1 (by dsimp only; omega)
-      · have := useLen_cases use
-        exact N (r := ⟨use, useLen use⟩) (by rw [w]; simp) h1 (by dsimp only; omega)
-      · omega
-      · omega
+  · rw [tm x ?_, q1 _ ?_, mm_self]
+    · exact fun (c : dst.toNat ≤ x.toNat ∧ x.toNat < dst.toNat + dlen) => h ⟨dst, dlen⟩ (by rw [wr]; simp) (by simp only [Region.Contains]; bv_omega)
+    · exact X.shown h (by dsimp only [lay]; omega)
 
 /-! ### `EPre` can be met: 15 zeros to compress into 32 bytes, with an empty table -/
 def exMem (p : Nat) (u : VG.Byte) : Mem := fun a => match a.toNat - p with

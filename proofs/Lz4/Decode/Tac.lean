@@ -61,20 +61,12 @@ macro "uz" : tactic => `(tactic|
    try unfold Copies
    conv => arg 4; (try rw [copy_eq rfl]); dsimp only [code]; first | unfold AMD64.Decode.code | unfold ARM64.Decode.code))
 /-- Run a step, whose bounds omega proves from the context. -/
-macro "z1" : tactic => `(tactic|
+macro_rules | `(tactic| z1) => `(tactic|
   (refine step (by first
       | exact trivial
       | (dsimp only [ok, World.env, Rd, InD, St.set, St.get, St.setx, St.getx, St.src, St.fl, St.idx, St.ea]; nw; omega)) ?_
    dsimp only [next, World.env, World.arg, cmpfl, zfl, subv, St.set, St.get, St.setx, St.getx, St.setOut, St.src, St.fl, St.idx, St.ea]
    nw))
-/-- Run on to a jump. -/
-macro "zs" : tactic => `(tactic| repeat z1)
-/-- Go both ways at a branch. -/
-macro "zj" h:ident : tactic => `(tactic|
-  (refine br _ rfl ?_ ?_ <;> intro $h:ident <;>
-   try simp only [Option.map_some, Option.bind_some, Bool.not_eq_true', Bool.not_eq_false', Bool.or_eq_true, Bool.or_eq_false_iff,
-     decide_eq_true_eq, decide_eq_false_iff_not, Bool.not_true, Bool.not_false] at $h:ident <;>
-   try dsimp only))
 theorem isLd {E : Env Arg} {code : Lab → List Ln} {Q s c i} (_ : match i with | .ld .. | .ldx .. | .ldx2 .. => True | _ => False)
     (h : Runs (machine E) code Q (.i i :: c) s) : Runs (machine E) code Q (.i i :: c) s := h
 theorem isSt {E : Env Arg} {code : Lab → List Ln} {Q s c i} (_ : match i with | .st .. | .stx .. | .stx2 .. => True | _ => False)
@@ -109,7 +101,6 @@ macro "open_w" : tactic => `(tactic|
 set_option hygiene false in
 /-- `Wild` of a later state. -/
 macro "w'" : term => `(⟨cx, by (try dsimp only); omega, by (try dsimp only); omega, by (try dsimp only); omega, rm⟩)
-macro "arith" : tactic => `(tactic| all_goals (try dsimp only) <;> try omega)
 set_option hygiene false in
 macro "cut" q:term "," hk:term : tactic => `(tactic|
   (refine Runs.cut (M := M) (D := D) (off := off) $q (by bytes $hk) ?_

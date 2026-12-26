@@ -42,12 +42,6 @@ theorem cm_add (a b : Nat) (out : List Byte) :
   induction a generalizing out with
   | zero => simp [Block.copyMatch]
   | succ a ih => rw [show a + 1 + b = (a + b) + 1 by omega, Block.copyMatch, Block.copyMatch, ih]
-theorem getD_app (x y : List Byte) (i : Nat) :
-    (x ++ y).getD i 0 = if i < x.length then x.getD i 0 else y.getD (i - x.length) 0 := by
-  simp only [List.getD_eq_getElem?_getD]; split
-  · next h => rw [List.getElem?_append_left h]
-  · next h => rw [List.getElem?_append_right (by omega)]
-/-- What was there stays. -/
 theorem cm_lt (n : Nat) (out : List Byte) {i : Nat} (h : i < out.length) :
     (Block.copyMatch dict off n out).getD i 0 = out.getD i 0 := by
   induction n generalizing out with
@@ -120,40 +114,6 @@ theorem Dyn.matched {out} {s t : St} (h : Dyn W M out s) {off n : Nat} (h0 : 0 <
     by rw [cm_length]; omega, by have := h.og; omega, by omega, fun a b => (hk a b).trans (h.keep a b), fun i hi => ?_⟩
   rw [cm_length] at hi
   rw [hm _ (by omega), a1]; exact spec_cm h.bytes h0 h1 n i hi
-
-theorem matchExtLoop (ok : Bufs W) {out} {s : St} {X : Type} {P : Option X → St → Prop} (hP : P none = Post W M none)
-    (F : Nat → List Byte → Option X) (B N : Nat) (hB : B < 144115188075855872) (h : Dyn W M out s)
-    (hF : ∀ n r a b z c l, Src W M a r → r.length < N → n ≤ B →
-      At arch W (P (F n r)) .L_matchCheck ({ s with si := a, r14 := n, r12 := b, zf := z, cf := c, lt := l })) :
-    ∀ r acc a b z c l, Src W M a r → r.length ≤ N → acc + 255 * r.length ≤ B →
-      At arch W (P ((lengthExt r).bind fun (n, r) => F (acc + n) r)) .L_matchExtLoop
-        ({ s with si := a, r14 := acc, r12 := b, zf := z, cf := c, lt := l }) := by
-  have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h
-  have := ok.shi
-  intro r
-  induction r with
-  | nil =>
-    intro acc a b z c l hs hN hA
-    have hl := hs.len; simp only [List.length_nil] at hl
-    cases arch <;> (
-    uz; zs; zj h1
-    · rw [lengthExt_nil, Option.bind_none, hP]; exact corrupt keep
-    · omega)
-  | cons x r ih =>
-    intro acc a b z c l hs hN hA
-    have hl := hs.len; have hlo := hs.lo; simp only [List.length_cons] at hl hN hA
-    have hx : s.m a = x := (h.src ok hlo (by omega)).trans hs.head
-    have xl := x.isLt
-    cases arch <;> (
-    uz; zs; zj h1
-    · omega
-    · z1; rw [le1, hx]; zs; zj h2
-      · rw [lengthExt_255 h2, h2]
-        have := ih (acc + 255) (a + 1) 255 (some (decide (255 = 255))) (some (decide (255 < 255))) (some (less 255 255)) hs.tail (by omega) (by omega)
-        simp only [Option.bind_map, Function.comp_def, ← Nat.add_assoc] at this ⊢
-        simpa using this
-      · rw [lengthExt_end h2, Option.bind_some]
-        exact .jmp (hF _ _ _ _ _ _ _ hs.tail (show r.length < N by omega) (by omega)))
 
 /-- What `dict` does, for `matchCheck`. -/
 def DictOk (arch : Arch) (W : World) (M : Nat → Byte) (dict : List Byte) (N : Nat) (P : Option (List Byte × List Byte) → St → Prop) : Prop :=

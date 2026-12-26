@@ -37,8 +37,9 @@ for comments, and the functions that they name are in `contract_lean.go` and `pr
 ## What to trust
 
 A proof is worth no more than the statement it proves. Lean checks everything but what the statements mean, and all that they mean is in
-these files. A change to any other needs no review of its correctness beyond a passing `check.py`, unless it adds a `notation`, a `macro` or
-a coercion for terms: `TCB/Asm.lean` and `check/Statements.lean` import proofs, so those could change how they read.
+these files. A change to any other needs no review of its correctness beyond a passing `check.py`, unless it adds code that Lean runs, as
+`elab` and `initialize` do. `TCB/Asm.lean` and `check/Statements.lean` import proofs, so `check.py` also fails if a proof file could change
+how they read by mistake: with a coercion or another instance, a `notation` or `macro` that is not for a tactic, or an `export`.
 
 - `check/`, which says what is proved. `check/Statements.lean` has the statements in full, and fails if one of them says something with a
   definition that is not in the next two. `check.py` compares the proved listings byte for byte with the machine code that Go links for

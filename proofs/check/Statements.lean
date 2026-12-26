@@ -2,7 +2,8 @@ import Lz4.Go.Block
 import Lz4.Go.HCBlock
 import Lz4.Go.Contracts
 /-! What the proofs prove, in full, for check.py. Lean compares each statement here with what the theorem states, so nothing can change
-the one without the other. -/
+the one without the other. This file has `open` and no `namespace`, so that a name which a proof file defines again is ambiguous here: in a
+`namespace`, Lean would take the new one for both. -/
 open Lz4 VG
 
 section
@@ -48,9 +49,18 @@ elab_rules : command
       unless (#[``propext, ``Classical.choice, ``Quot.sound] ++ ts).contains a do throwError "{t} rests on {a}"
     IO.println s!"proved: {t}{if ts.isEmpty then "" else ", given "}{", ".intercalate (ts.toList.map toString)}"
 
+/-- Short forms of terms that only proofs use. No trusted file may have one. -/
+def short : List Lean.Name := [`Lz4.termW64, `Lz4.Fast.termLz, `Lz4.Fast.termFx_, `Lz4.Fast.«termFk_,_», `Lz4.Fast.termEn_, `Lz4.Decode.termW',
+  `Lz4.Decode.Dec.termDy_, `internal.lz4block.«term⟪_⟫»]
+/-- What module `i` adds to `x`. -/
+def entries {α β σ : Type} (env : Lean.Environment) (i : Nat) (x : Lean.ScopedEnvExtension α β σ) : Array α :=
+  (x.ext.getModuleEntries env i).map fun | .global a => a | .scoped _ a => a
+
 /-- Fails unless every definition of ours that these say something with is in `Lz4/TCB`, or for the Go code in `contract_lean.go`, so that no
 other file can change what they mean. It goes from each definition to all that it uses, but for proofs, the bodies of Go functions, what is
-fetched at a fixed commit, and the names after `but for`. -/
+fetched at a fixed commit, and the names after `but for`. Lean writes some things out in full, which leaves no name to find: a coercion, a
+notation, a macro and an `export`. So it also fails if a file of proofs has one that could change how a trusted file reads. This is for
+mistakes. It cannot stop someone who wants to deceive it, because it runs with the proofs imported. -/
 syntax "trusted " ident,+ " but " "for " ident,+ : command
 open Lean Elab Command Term in
 elab_rules : command
@@ -75,11 +85,25 @@ elab_rules : command
         -- go2lean's comment says which file the Go is in.
         let doc := (← findDocString? env c).getD ""
         let has (t : String) : Bool := (doc.splitOn t).length > 1
-        if has "_lean.go:" && !has "(contract_lean.go:" then bad := bad.push m!"{c}, in the Go code"; continue
+        if (has "_lean.go:" || has "`//lean:def`" || has "`var ") && !has "(contract_lean.go:" then bad := bad.push m!"{c}, in the Go code"; continue
         -- A `spec` beside it in the model says that it is a Go function. One from another file says nothing.
         if env.getModuleIdxFor? (c ++ `spec) == some i then todo := info.type.getUsedConstants.toList ++ todo; continue
       else unless (`Lz4.TCB).isPrefixOf m do bad := bad.push m!"{c}, in {m}"; continue
       todo := (uses info).toList ++ todo
+    let proofs (m : Name) := (`Lz4).isPrefixOf m && !(`Lz4.TCB).isPrefixOf m
+    for m in env.header.moduleNames, d in env.header.moduleData, i in [0:env.header.moduleNames.size] do
+      unless proofs m do continue
+      for (e, xs) in d.entries do if e == ``Lean.aliasExtension && !xs.isEmpty then bad := bad.push m!"an `export`, in {m}"
+      for e in entries env i Meta.instanceExtension do
+        let some c := e.globalName? | continue
+        let cls := (← getConstInfo c).type.getForallBody.getAppFn.constName
+        unless [``SizeOf, ``DecidableEq].contains cls do bad := bad.push m!"an instance of {cls}, in {m}"
+      for e in entries env i Parser.parserExtension do
+        if let .parser cat n .. := e then
+          unless cat == `tactic || short.contains n do bad := bad.push m!"new syntax {n}, in {m}"
+      -- Proofs may add a case to a tactic of each other.
+      for e in entries env i macroAttribute.ext do
+        unless (env.getModuleIdxFor? e.key).any (proofs env.header.moduleNames[·]!) do bad := bad.push m!"a macro for {e.key}, in {m}"
     unless bad.isEmpty do throwError "trusted, but not in Lz4/TCB or contract_lean.go: {MessageData.joinSep bad.toList "; "}"
     IO.println s!"trusted: all in Lz4/TCB and contract_lean.go"
 

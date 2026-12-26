@@ -8,12 +8,12 @@ package lz4block
 // These name what the contracts of other functions and the invariants of loops say. Lean checks that they are enough, so nobody has to
 // trust them.
 
-// decoded is what the assembly promises: Block.Decoded of proofs/Lz4/Spec/Go.lean.
+// decoded is what the assembly promises: Block.Decoded of proofs/Lz4/Contract/Go.lean.
 //
 //lean:def Lz4.Block.Decoded (Bridge.bytes dst0) (Bridge.bytes src0) (Bridge.bytes dict0) (Bridge.bytes dst) (Bridge.bytes src) (Bridge.bytes dict) n.toInt
 func decoded(dst0, src0, dict0, dst, src, dict []byte, n int) bool { return true }
 
-// holds is what the assembly asks for and keeps: Enc.Vars.Ok of proofs/Lz4/Spec/Go.lean.
+// holds is what the assembly asks for and keeps: Enc.Vars.Ok of proofs/Lz4/Contract/Go.lean.
 //
 //lean:def table ≠ none ∧ (Bridge.vars dst src table inUse).Ok si.toInt di.toInt anchor.toInt
 func holds(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint32, si, di, anchor int) bool {
@@ -63,12 +63,12 @@ func cleared(c *Compressor) bool { return true }
 func rest(sn, si, di int) int { return 0 }
 
 // sound is that t has positions of src before from, each in the entry for its hash: Tabs.Ok and Tabs.Hashed of
-// proofs/Lz4/Spec/HC.lean. There is no dictionary.
+// proofs/Lz4/Contract/HC.lean. There is no dictionary.
 //
 //lean:def t ≠ none ∧ (t.getD default).start = 0 ∧ HcGo.Sound (Bridge.bytes src) (t.getD default).hashTable (t.getD default).chainTable start.toInt
 func sound[T hcPosition](t *hcTables[T], src []byte, start int) bool { return true }
 
-// asks is what the assembly asks for, with table entries of w bytes: Hc.Vars.Ok of proofs/Lz4/Spec/Go.lean.
+// asks is what the assembly asks for, with table entries of w bytes: Hc.Vars.Ok of proofs/Lz4/Contract/Go.lean.
 //
 //lean:def HcGo.Arrays hash chain ∧ (HcGo.vars src hash chain (seqs.data.toList.map fun s => (s.pos.toInt, s.mLen.toInt, s.offset.toInt))).Ok w.toInt.toNat start.toInt si.toInt low.toInt sn.toInt longest.toInt depth.toInt room.toInt
 func asks[T hcPosition](w int, src []byte, hash, chain *[htSize]T, seqs []hcSeq, start, si, low, sn, longest, depth, room int) bool {

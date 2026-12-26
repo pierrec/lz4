@@ -1,4 +1,4 @@
-import Lz4.Spec.Encode
+import Lz4.Contract.Fast
 import Lz4.TCB.Vars
 /-! # What lz4's HC match finder, `hcNext16` and `hcNext32`, must do
 

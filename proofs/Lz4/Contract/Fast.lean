@@ -1,4 +1,4 @@
-import Lz4.Spec.Format
+import Lz4.Format
 /-! # What `compressBlockChunk` keeps from one call to the next
 
 Not trusted: it is between the proofs of the assembly and of the Go code. -/

@@ -1,4 +1,4 @@
-import Lz4.Spec.HC
+import Lz4.Contract.HC
 /-! # What Go must give each assembly function, and what it gets back
 
 Not trusted: `Lz4/Go/Contracts.lean` connects the proofs of the assembly and of the Go code by way of it.

@@ -1,7 +1,7 @@
 import Lz4.TCB.Go
-import Lz4.Spec.Go
+import Lz4.Contract.Go
 import Lz4.Go.Fast
-/-! The Go code's values, as go2lean models them, in the terms of `Lz4/Spec/Go.lean`. -/
+/-! The Go code's values, as go2lean models them, in the terms of `Lz4/Contract/Go.lean`. -/
 namespace Bridge
 open Lz4.Enc Lz4.Block
 open Fmt (b nib ext encLast)

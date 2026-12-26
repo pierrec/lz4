@@ -1,5 +1,5 @@
 import Lz4.Fast.Arch
-import Lz4.Spec.Encode
+import Lz4.Contract.Fast
 /-! The tactics for the encoder's proof. -/
 namespace Lz4.Fast
 

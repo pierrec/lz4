@@ -1,4 +1,4 @@
-import Lz4.Spec.Encode
+import Lz4.Contract.Fast
 /-! Facts about sequences and blocks: how long they are, and that a block decodes to its input. -/
 namespace Lz4.Enc
 open Lz4.Block (Byte)

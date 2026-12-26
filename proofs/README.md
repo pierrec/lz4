@@ -13,7 +13,7 @@ its own `go.mod` so that `go get` does not download it.
 Each is proved for both architectures. Each also says that the function returns, and reads and writes nothing but the memory it is
 given: not one byte past `src` or `dst`.
 
-`Lz4/Spec/Go.lean` says the same in Go's terms, with lists in place of memory and integers in place of registers. `Lz4/Go/Contracts.lean`
+`Lz4/Contract/Go.lean` says the same in Go's terms, with lists in place of memory and integers in place of registers. `Lz4/Go/Contracts.lean`
 proves that the assembly keeps those contracts too (`decodeBlock.contract` and so on), whenever its arguments and buffers are where
 `FPre`, `Enc.Vars.At` and `Hc.Vars.At` in `Lz4/TCB/Call.lean` say. The last two ask only that whole Go objects are apart. That the two
 tables in a `Compressor` or an `hcTables` are apart from each other follows from where the struct has them.
@@ -64,7 +64,7 @@ a coercion for terms: `TCB/Asm.lean` and `check/Statements.lean` import proofs, 
 
 From `Asm.lean`, `Lz4/Go/Contracts.lean` proves the contracts of the Go functions marked `//lean:trusted`, which go2lean takes for axioms,
 and what their `//lean:reads` lines say, that a call leaves `src` as it was. So nobody has to compare those comments with what is proved of
-the assembly, or read the contracts between the two, in `Lz4/Spec` and `Lz4/Contract.lean`, or `internal/lz4block/proof_lean.go`.
+the assembly, or read the contracts between the two, in `Lz4/Contract.lean` and `Lz4/Contract/`, or `internal/lz4block/proof_lean.go`.
 
 `Call.lean` assumes that no memory the function writes overlaps anything else that it is given, so
 `dst` overlaps neither `src` nor the dictionary, that one load may read from both if `dst` comes right after the dictionary, and
@@ -122,7 +122,9 @@ Garbage's machine. So nothing about the small machine has to be trusted.
 | Part of `Lz4/` | About |
 |---|---|
 | `TCB` | What has to be trusted, as above |
-| `Spec`, `Go` | What LZ4 needs, the contracts in Go's terms, and the proofs about the Go code |
+| `Format` | The block format again, as which bytes stand for a sequence, and proofs that `TCB/Block.lean` agrees with it |
+| `Contract` | What the proofs about the assembly promise those about the Go code, in memory and in Go's terms |
+| `Go` | The proofs about the Go code, and those that join the two |
 | `Machine`, `Memory`, `Link` | The small machine, how memory holds its state, and how a proof on it becomes one on another machine |
 | `Decode`, `Fast`, `HC` | The proofs about `decodeBlock`, `compressBlockChunk`, and `hcNext16` and `hcNext32`, each for both architectures |
 | `AMD64`, `ARM64` | `Vg.lean` and `Link.lean`, and for each function the listing `Code.lean`, which is not in git, and `Theorem.lean`, which has the theorems of the table at the top |

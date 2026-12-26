@@ -1,7 +1,7 @@
 import Lz4.Mem
-import Lz4.Spec.Go
+import Lz4.Contract.Go
 import Lz4.Go.HC
-/-! From the contracts of `Contract.lean`, about memory, to those of `Spec/Go.lean`, about Go's values. -/
+/-! From the contracts of `Contract.lean`, about memory, to those of `Contract/Go.lean`, about Go's values. -/
 namespace Lz4
 open VG (Mem Addr Region)
 

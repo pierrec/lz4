@@ -1,6 +1,6 @@
 import Lz4.Go.Bridge
 import Lz4.Go.HC
-/-! The HC code's values, as go2lean models them, in the terms of `Lz4/Spec/HC.lean`, and what the steps of `encodeHC` do. -/
+/-! The HC code's values, as go2lean models them, in the terms of `Lz4/Contract/HC.lean`, and what the steps of `encodeHC` do. -/
 namespace HcGo
 open Lz4.Enc Lz4.Hc Lz4.Block Bridge
 open Fmt (b nib ext encSeq)

@@ -1,4 +1,4 @@
-import Lz4.Spec.HC
+import Lz4.Contract.HC
 import Lz4.TCB.Call
 /-! What each function is given, and what it promises, in memory. This is the same for amd64 and arm64. `TCB/Call.lean` has what is trusted of
 it. -/

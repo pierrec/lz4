@@ -1,4 +1,4 @@
-// This file is a port of lib/lz4.c from lz4 1.10.0,
+// This file is a port of lib/lz4.c from lz4 1.12.0,
 // Copyright (C) 2011-2023, Yann Collet, under the BSD 2-Clause License in
 // LICENSE-lz4 at the root of this repository.
 
@@ -11,7 +11,7 @@ import (
 )
 
 // CompressorCCompat is a port of LZ4_compress_fast from the reference
-// implementation (lz4 1.10), and produces the same output. It searches one
+// implementation (lz4 1.12), and produces the same output. It searches one
 // position per step with a 16kiB table, where Compressor searches three per
 // step with a 128kiB one and skips ahead faster when matches stop.
 //
@@ -254,14 +254,18 @@ func compressCCompat[T uint16 | uint32](table *[ccompatTableSize]T, hr ccompatHa
 			break
 		}
 
-		// Fill table.
-		table[hr.hash(r.load64(src, ip-2))&(ccompatTableSize-1)] = T(ip - 2)
-
-		// Test next position.
+		// Fill table, and test next position. First, the position after the
+		// previous occurrence of ip-1, if it matches 8 bytes: it breaks chains
+		// of short matches, which the table alone can produce on periodic data.
 		{
 			v := r.load64(src, ip)
 			h := hr.hash(v) & (ccompatTableSize - 1)
-			matchIndex := int(table[h])
+			hPrev := hr.hash(r.load64(src, ip-1)) & (ccompatTableSize - 1)
+			matchIndex := int(table[hPrev]) + 1
+			table[hPrev] = T(ip - 1)
+			if matchIndex+distanceMax < ip || r.load64(src, matchIndex) != v {
+				matchIndex = int(table[h])
+			}
 			table[h] = T(ip)
 			if matchIndex+distanceMax >= ip && r.load32(src, matchIndex) == uint32(v) {
 				token = di

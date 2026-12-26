@@ -41,7 +41,7 @@ issue43.data, issue51.data, issue102.data
 malformed.block.lz4
     A frame with a corrupt block.
 compress.golden, ccompat.golden
-    Digests of this package's and of lz4 1.10.0's compressed output.
+    Digests of this package's and of lz4 1.12.0's compressed output.
 silesia.tar
     Not stored here. fetch_silesia.sh downloads the Silesia corpus for the
     tests that use it.

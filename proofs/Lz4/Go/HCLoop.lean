@@ -298,7 +298,9 @@ elab "each " t:tacticSeq : tactic => withEnableInfoTree false do
   let env ← getEnv
   let gs := (← getUnsolvedGoals).toArray
   let prove (g : MVarId) : TacticM Closure.MkValueTypeClosureResult := do
-    setGoals [g]
+    -- `vcgen +jp` leaves a hidden local definition with the proof of the code after an `if`, which has the other goals in it.
+    let hidden := (← g.getDecl).lctx.foldl (fun a d => if d.isImplementationDetail then a.push d.fvarId else a) #[]
+    setGoals [← g.tryClearMany hidden]
     withoutRecover (evalTactic t)
     let left ← getUnsolvedGoals
     unless left.isEmpty do throwError "unsolved goals\n{goalsToMessageData left}"

@@ -19,11 +19,12 @@ macro "uz" : tactic => `(tactic|
 set_option hygiene false in
 /-- Run a step. -/
 macro_rules | `(tactic| z1) => `(tactic|
-  (refine step (by first
+  (refine step ?_ ?_
+   · first
       | exact trivial
       | exact rfl
       | (dsimp only [ok, World.env, InD, InS, St.getx, St.setx, St.fl, St.set, St.set?, St.get, St.src, St.idx, St.ea]; nw; omega)
-      | exact fun h => (by first | cases h | exact one)) ?_
+      | exact fun h => (by first | cases h | exact one)
    dsimp only [next, World.env, cmpfl, zfl, subv, holds, St.getx, St.setx, St.tab, St.setTab, St.setOut, St.fl, St.set, St.set?, St.get, St.src, St.idx, St.ea, World.arg,
      Option.map, Option.bind]
    nw))

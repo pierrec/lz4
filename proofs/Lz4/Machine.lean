@@ -315,7 +315,8 @@ theorem br {k l} (b : Bool) (h : holds s k = some b) (t : b = true → Runs (mac
 end
 
 /-! ### Tactics that run a block -/
-/-- Run a step. Each proof has its own rule for this. -/
+/-- Run a step. Each proof has its own rule for this. Its `refine` leaves what the step needs as a goal, and has no `(by …)` for it: Lean
+would run that before it sees that a line is not a step, which is how each `zs` ends. That can take a second each time. -/
 syntax "z1" : tactic
 /-- Run on, to a jump, or to a step that needs something said of a number first. -/
 macro "zs" : tactic => `(tactic| repeat z1)

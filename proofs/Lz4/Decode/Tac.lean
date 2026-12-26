@@ -62,9 +62,10 @@ macro "uz" : tactic => `(tactic|
    conv => arg 4; (try rw [copy_eq rfl]); dsimp only [code]; first | unfold AMD64.Decode.code | unfold ARM64.Decode.code))
 /-- Run a step, whose bounds omega proves from the context. -/
 macro_rules | `(tactic| z1) => `(tactic|
-  (refine step (by first
+  (refine step ?_ ?_
+   · first
       | exact trivial
-      | (dsimp only [ok, World.env, Rd, InD, St.set, St.get, St.setx, St.getx, St.src, St.fl, St.idx, St.ea]; nw; omega)) ?_
+      | (dsimp only [ok, World.env, Rd, InD, St.set, St.get, St.setx, St.getx, St.src, St.fl, St.idx, St.ea]; nw; omega)
    dsimp only [next, World.env, World.arg, cmpfl, zfl, subv, St.set, St.get, St.setx, St.getx, St.setOut, St.src, St.fl, St.idx, St.ea]
    nw))
 theorem isLd {E : Env Arg} {code : Lab → List Ln} {Q s c i} (_ : match i with | .ld .. | .ldx .. | .ldx2 .. => True | _ => False)

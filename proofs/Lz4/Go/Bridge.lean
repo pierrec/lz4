@@ -1,7 +1,7 @@
-import Go2Lean
-import Lz4.Spec.Go
+import Lz4.TCB.Go
+import Lz4.Contract.Go
 import Lz4.Go.Fast
-/-! The Go code's values, as go2lean models them, in the terms of `Lz4/Spec/Go.lean`. -/
+/-! The Go code's values, as go2lean models them, in the terms of `Lz4/Contract/Go.lean`. -/
 namespace Bridge
 open Lz4.Enc Lz4.Block
 open Fmt (b nib ext encLast)
@@ -69,9 +69,6 @@ theorem headed_block {d' : List Byte} (r : Headed d src n a) (h : d'.take (n + (
 
 /-! ### Slices and arrays -/
 open Go2Lean
-def bytes (s : Slice UInt8) : List (BitVec 8) := s.data.toList.map (·.toBitVec)
-def nums16 (s : Slice UInt16) : List Nat := s.data.toList.map (·.toNat)
-def nums32 (s : Slice UInt32) : List Nat := s.data.toList.map (·.toNat)
 theorem nums16_at (s : Slice UInt16) (h : Nat) : (nums16 s).getD h 0 = (s.data[h]!).toNat := by
   simp only [nums16, List.getD_eq_getElem?_getD, List.getElem?_map, Array.getElem?_toList, getElem!_def]
   cases s.data[h]? <;> rfl
@@ -80,9 +77,6 @@ theorem nums32_at (s : Slice UInt32) (h : Nat) : (nums32 s).getD h 0 = (s.data[h
   cases s.data[h]? <;> rfl
 theorem bytes_len (s : Slice UInt8) : (bytes s).length = s.data.size := by simp [bytes]
 
-/-- What `compressBlockChunk` works on. `inUse` may be nil. -/
-def vars (dst src : Slice UInt8) (table : Option (Slice UInt16)) (inUse : Option (Slice UInt32)) : Vars :=
-  ⟨bytes dst, bytes src, nums16 (table.getD default), inUse.map nums32⟩
 theorem getD_at (s : Slice UInt8) (k : Nat) : (bytes s)[k]? = if k < s.data.size then some (s.data[k]!).toBitVec else none := by
   simp only [bytes, List.getElem?_map, Array.getElem?_toList]
   split

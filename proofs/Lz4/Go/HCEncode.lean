@@ -379,12 +379,12 @@ theorem Cx.few (X : Cx d dst src seqs di an i f s) (lt : (conv s.pos - an : Int6
 
 theorem Cx.start (X : Cx d dst src seqs di an i f s) (lt : ¬ (conv s.pos - an : Int64) < 15)
     (hv : v = UInt8.ofNat (nib (conv s.mLen - 4 : Int64).toInt.toNat)) (s1 : St a d di v) (g : Gt t a di) (s2 : St c a di (t ||| 240)) :
-    (((c.data.size : Int) = dst.data.size ∧ True) ∧ litRun c src (di + 1) an (conv s.pos - an) (conv s.mLen - 4) (conv s.pos - an - 15)) ∧
+    ((c.data.size : Int) = dst.data.size ∧ True) ∧ litRun c src (di + 1) an (conv s.pos - an) (conv s.mLen - 4) (conv s.pos - an - 15) ∧
       (false = true → ¬ (255 : Int64) ≤ conv s.pos - an - 15) := by
   have L := X.L; have M := X.M; have l1 := X.l1; have l2 := X.l2; have l3 := X.l3; have d0 := X.d0; have z := X.z; have a0 := X.a0; have zs := X.zs
   obtain ⟨t1, t2, t3, t4⟩ := X.tok hv (high_big lt) s1 g s2
   have lt : ¬ (conv s.pos - an : Int64).toInt < 15 := fun h => lt (lt64.2 h)
-  refine ⟨⟨⟨t2, trivial⟩, ?_⟩, nofun⟩
+  refine ⟨⟨t2, trivial⟩, ?_, nofun⟩
   have R := HcGo.lit_start (mLen := (conv s.mLen - 4 : Int64).toInt.toNat) (lLen := (conv s.pos - an : Int64).toInt.toNat) X.S (by rw [bytes_len]; omega) (by omega)
   rw [← t1] at R
   have c15 : (15 : Int64).toInt = 15 := rfl
@@ -401,7 +401,7 @@ theorem Cx.start (X : Cx d dst src seqs di an i f s) (lt : ¬ (conv s.pos - an :
 noncomputable abbrev Rest : Variant (Slice UInt8 × Int64 × Int64) Prop := Variant.ofMeasure (Pred := Prop) fun x => x.2.2.toInt.toNat
 /-- What they keep, which includes `r`, after one more 255. -/
 abbrev Kept (dst c : Slice UInt8) (q l : Int64) (mb : Nat) (r : Prop) : Prop :=
-  Rest.EvalsBelow (c, q + 1, l - 255) mb ∧ (((c.data.size : Int) = dst.data.size ∧ True) ∧ r) ∧ (false = true → ¬ 255 ≤ l - 255)
+  Rest.EvalsBelow (c, q + 1, l - 255) mb ∧ ((c.data.size : Int) = dst.data.size ∧ True) ∧ r ∧ (false = true → ¬ 255 ≤ l - 255)
 theorem more {R : List (BitVec 8) → Int → Int → Prop}
     (S : ∀ {d : List (BitVec 8)} {di l : Int}, R d di l → di < d.length → 255 ≤ l → R (d.set di.toNat (b 255)) (di + 1) (l - 255))
     (zd : (dst.data.size : Int) < 281474976710656) (E : Rest.EvalsTo (e, q, l) mb) (z : (e.data.size : Int) = dst.data.size)
@@ -412,7 +412,7 @@ theorem more {R : List (BitVec 8) → Int → Int → Prop}
   have cc : (255 : Int64).toInt = 255 := rfl
   have B := l.toInt_lt
   have e1 : (l - 255).toInt = l.toInt - 255 := by rw [sub64, cc] <;> rw [cc] <;> omega
-  refine ⟨measure_down E (by dsimp only; omega), ⟨⟨by omega, trivial⟩, ?_⟩, nofun⟩
+  refine ⟨measure_down E (by dsimp only; omega), ⟨by omega, trivial⟩, ?_, nofun⟩
   rw [e1, one r1 (by omega), bytes_set st.2.1 st.2.2]
   exact S r (by rw [bytes_len]; exact r2) h
 theorem lstep {L M : Int64} (zd : (dst.data.size : Int) < 281474976710656) (E : Rest.EvalsTo (e, q, l) mb) (z : (e.data.size : Int) = dst.data.size)
@@ -481,13 +481,13 @@ theorem Cx.small (X : Cx d dst src seqs di an i f s) (E : Ev seqs d di an i mb) 
 
 theorem Cx.mstart (X : Cx d dst src seqs di an i f s) (h : (15 : Int64) ≤ conv s.mLen - 4)
     (F : HcGo.Pre ((bytes o2).take q.toInt.toNat) (bytes src) (HcGo.M (triple s)) ∧ 0 ≤ q.toInt ∧ q.toInt ≤ o2.data.size ∧ (o2.data.size : Int) = dst.data.size) :
-    (((o2.data.size : Int) = dst.data.size ∧ True) ∧ matchRun o2 src s q (conv s.mLen - 4 - 15)) ∧ (false = true → ¬ (255 : Int64) ≤ conv s.mLen - 4 - 15) := by
+    ((o2.data.size : Int) = dst.data.size ∧ True) ∧ matchRun o2 src s q (conv s.mLen - 4 - 15) ∧ (false = true → ¬ (255 : Int64) ≤ conv s.mLen - 4 - 15) := by
   have h : 15 ≤ (conv s.mLen - 4 : Int64).toInt := le64.1 h
   have M := X.M; have zs := X.zs; have l3 := X.l3
   have B := s.mLen.toInt_lt
   have c15 : (15 : Int64).toInt = 15 := rfl
   have e5 : (conv s.mLen - 4 - 15 : Int64).toInt = s.mLen.toInt - 19 := by rw [sub64, c15] <;> (try rw [c15]) <;> omega
-  refine ⟨⟨⟨F.2.2.2, trivial⟩, ?_⟩, nofun⟩
+  refine ⟨⟨F.2.2.2, trivial⟩, ?_, nofun⟩
   have R := HcGo.match_start (m := triple s) F.1 (by have := F.2.2.1; rw [bytes_len]; omega) (by show 19 ≤ s.mLen.toInt; omega)
   rw [show ((q.toInt.toNat : Nat) : Int) = q.toInt by have := F.2.1; omega] at R
   show HcGo.MatchRun _ _ _ _ _
@@ -565,7 +565,7 @@ theorem encodeHC.correct : encodeHC.spec := by
   all_goals (try (exfalso; exact no15 ⟪conv (hcSeq.mLen _) - 4 < (15 : Int64)⟫ ⟪(15 : Int64) ≤ conv (hcSeq.mLen _) - 4⟫))
   all_goals (try (exfalso; exact ⟪¬ (15 : Int64) ≤ conv (hcSeq.mLen _) - 4⟫ (is15 ⟪¬ conv (hcSeq.mLen _) - 4 < (15 : Int64)⟫)))
   all_goals (try first
-    | have J := ⟪((_ ∧ True) ∧ litRun _ _ _ _ _ _ _) ∧ (True → _)⟫; have H := X.fin J.1.1.1 J.1.2 (J.2 trivial) ⟪_⟫
+    | have J := ⟪(_ ∧ True) ∧ litRun _ _ _ _ _ _ _ ∧ (True → _)⟫; have H := X.fin J.1.1 J.2.1 (J.2.2 trivial) ⟪_⟫
     | have H := X.few ⟪_⟫ (X.lo ⟪_⟫) ⟪_⟫ ⟨⟪_⟫, rfl⟩ ⟪_⟫
     | have H := X.few ⟪_⟫ (low_big ⟪_⟫) ⟪_⟫ ⟨⟪_⟫, rfl⟩ ⟪_⟫)
   all_goals (try have A := X.args H)
@@ -575,30 +575,30 @@ theorem encodeHC.correct : encodeHC.spec := by
   all_goals (try have C := X.lit H ⟪_⟫ ⟪_⟫ (⟪_ ∧ _ ∧ ∀ _ : Nat, _ → _⟫).2.2 ⟪_⟫)
   all_goals (try have F := X.off H B1 B2 C)
   all_goals (try first
-    | have K := ⟪((_ ∧ True) ∧ matchRun _ _ _ _ _) ∧ (True → _)⟫; have G := X.mend ⟪Ev _ _ _ _ _ _ ∧ _⟫.1 K.1.1.1 K.1.2 (K.2 trivial) ⟪_⟫
-    | have K := ⟪_ ∧ ((_ ∧ True) ∧ matchRun _ _ _ _ _) ∧ _⟫; have G := mstep X.zd K.1 K.2.1.1.1 K.2.1.2 ⟪_⟫ ⟪_⟫
-    | have K := ⟪_ ∧ ((_ ∧ True) ∧ matchRun _ _ _ _ _) ∧ _⟫
+    | have K := ⟪(_ ∧ True) ∧ matchRun _ _ _ _ _ ∧ (True → _)⟫; have G := X.mend ⟪Ev _ _ _ _ _ _ ∧ _⟫.1 K.1.1 K.2.1 (K.2.2 trivial) ⟪_⟫
+    | have K := ⟪_ ∧ (_ ∧ True) ∧ matchRun _ _ _ _ _ ∧ _⟫; have G := mstep X.zd K.1 K.2.1.1 K.2.2.1 ⟪_⟫ ⟪_⟫
+    | have K := ⟪_ ∧ (_ ∧ True) ∧ matchRun _ _ _ _ _ ∧ _⟫
     | have G := X.small ⟪Ev _ _ _ _ _ _ ∧ _⟫.1 ⟪_⟫ F
     | have G := X.mstart ⟪_⟫ F
-    | have K := ⟪_ ∧ ((_ ∧ True) ∧ litRun _ _ _ _ _ _ _) ∧ _⟫; have G := lstep X.zd K.1 K.2.1.1.1 K.2.1.2 ⟪_⟫ ⟪_⟫
-    | have K := ⟪_ ∧ ((_ ∧ True) ∧ litRun _ _ _ _ _ _ _) ∧ _⟫
+    | have K := ⟪_ ∧ (_ ∧ True) ∧ litRun _ _ _ _ _ _ _ ∧ _⟫; have G := lstep X.zd K.1 K.2.1.1 K.2.2.1 ⟪_⟫ ⟪_⟫
+    | have K := ⟪_ ∧ (_ ∧ True) ∧ litRun _ _ _ _ _ _ _ ∧ _⟫
     | have G := X.start ⟪_⟫ (X.lo ⟪_⟫) ⟪_⟫ ⟨⟪_⟫, rfl⟩ ⟪_⟫
     | have G := X.start ⟪_⟫ (low_big ⟪_⟫) ⟪_⟫ ⟨⟪_⟫, rfl⟩ ⟪_⟫)
   all_goals (try with_reducible first
-    | exact G.1 | exact G.1.1 | exact G.1.1.1 | exact G.1.2 | exact G.2.1 | exact G.2.1.1 | exact G.2.1.1.1 | exact G.2.1.2 | exact G.2.2.1 | exact G.2.2.2.1.1 | exact G.2.2.2.2.1 _ ⟪_⟫
+    | exact G.1 | exact G.1.1 | exact G.2.1 | exact G.2.1.1 | exact G.2.1.2 | exact G.2.2.1 | exact G.2.2.2.1.1 | exact G.2.2.2.2.1 _ ⟪_⟫
     | exact U.1.1 | exact U.1.2.1 | exact U.1.2.2 | exact U.2.1 | exact U.2.2
     | (have R := ⟪(_ = _) ∧ Int64.toInt _ = ((min _ _ : Nat) : Int) ∧ _⟫; have P := ⟪((Slice.data (α := UInt8) _).size : Int) = Int64.toInt (_ - 2) - _ ∧ _⟫; rw [R.1]; exact P.1)
     | exact A.1 | exact A.2.1 | exact A.2.2.1 | exact A.2.2.2.1 | exact A.2.2.2.2.1 | exact A.2.2.2.2.2.1 | exact A.2.2.2.2.2.2
-    | exact K.2.1.1.1 | exact K.2.1.2 | assumption)
+    | exact K.2.1.1 | exact K.2.2.1 | assumption)
   -- An index that is out of range.
   all_goals (try have c := ⟪¬ (0 ≤ Int64.toInt _ ∧ _)⟫)
   all_goals (try with_reducible first
     | exact St.no ⟪St _ _ _ _⟫ c
     | exact X.no_token c
-    | (have K := ⟪_ ∧ ((_ ∧ True) ∧ litRun _ _ _ _ _ _ _) ∧ _⟫; exact X.no_lit K.2.1.1.1 K.2.1.2 c)
-    | (have K := ⟪((_ ∧ True) ∧ litRun _ _ _ _ _ _ _) ∧ (True → _)⟫; exact X.no_lit K.1.1.1 K.1.2 c)
-    | (have K := ⟪_ ∧ ((_ ∧ True) ∧ matchRun _ _ _ _ _) ∧ _⟫; exact X.no_match K.2.1.1.1 K.2.1.2 c)
-    | (have K := ⟪((_ ∧ True) ∧ matchRun _ _ _ _ _) ∧ (True → _)⟫; exact X.no_match K.1.1.1 K.1.2 c)
+    | (have K := ⟪_ ∧ (_ ∧ True) ∧ litRun _ _ _ _ _ _ _ ∧ _⟫; exact X.no_lit K.2.1.1 K.2.2.1 c)
+    | (have K := ⟪(_ ∧ True) ∧ litRun _ _ _ _ _ _ _ ∧ (True → _)⟫; exact X.no_lit K.1.1 K.2.1 c)
+    | (have K := ⟪_ ∧ (_ ∧ True) ∧ matchRun _ _ _ _ _ ∧ _⟫; exact X.no_match K.2.1.1 K.2.2.1 c)
+    | (have K := ⟪(_ ∧ True) ∧ matchRun _ _ _ _ _ ∧ (True → _)⟫; exact X.no_match K.1.1 K.2.1 c)
     | exact X.no_off H rfl (.inl c)
     | exact X.no_off H B1.2.1 (.inr c)
     | (have I := ⟪Ev _ _ _ _ _ _ ∧ _⟫; have I1 := I.2.1.1; have I2 := I.2.2.1; have I3 := lt64.1 ⟪(_ : Int64) < _⟫; exfalso; omega))

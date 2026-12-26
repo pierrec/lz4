@@ -68,44 +68,6 @@ def decode (dict : List Byte) (cap : Nat) (src : List Byte) : Option (List Byte)
   -- Each sequence takes at least one byte, so `src.length` of them are enough.
   if src = [] then none else sequences dict cap src.length src []
 
-theorem lengthExt_lt {s n r} (h : lengthExt s = some (n, r)) : r.length < s.length := by
-  induction s generalizing n r with
-  | nil => cases h
-  | cons b s ih =>
-    simp only [lengthExt] at h; split at h
-    · simp only [Option.map_eq_some_iff] at h
-      obtain ⟨⟨n', r'⟩, h, e⟩ := h; cases e; have := ih h; simp only [List.length_cons]; omega
-    · cases h; simp
-theorem length_le {k s n r} (h : length k s = some (n, r)) : r.length ≤ s.length := by
-  unfold length at h; split at h
-  · simp only [Option.map_eq_some_iff] at h
-    obtain ⟨⟨n', r'⟩, h, e⟩ := h; cases e; exact Nat.le_of_lt (lengthExt_lt h)
-  · cases h; exact Nat.le_refl _
-
-/-- Every sequence consumes some of the block, so `decode` never runs out of fuel. -/
-theorem sequence_lt {d cap s o s' o'} (h : sequence d cap s o = some (s', o')) : s'.length < s.length := by
-  unfold sequence at h
-  split at h
-  · cases h
-  · next t s =>
-    simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-    obtain ⟨⟨l, s1⟩, h1, h⟩ := h
-    have a := length_le h1
-    dsimp only at h; split at h
-    · cases h
-    · split at h
-      · cases h; simp
-      · cases h
-      · next lo hi s2 e =>
-        have b := congrArg List.length e
-        simp only [List.length_drop, List.length_cons] at b
-        simp only [Option.bind_eq_some_iff] at h
-        obtain ⟨⟨n, s3⟩, h2, h⟩ := h
-        have c := length_le h2
-        dsimp only at h; split at h
-        · cases h
-        · cases h; simp only [List.length_cons]; omega
-
 /-- "abc", then 5 bytes from 2 back. -/
 example : decode [] 8 [0x31, 97, 98, 99, 2, 0] = some [97, 98, 99, 98, 99, 98, 99, 98] := by decide
 /-- The same with one byte less room, and from 4 back, where there is nothing. -/

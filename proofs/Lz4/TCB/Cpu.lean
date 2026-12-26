@@ -24,27 +24,4 @@ inductive Runs {S I C L : Type} (M : Cpu S I C) (code : L → List (Line I C L))
   | taken {s k l c} : M.cond k s = some true → Runs M code Q (code l) s → Runs M code Q (.jcc k l :: c) s
   | not {s k l c} : M.cond k s = some false → Runs M code Q c s → Runs M code Q (.jcc k l :: c) s
   | call {s c} : M.callOk s → (∀ t, M.called s t → Runs M code Q c t) → Runs M code Q (.call :: c) s
-
-variable {S I C L : Type} {M : Cpu S I C} {code : L → List (Line I C L)}
-
-theorem Runs.mono {P P' : S → Prop} (hp : ∀ t, P t → P' t) {c s} (h : Runs M code P c s) : Runs M code P' c s := by
-  induction h with
-  | ret h => exact .ret (hp _ h)
-  | i o _ ih => exact .i o ih
-  | jmp _ ih => exact .jmp ih
-  | taken o _ ih => exact .taken o ih
-  | not o _ ih => exact .not o ih
-  | call o _ ih => exact .call o ih
-
-/-- The instructions `js` in a row. -/
-def Cpu.execs (M : Cpu S I C) : List I → S → Option S | [], s => some s | j :: js, s => (M.exec j s).bind (M.execs js)
-theorem Cpu.execs_with (M : Cpu S I C) {ok : S → Prop} {called : S → S → Prop} : ∀ js s, Cpu.execs { M with callOk := ok, called := called } js s = M.execs js s
-  | [], _ => rfl
-  | _ :: js, _ => by simp only [Cpu.execs]; congr 1; funext s; exact M.execs_with js s
-theorem Runs.is {Q : S → Prop} {c} : ∀ {js : List I} {s s'}, M.execs js s = some s' → Runs M code Q c s' → Runs M code Q (js.map .i ++ c) s
-  | [], _, _, h, r => by cases h; exact r
-  | _ :: _, _, _, h, r => by
-    simp only [Cpu.execs, Option.bind_eq_some_iff] at h
-    obtain ⟨_, h1, h2⟩ := h
-    exact .i h1 (Runs.is h2 r)
 end Lz4

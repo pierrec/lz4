@@ -1,7 +1,7 @@
-import Lz4.AMD64.Cpu
+import Lz4.TCB.AMD64
 import Lz4.Link
-/-! The machine's steps in x86-64 instructions, for any function. **Trusted** here: each `call`, and `Decode.cpu`. check/ compares the
-instructions that `trans` gives with the machine code. -/
+/-! The machine's steps in x86-64 instructions, for any function. check/ compares the instructions that `trans`
+gives with the machine code. -/
 namespace Lz4.AMD64
 open VG VG.X86_64
 variable {A : Type}
@@ -14,6 +14,8 @@ def xmm : V → XReg | .x0 => .xmm0 | .x1 => .xmm1 | .x2 => .xmm2 | .x3 => .xmm3
 def cc : CC → Cond
   | .e => .e | .ne => .ne | .b => .b | .ae => .ae | .a => .a | .be => .be | .l => .l | .ge => .ge | .g => .g | .le => .le
 
+/-- `k(SP)`. -/
+def spOp (k : Nat) : MemOp := ⟨.rsp, none, 1, (k : Int)⟩
 /-- An operand: a register, a slot of the frame, or an immediate that its sign extends to. -/
 def opd (L : Layout A) : Opd → Option Src
   | .r a => match reg a with | some r => some (.reg r) | none => (L.slot a).map fun k => .mem (spOp k)
@@ -92,14 +94,6 @@ def trans (L : Layout A) (size : Tb → Nat) (feat : Feat → Bool) : Op A → O
   | .qput b n s => (reg s).bind fun s => (memop b none 1 n).map fun a => [.vg (.store32 a s)]
   | .arg d a => (reg d).map fun d => [.vg (.mov d (.mem (spOp (L.p + L.off a))))]
   | .res r s => if r.pos + 8 ≤ L.nr then (reg s).map fun s => [.vg (.store (spOp (L.p + L.na + r.pos)) s)] else none
-
-/-- `v` as `Contract.lean` sees it, with the 64 bytes of the frame that hold numbers. -/
-abbrev call (v : State) : Call := ⟨v.mem, v.rd, v.wr, v.gpr .rsp, 80, 0, [⟨v.gpr .rsp, 64⟩], [v.gpr .rbp]⟩
-/-- The same for `decodeBlock`, whose frame holds 104 bytes of them. -/
-abbrev Decode.call (v : State) : Call := ⟨v.mem, v.rd, v.wr, v.gpr .rsp, 120, 0, [⟨v.gpr .rsp, 104⟩], [v.gpr .rbp]⟩
-/-- The machine that it runs on, which has `runtime·memmove`. -/
-abbrev Decode.cpu (S : Nat) : Cpu State VI Cond :=
-  { AMD64.cpu with callOk := fun s => (Decode.call s).MoveOk, called := fun s t => (Decode.call s).Moved S (Decode.call t) }
 
 /-- `s` describes `v`, in a run that began as `v0`. -/
 structure Rel (L : Layout A) (E : Env A) (F : Nat) (v0 v : State) (s : St) : Prop where

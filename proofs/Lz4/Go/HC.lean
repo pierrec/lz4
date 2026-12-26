@@ -1,4 +1,4 @@
-import Lz4.Spec.HC
+import Lz4.Contract.HC
 /-! What the proofs about the HC match finder and the Go code around it share: the tables, and which matches the Go code may choose. -/
 namespace Lz4.Hc
 open Lz4.Block (Byte)

@@ -1,11 +1,11 @@
 import Lz4.Go.Common
+import Lz4.TCB.Seq
 /-! # `next`
 
 It keeps its contract if `hcNext16` and `hcNext32` keep theirs. -/
 open Go2Lean Std.WP
 namespace internal.lz4block
 set_option experimental.vcgen true
-def triple (s : hcSeq) : Int × Int × Int := (s.pos.toInt, s.mLen.toInt, s.offset.toInt)
 /-- What a call works on: `Hc.Vars`. -/
 abbrev hcVars {T : Type} [GoInteger T] (src : Slice UInt8) (hash chain : Slice T) (seqs : Slice hcSeq) : Lz4.Hc.Vars :=
   HcGo.vars src (some hash) (some chain) (seqs.data.toList.map triple)

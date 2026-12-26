@@ -1,4 +1,4 @@
-import Lz4.Cpu
+import Lz4.TCB.Cpu
 import Lz4.Fast.Facts
 /-! The one small machine that lz4's assembly is proved on, for both architectures. A means of proof only: the `Link.lean` of each
 architecture proves that its instructions do these steps on Verified Garbage's model.
@@ -7,6 +7,31 @@ Each number has a name, by amd64's registers and then by what it holds. An archi
 in its frame. Memory is bytes by address. The tables and the list of matches are apart from it: only the steps that name them reach
 them. Flags that nothing reads, or that the architectures leave different, are undefined. -/
 namespace Lz4
+section
+variable {S I C L : Type} {M : Cpu S I C} {code : L → List (Line I C L)}
+
+theorem Runs.mono {P P' : S → Prop} (hp : ∀ t, P t → P' t) {c s} (h : Runs M code P c s) : Runs M code P' c s := by
+  induction h with
+  | ret h => exact .ret (hp _ h)
+  | i o _ ih => exact .i o ih
+  | jmp _ ih => exact .jmp ih
+  | taken o _ ih => exact .taken o ih
+  | not o _ ih => exact .not o ih
+  | call o _ ih => exact .call o ih
+
+/-- The instructions `js` in a row. -/
+def Cpu.execs (M : Cpu S I C) : List I → S → Option S | [], s => some s | j :: js, s => (M.exec j s).bind (M.execs js)
+theorem Cpu.execs_with (M : Cpu S I C) {ok : S → Prop} {called : S → S → Prop} : ∀ js s, Cpu.execs { M with callOk := ok, called := called } js s = M.execs js s
+  | [], _ => rfl
+  | _ :: js, _ => by simp only [Cpu.execs]; congr 1; funext s; exact M.execs_with js s
+theorem Runs.is {Q : S → Prop} {c} : ∀ {js : List I} {s s'}, M.execs js s = some s' → Runs M code Q c s' → Runs M code Q (js.map .i ++ c) s
+  | [], _, _, h, r => by cases h; exact r
+  | _ :: _, _, _, h, r => by
+    simp only [Cpu.execs, Option.bind_eq_some_iff] at h
+    obtain ⟨_, h1, h2⟩ := h
+    exact .i h1 (Runs.is h2 r)
+end
+
 open Lz4.Fast (low xor64 bit upd slt)
 
 inductive N

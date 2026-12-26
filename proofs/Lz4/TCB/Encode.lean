@@ -1,8 +1,27 @@
-import Lz4.Spec.Format
+import Lz4.TCB.Block
 /-! # What lz4's compressors must produce
 
-Trusted: a proof about a compressor says only that it does this. `encSeq` and `encLast`, in `Format.lean`, are the bytes
-of one sequence, as the format document gives them. -/
+**Trusted**: a proof about a compressor says only that it does this. `Enc.Valid.decode` proves that a `Valid` block decodes to `src`, so what
+is left to read here is the format's rules about the end of a block. -/
+namespace Fmt
+open Lz4.Block (Byte)
+
+def b (n : Nat) : Byte := BitVec.ofNat 8 n
+
+/-- 4-bit field for a value: the value itself, or 15 meaning "more bytes follow". -/
+def nib (n : Nat) : Nat := min n 15
+/-- The extra bytes for value `n`: none below 15; else 255s, then one byte below 255. -/
+def ext (n : Nat) : List Byte :=
+  if n < 15 then [] else List.replicate ((n-15)/255) (b 255) ++ [b ((n-15)%255)]
+
+/-- A sequence with a match: token, literal length, literals, offset LE, match length - 4. -/
+def encSeq (lits : List Byte) (off mlen : Nat) : List Byte :=
+  b (nib lits.length * 16 + nib (mlen-4)) :: (ext lits.length ++ (lits ++ (b (off%256) :: b (off/256) :: ext (mlen-4))))
+/-- The last sequence: literals only. `low` is the unused low 4 bits. -/
+def encLast (lits : List Byte) (low : Nat) : List Byte :=
+  b (nib lits.length * 16 + low) :: (ext lits.length ++ lits)
+end Fmt
+
 namespace Lz4.Enc
 open Lz4.Block (Byte)
 open Fmt (encSeq encLast)
@@ -26,25 +45,4 @@ def Valid (src block : List Byte) : Prop := ∃ enc a, Seqs src enc a ∧ block 
 
 /-- `CompressBlockBound`. -/
 def bound (n : Nat) : Nat := n + n / 255 + 16
-
-/-! ## The assembly's part, which is not trusted -/
-/-- The hash table: 65,536 positions modulo 2^16, and which are in use. -/
-structure Table where
-  pos : Nat → Nat
-  used : Nat → Bool
-
-/-- Between calls of `compressBlockChunk`: `dst[:di]`, `si`, `anchor` and the table. -/
-structure State where
-  out : List Byte
-  si : Nat
-  anchor : Nat
-  t : Table
-
-/-- What holds before and after each call. -/
-structure Inv (src : List Byte) (cap : Nat) (s : State) : Prop where
-  seqs : Seqs src s.out s.anchor
-  fits : s.out.length ≤ cap
-  anchor : s.anchor ≤ s.si
-  /-- No entry is ahead of `si`, or the assembly would read before `src`. -/
-  table : ∀ h, h < 65536 → s.t.used h = true → s.t.pos h ≤ s.si
 end Lz4.Enc

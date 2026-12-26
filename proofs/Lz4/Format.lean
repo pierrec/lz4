@@ -1,25 +1,50 @@
-import Lz4.Spec.Block
+import Lz4.TCB.Encode
 
 /-! Independent statement of the format, written from lz4_Block_format.md, as an
 ENCODING RELATION (which bytes represent which sequences), not as a decoder. -/
+namespace Lz4.Block
+theorem lengthExt_lt {s n r} (h : lengthExt s = some (n, r)) : r.length < s.length := by
+  induction s generalizing n r with
+  | nil => cases h
+  | cons b s ih =>
+    simp only [lengthExt] at h; split at h
+    · simp only [Option.map_eq_some_iff] at h
+      obtain ⟨⟨n', r'⟩, h, e⟩ := h; cases e; have := ih h; simp only [List.length_cons]; omega
+    · cases h; simp
+theorem length_le {k s n r} (h : length k s = some (n, r)) : r.length ≤ s.length := by
+  unfold length at h; split at h
+  · simp only [Option.map_eq_some_iff] at h
+    obtain ⟨⟨n', r'⟩, h, e⟩ := h; cases e; exact Nat.le_of_lt (lengthExt_lt h)
+  · cases h; exact Nat.le_refl _
+
+/-- Every sequence consumes some of the block, so `decode` never runs out of fuel. -/
+theorem sequence_lt {d cap s o s' o'} (h : sequence d cap s o = some (s', o')) : s'.length < s.length := by
+  unfold sequence at h
+  split at h
+  · cases h
+  · next t s =>
+    simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+    obtain ⟨⟨l, s1⟩, h1, h⟩ := h
+    have a := length_le h1
+    dsimp only at h; split at h
+    · cases h
+    · split at h
+      · cases h; simp
+      · cases h
+      · next lo hi s2 e =>
+        have b := congrArg List.length e
+        simp only [List.length_drop, List.length_cons] at b
+        simp only [Option.bind_eq_some_iff] at h
+        obtain ⟨⟨n, s3⟩, h2, h⟩ := h
+        have c := length_le h2
+        dsimp only at h; split at h
+        · cases h
+        · cases h; simp only [List.length_cons]; omega
+end Lz4.Block
+
 namespace Fmt
 set_option linter.deprecated false
 open Lz4.Block (Byte)
-
-def b (n : Nat) : Byte := BitVec.ofNat 8 n
-
-/-- 4-bit field for a value: the value itself, or 15 meaning "more bytes follow". -/
-def nib (n : Nat) : Nat := min n 15
-/-- The extra bytes for value `n`: none below 15; else 255s, then one byte below 255. -/
-def ext (n : Nat) : List Byte :=
-  if n < 15 then [] else List.replicate ((n-15)/255) (b 255) ++ [b ((n-15)%255)]
-
-/-- A sequence with a match: token, literal length, literals, offset LE, match length - 4. -/
-def encSeq (lits : List Byte) (off mlen : Nat) : List Byte :=
-  b (nib lits.length * 16 + nib (mlen-4)) :: (ext lits.length ++ (lits ++ (b (off%256) :: b (off/256) :: ext (mlen-4))))
-/-- The last sequence: literals only. `low` is the unused low 4 bits. -/
-def encLast (lits : List Byte) (low : Nat) : List Byte :=
-  b (nib lits.length * 16 + low) :: (ext lits.length ++ lits)
 
 /-- `m` is a match: every byte of it equals the byte `off` positions earlier, where
 positions run through dictionary, earlier output and `m` itself. -/

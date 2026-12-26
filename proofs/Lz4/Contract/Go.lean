@@ -1,7 +1,7 @@
-import Lz4.Spec.HC
+import Lz4.Contract.HC
 /-! # What Go must give each assembly function, and what it gets back
 
-Not trusted: `Lz4/Go/Trusted.lean` connects the proofs of the assembly and of the Go code by way of it.
+Not trusted: `Lz4/Go/Contracts.lean` connects the proofs of the assembly and of the Go code by way of it.
 
 In Go's terms: its slices and arrays are lists, and its `int`s integers, with no memory or addresses. A call gives new lists for what it
 may write. `Lz4/Go/Call.lean` proves that this follows from `Contract.lean`, given only where the arguments are and what is apart: `EAt`,
@@ -19,12 +19,6 @@ structure Block.Decoded (dst src dict dst' src' dict' : List Byte) (n : Int) : P
     | none => n = -1
 
 namespace Enc
-/-- What the compressor works on. `inUse` may be nil. -/
-structure Vars where
-  dst : List Byte
-  src : List Byte
-  table : List Nat
-  inUse : Option (List Nat)
 def Vars.state (g : Vars) (si di anchor : Nat) : State where
   out := g.dst.take di
   si := si
@@ -53,12 +47,6 @@ structure Vars.Chunk (g g' : Vars) (stop si di anchor : Int) : Prop where
 end Enc
 
 namespace Hc
-/-- What the match finder works on: `seqs` is all of the list that it may write. -/
-structure Vars where
-  src : List Byte
-  hash : List Nat
-  chain : List Nat
-  seqs : List Match
 def Vars.tabs (g : Vars) : Tabs := ⟨fun h => g.hash.getD h 0, fun p => g.chain.getD p 0⟩
 
 /-- What a call asks for, with entries of `w` bytes. `room` is its last argument, a size in bytes. -/

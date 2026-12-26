@@ -1,9 +1,36 @@
 import Lz4.Go.Block
 import Lz4.Go.HCBlock
-import Lz4.Go.Trusted
+import Lz4.Go.Contracts
 /-! What the proofs prove, in full, for check.py. Lean compares each statement here with what the theorem states, so nothing can change
 the one without the other. -/
 open Lz4 VG
+
+section
+open Lean
+/-- What a definition or theorem uses: in its type, its value, and the constructors of an inductive type. -/
+def uses (c : ConstantInfo) : Array Name := c.type.getUsedConstants ++ match c with
+  | .defnInfo v => v.value.getUsedConstants
+  | .thmInfo v => v.value.getUsedConstants
+  | .opaqueInfo v => v.value.getUsedConstants
+  | .inductInfo v => v.ctors.toArray
+  | _ => #[]
+/-- Every axiom that `t` rests on. Lean 4.30 to 4.37 have a `collectAxioms` that can miss one in the type of an imported structure's field:
+https://github.com/leanprover/lean4/issues/15226. -/
+def axiomsOf (t : Name) : CoreM (Array Name) := do
+  let mut todo := #[t]
+  let mut seen := NameHashSet.empty.insert t
+  let mut found := #[]
+  repeat
+    let some c := todo.back? | break
+    todo := todo.pop
+    let info ← getConstInfo c
+    if info matches .axiomInfo _ then found := found.push c
+    for u in uses info do
+      unless seen.contains u do
+        seen := seen.insert u
+        todo := todo.push u
+  return found
+end
 
 /-- Fails unless the theorem states what follows the colon, and rests only on Lean's three standard axioms and those after `given`. It asks
 Lean's environment, because a proof could print anything. -/
@@ -17,9 +44,41 @@ elab_rules : command
     synthesizeSyntheticMVarsNoPostponing
     let says := (← getConstInfo t).type
     unless ← isDefEq (← instantiateMVars s) says do throwError "{t} states something else: {says}"
-    for a in ← collectAxioms t do
+    for a in ← axiomsOf t do
       unless (#[``propext, ``Classical.choice, ``Quot.sound] ++ ts).contains a do throwError "{t} rests on {a}"
     IO.println s!"proved: {t}{if ts.isEmpty then "" else ", given "}{", ".intercalate (ts.toList.map toString)}"
+
+/-- Fails unless every definition of ours that these say something with is in `Lz4/TCB`, or for the Go code in `contract_lean.go`, so that no
+other file can change what they mean. It goes from each definition to all that it uses, but for proofs, the bodies of Go functions, what is
+fetched at a fixed commit, and the names after `but for`. -/
+syntax "trusted " ident,+ " but " "for " ident,+ : command
+open Lean Elab Command Term in
+elab_rules : command
+  | `(trusted $ts,* but for $ss,*) => liftTermElabM do
+    let env ← getEnv
+    let stops ← ss.getElems.mapM (realizeGlobalConstNoOverload ·)
+    let mut todo := (← ts.getElems.mapM (realizeGlobalConstNoOverload ·)).toList
+    let mut seen : NameSet := {}
+    let mut bad := #[]
+    repeat
+      let c :: rest := todo | break
+      todo := rest
+      if seen.contains c || stops.any (·.isPrefixOf c) then continue
+      seen := seen.insert c
+      let info ← getConstInfo c
+      let some i := env.getModuleIdxFor? c | throwError "{c} is of no module"
+      let m := env.header.moduleNames[i]!
+      if m.getRoot == `Lz4 then
+        if info matches .thmInfo _ then continue
+        unless (`Lz4.TCB).isPrefixOf m do bad := bad.push m!"{c}, in {m}"
+        todo := (uses info).toList ++ todo
+      else if m.getRoot == `internal then
+        if env.contains (c ++ `spec) then todo := info.type.getUsedConstants.toList ++ todo; continue
+        if let some d ← findDocString? env c then
+          if (d.splitOn "`//lean:def`").length > 1 && (d.splitOn "(contract_lean.go:").length == 1 then bad := bad.push m!"{c}, in the Go code"
+        todo := (uses info).toList ++ todo
+    unless bad.isEmpty do throwError "trusted, but not in Lz4/TCB or contract_lean.go: {MessageData.joinSep bad.toList "; "}"
+    IO.println s!"trusted: all in Lz4/TCB and contract_lean.go"
 
 /-! ### The assembly, on Verified Garbage's machines -/
 section
@@ -59,3 +118,14 @@ proved UncompressBlock.correct : UncompressBlock.spec given decodeBlock.trusted
 proved Compressor.CompressBlock.correct : Compressor.CompressBlock.spec given compressBlockChunk.trusted
 proved CompressorHC.CompressBlock.correct : CompressorHC.CompressBlock.spec given hcNext16.trusted, hcNext32.trusted
 proved Enc.Valid.decode : ∀ src block, Enc.Valid src block → ∀ cap, src.length ≤ cap → Block.decode [] cap block = some src
+
+/-! ### What has to be trusted -/
+-- check.py compares the listings, which are the names after `but for`, with the machine code.
+trusted decodeBlock.IsAsm, compressBlockChunk.IsAsm, hcNext16.IsAsm, hcNext32.IsAsm, UncompressBlock.spec, Compressor.CompressBlock.spec,
+  CompressorHC.CompressBlock.spec, Enc.Valid, Block.decode, Call.Keeps
+  but for AMD64.Decode.vcode, ARM64.Decode.vcode, Decode.Lab, AMD64.Fast.vcode, ARM64.Fast.vcode, Fast.Lab,
+    AMD64.HC.vcode16, AMD64.HC.vcode32, ARM64.HC.vcode16, ARM64.HC.vcode32, HC.Lab
+-- No `spec` says that a call leaves all other memory as it was, so this is that the first theorems do.
+example {S v t dst src dict dlen slen klen} (h : FDone S v t dst src dict dlen slen klen) : v.Keeps S t := h.keeps
+example {v t dst src tab use dlen slen stop} (h : EDone v t dst src tab use dlen slen stop) : v.Keeps 0 t := h.keeps
+example {w v t src hash chain seqs slen si low sn longest room} (h : HDone w v t src hash chain seqs slen si low sn longest room) : v.Keeps 0 t := h.keeps

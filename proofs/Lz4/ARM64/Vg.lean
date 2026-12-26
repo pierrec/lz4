@@ -1,13 +1,11 @@
+import Lz4.TCB.ARM64
 import Lz4.Link
-import VerifiedGarbage.TCB.AArch64.Isa
-/-! The machine's steps in Verified Garbage's arm64 instructions, for any function: its `State`, `exec` and `CondCode.holds`,
-unmodified. **Trusted** here: each `call`, and `Decode.cpu`. check/ compares the instructions that `trans` gives with the machine
-code. `R` says which register each number is in. R15 and R16 are scratch registers. -/
+/-! The machine's steps in Verified Garbage's arm64 instructions, for any function. check/ compares the instructions
+that `trans` gives with the machine code. `R` says which register each number is in. R15 and R16 are scratch registers. -/
 namespace Lz4.ARM64
 open VG VG.AArch64
 variable {A : Type}
 
-abbrev cpu : Cpu State Instr CondCode := { exec := exec, cond := fun c s => some (c.holds s) }
 def vreg : V → VReg | .x0 => .v0 | .x1 => .v1 | .x2 => .v2 | .x3 => .v3
 def cc : CC → CondCode
   | .e => .eq | .ne => .ne | .b => .lo | .ae => .hs | .a => .hi | .be => .ls | .l => .lt | .ge => .ge | .g => .gt | .le => .le
@@ -118,15 +116,6 @@ def trans (L : Layout A) (size : Tb → Nat) : Op A → Option (List Instr)
   -- amd64's alone.
   | .lea .. | .zero _ | .inc _ | .feat _ | .copy64 .. | .vzeroupper | .prefetchw | .seen _ _ _ _ none | .mark _ _ none => none
 end
-
-/-- `v` as `Contract.lean` sees it. FP is 88 above SP: 80 bytes that hold the frame and R30, and the word below the arguments. The
-code does not use the frame. -/
-abbrev call (v : State) : Call := ⟨v.mem, v.rd, v.wr, v.sp, 88, 8, [], [v.gpr .x28, v.gpr .x29]⟩
-/-- The same for `decodeBlock`, whose frame is 128 bytes. It keeps numbers in 104 of them, above R30, which the prologue saved at SP. -/
-abbrev Decode.call (v : State) : Call := ⟨v.mem, v.rd, v.wr, v.sp, 136, 8, [⟨v.sp + 8, 104⟩], [v.gpr .x28, v.gpr .x29]⟩
-/-- The machine that it runs on, which has `runtime·memmove`. -/
-abbrev Decode.cpu (S : Nat) : Cpu State Instr CondCode :=
-  { ARM64.cpu with callOk := fun s => (Decode.call s).MoveOk, called := fun s t => (Decode.call s).Moved S (Decode.call t) }
 
 /-- `s` describes `v`, in a run that began as `v0`. -/
 structure Rel (R : N → Option Reg) (L : Layout A) (E : Env A) (F : Nat) (v0 v : State) (s : St) : Prop where

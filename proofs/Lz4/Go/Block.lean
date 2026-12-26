@@ -41,16 +41,17 @@ theorem len_of_size {s : Slice UInt8} (h : s.data.size = 0) : s.len = 0 :=
 theorem UncompressBlock.correct : UncompressBlock.spec := by
   intro src dst dict
   vcgen [UncompressBlock]
-  all_goals go_auto
-  case vc1 _ e => simp only [stands, size_of_len e, ite_true]
-  all_goals have r := decoded_cases ⟪decoded _ _ _ _ _ _ _⟫ fun z => ⟪¬ _ = _⟫ (len_of_size z)
-  case vc2 =>
-    have l := le64.1 ⟪_ ≤ _⟫
-    exact r.1 (by simpa using l)
-  case vc4 =>
-    refine r.2 ?_
-    have := mt le64.2 ⟪¬ _ ≤ _⟫
-    simp at this ⊢; omega
+  tidy
+  case vc3 => simp only [stands, size_of_len ⟪_ = _⟫, ite_true]
+  all_goals have D := ⟪decoded _ _ _ _ _ _ _⟫
+  all_goals have r := decoded_cases D fun z => ⟪¬ _ = _⟫ (len_of_size z)
+  all_goals first
+    | exact congrArg Int.ofNat (by simpa only [bytes_len] using D.len)
+    | exact Bridge.bytes_inj D.sameSrc
+    | exact Bridge.bytes_inj D.sameDict
+    | exact r.1 (le64.1 ⟪_ ≤ _⟫)
+    | exact r.2 (Int.not_le.1 (mt le64.2 ⟪¬ _ ≤ _⟫))
+    | go_auto
 go_spec UncompressBlock.correct
 
 /-! ### `reset` -/
@@ -66,6 +67,7 @@ theorem Compressor.reset.correct : Compressor.reset.spec := by
   all_goals subst_vars
   case vc2 => exact ⟨by simp, H.2.1, zeros_size⟩
   case vc3 => exact zeros_at
+  case vc4 => exact ⟨rfl, rfl⟩
 go_spec Compressor.reset.correct
 
 /-! ### `compressChunk` -/
@@ -298,7 +300,11 @@ theorem Compressor.CompressBlock.correct : Compressor.CompressBlock.spec := by
   -- The compressor.
   all_goals (try (
     obtain rfl := Option.some.inj ⟪some _ = some v⟫
-    exact ready_of ⟪sized _ _⟫ ⟪¬ _ = none⟫))
+    first
+      | exact ready_of ⟪sized _ _⟫ ⟪¬ _ = none⟫
+      | (repeat cases ⟪some _ = some _⟫); exact ⟪keepsDict _ _⟫))
+  all_goals (try exact (⟨rfl, rfl⟩ : keepsDict c c))
+  all_goals (try with_reducible first | exact zero64 | exact Int.le_of_eq zero64.symm)
   -- What dst holds at each point.
   all_goals (first
     | (have V := (⟪0 ≤ Int64.toInt _ → valid _ _ _ _⟫) (nonneg ⟪¬ _ < (0 : Int64)⟫); have N := nonneg ⟪¬ _ < (0 : Int64)⟫)

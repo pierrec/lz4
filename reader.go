@@ -319,9 +319,7 @@ func slideWindow(window, block []byte) []byte {
 // initial state from NewReader, but instead reading from reader.
 // No access to reader is performed.
 // With concurrency, Reset waits for a read of the previous source that is in
-// progress to return; the previous source is then no longer used. A concurrent
-// Reader that is dropped before the end of its stream needs a Reset to free its
-// go routines and buffers; reader may be nil for that.
+// progress to return; the previous source is then no longer used.
 func (r *Reader) Reset(reader io.Reader) {
 	r.release()
 	r.frame.Reset(r.frameNum)

@@ -54,6 +54,7 @@ func CompressBlockBound(n int) int {
 }
 
 //lean:requires len(dst)+len(src)+len(dict) < space
+//lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && same(dict, old(dict))
 //lean:ensures result1 == nil ==> stands(old(src), old(dst), old(dict), dst, result0)
 //lean:ensures result1 != nil ==> invalid(old(src), old(dst), old(dict)) && result0 == 0
 func UncompressBlock(src, dst, dict []byte) (int, error) {
@@ -112,7 +113,7 @@ func (c *Compressor) put(h uint32, si int) {
 }
 
 //lean:requires ready(c)
-//lean:ensures ready(c) && cleared(c)
+//lean:ensures ready(c) && cleared(c) && keepsDict(c, old(c))
 func (c *Compressor) reset() { c.inUse = [htSize / 32]uint32{} }
 
 var compressorPool = sync.Pool{New: func() any { return new(Compressor) }}
@@ -125,7 +126,8 @@ func CompressBlock(src, dst []byte) (int, error) {
 }
 
 //lean:requires len(dst)+len(src) < space && ready(c)
-//lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && ready(c)
+//lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && ready(c) && keepsDict(c, old(c))
+//lean:ensures result0 >= 0 && (result1 != nil ==> result0 == 0)
 //lean:ensures result1 == nil && result0 > 0 ==> block(dst, src, result0)
 //lean:ensures result1 != nil || result0 <= 0 ==> short(dst, src)
 func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
@@ -157,7 +159,7 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 	} else {
 		dst[di] = 0xF0
 		di++
-		//lean:invariant len(dst) == len(old(dst)) && same(src, old(src)) && ready(c) && run(dst, src, di, anchor, lLen)
+		//lean:invariant len(dst) == len(old(dst)) && same(src, old(src)) && ready(c) && keepsDict(c, old(c)) && run(dst, src, di, anchor, lLen)
 		//lean:decreases lLen
 		for lLen -= 0xF; lLen >= 0xFF && di < len(dst); lLen -= 0xFF {
 			dst[di] = 0xFF
@@ -669,8 +671,9 @@ func CompressBlockHC(src, dst []byte, depth CompressionLevel) (int, error) {
 }
 
 //lean:requires readyHC(c) && len(src) < 281474976710656 && len(dst) < 281474976710656
-//lean:ensures len(dst) == len(old(dst)) && readyHC(c)
-//lean:ensures result1 == nil ==> same(src, old(src))
+//lean:ensures len(dst) == len(old(dst)) && len(src) == len(old(src)) && readyHC(c) && keepsDictHC(c, old(c))
+//lean:ensures result1 == nil || len(src) > 2147483647 ==> same(src, old(src))
+//lean:ensures result0 >= 0 && (result1 != nil ==> result0 == 0)
 //lean:ensures result1 == nil && result0 > 0 ==> block(dst, src, result0)
 //lean:ensures result1 == nil && result0 <= 0 ==> short(dst, src)
 //lean:ensures result1 != nil ==> short(dst, src) || len(src) > 2147483647
@@ -707,7 +710,8 @@ func (c *CompressorHC) CompressBlock(src, dst []byte, depth CompressionLevel) (i
 // longer sources should not pay for its buffer.
 //
 //lean:requires empty(t) && wide(t, src) && len(src) <= 768 && len(dst) < 281474976710656
-//lean:ensures len(dst) == len(old(dst)) && usable(t)
+//lean:ensures len(dst) == len(old(dst)) && len(src) == len(old(src)) && usable(t)
+//lean:ensures result0 >= 0 && (result1 != nil ==> result0 == 0)
 //lean:ensures result1 == nil ==> same(src, old(src)) && empty(t)
 //lean:ensures result1 == nil && result0 > 0 ==> block(dst, src, result0)
 //lean:ensures result1 != nil || result0 <= 0 ==> short(dst, src)
@@ -750,6 +754,7 @@ func (t *hcTables[T]) longer(src []byte, seqs []hcSeq, from, si, low, sn, longes
 //
 //lean:requires sound(t, src, 0) && wide(t, src) && len(src) <= 2147483647 && len(dst) < 281474976710656
 //lean:ensures len(dst) == len(old(dst)) && len(src) == len(old(src)) && usable(t)
+//lean:ensures size >= 0 && (err != nil ==> size == 0)
 //lean:ensures err == nil ==> same(src, old(src)) && placed(t, src, 0)
 //lean:ensures err == nil && size > 0 ==> block(dst, src, size)
 //lean:ensures err != nil || size <= 0 ==> short(dst, src)

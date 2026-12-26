@@ -77,6 +77,7 @@ theorem compressBlockHC.correct : compressBlockHC.spec := by
     all_goals (try intros)
     all_goals split_ands
     all_goals (try (have E := ⟪¬ Option.getD _ default = none ∨ _⟫; rcases E with E | E))
+    all_goals (try have E := ⟪¬ Option.getD _ default = none⟫)
     all_goals (try (exfalso; exact fine ⟪_ ↔ _ ∧ _⟫ (by decide) E))
     all_goals (try (exfalso; have h := ⟪Option.getD _ default = none ↔ _⟫; exact E (h.2 rfl)))
     all_goals (try subst_vars)
@@ -269,6 +270,7 @@ theorem hcTables.compressShort.correct : hcTables.compressShort.spec := by
   all_goals (try exact ⟪_ ∧ _ → block _ _ _⟫ ⟪_ ∧ _⟫)
   all_goals (try exact ⟪0 < Int64.toInt _ → block _ _ _⟫ (by omega))
   all_goals (try exact short_lost (⟪_ ∨ _ → short _ _⟫ ⟪_ ∨ _⟫) rfl (by omega))
+  all_goals (try exact ⟪_ → Int64.toInt _ = 0⟫ ⟪_⟫)
 go_spec hcTables.compressShort.correct
 theorem CompressorHC.CompressBlock.correct : CompressorHC.CompressBlock.spec := by
   intro c src dst depth
@@ -284,7 +286,9 @@ theorem CompressorHC.CompressBlock.correct : CompressorHC.CompressBlock.spec := 
   all_goals (try with_reducible assumption)
   all_goals (try (rename _ = none => e; exact nomatch e))
   all_goals (try omega)
-  all_goals (try exact ⟪_ → same _ _⟫ rfl)
+  all_goals (try exact (⟪_ → _ ∧ placed _ _ _⟫ (⟪_ ∨ (2147483647 : Int) < _⟫.resolve_right (by omega))).1)
+  all_goals (try exact ⟪_ → Int64.toInt _ = 0⟫ ⟪_⟫)
+  all_goals (try (show keepsDictHC _ _; exact (rfl : _ = _)))
   all_goals (try exact ⟪0 < Int64.toInt _ → _⟫ (by omega))
   all_goals (try exact ⟪_ ∨ Int64.toInt _ ≤ 0 → _⟫ (.inr (by omega)))
   all_goals (try exact .inl (⟪¬ _ = none ∨ _ → short _ _⟫ (.inl ⟪_⟫)))

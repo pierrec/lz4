@@ -63,20 +63,23 @@ elab_rules : command
     repeat
       let c :: rest := todo | break
       todo := rest
-      if seen.contains c || stops.any (·.isPrefixOf c) then continue
+      if seen.contains c || stops.contains c then continue
       seen := seen.insert c
       let info ← getConstInfo c
+      if info matches .thmInfo _ then continue
+      if let .ctorInfo v := info then if stops.contains v.induct then continue
       let some i := env.getModuleIdxFor? c | throwError "{c} is of no module"
       let m := env.header.moduleNames[i]!
-      if m.getRoot == `Lz4 then
-        if info matches .thmInfo _ then continue
-        unless (`Lz4.TCB).isPrefixOf m do bad := bad.push m!"{c}, in {m}"
-        todo := (uses info).toList ++ todo
-      else if m.getRoot == `internal then
-        if env.contains (c ++ `spec) then todo := info.type.getUsedConstants.toList ++ todo; continue
-        if let some d ← findDocString? env c then
-          if (d.splitOn "`//lean:def`").length > 1 && (d.splitOn "(contract_lean.go:").length == 1 then bad := bad.push m!"{c}, in the Go code"
-        todo := (uses info).toList ++ todo
+      if [`Init, `Std, `Lean, `Go2Lean, `VerifiedGarbage].contains m.getRoot then continue
+      if [`internal.lz4block.lz4block_gen, `internal.lz4errors.lz4errors_gen].contains m then
+        -- go2lean's comment says which file the Go is in.
+        let doc := (← findDocString? env c).getD ""
+        let has (t : String) : Bool := (doc.splitOn t).length > 1
+        if has "_lean.go:" && !has "(contract_lean.go:" then bad := bad.push m!"{c}, in the Go code"; continue
+        -- A `spec` beside it in the model says that it is a Go function. One from another file says nothing.
+        if env.getModuleIdxFor? (c ++ `spec) == some i then todo := info.type.getUsedConstants.toList ++ todo; continue
+      else unless (`Lz4.TCB).isPrefixOf m do bad := bad.push m!"{c}, in {m}"; continue
+      todo := (uses info).toList ++ todo
     unless bad.isEmpty do throwError "trusted, but not in Lz4/TCB or contract_lean.go: {MessageData.joinSep bad.toList "; "}"
     IO.println s!"trusted: all in Lz4/TCB and contract_lean.go"
 

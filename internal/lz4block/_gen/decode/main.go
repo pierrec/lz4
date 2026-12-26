@@ -16,27 +16,44 @@ func main() {
 	NoLocalPointers()
 	NoRegisterArguments() // memmove takes them on the stack
 
+	// Matches can go back to low. That is dst, or dict if dst comes right after
+	// it: then both are one buffer, and the code for matches in dict is for no
+	// match at all.
+	//
 	// d and s are the next bytes to write and read. In the main loop s is 3
 	// further on, and below dShort and sShort there is room for any sequence
 	// that it takes and for reading the next token.
 	args := AllocLocal(24) // of memmove, read from 0(SP)
-	d, dst, dEnd, dShort := GP64(), GP64(), GP64(), GP64()
+	d, low, dEnd, dShort := GP64(), GP64(), GP64(), GP64()
 	s, sEnd, sShort := GP64(), GP64(), GP64()
 	token, n, off, m, t := GP64(), GP64(), GP64(), GP64(), GP64()
 	mLen := GP64() // the match length in the token before token
-	Load(Param("dst").Base(), dst)
+	Load(Param("dst").Base(), d)
 	Load(Param("dst").Len(), dEnd)
-	ADDQ(dst, dEnd)
+	ADDQ(d, dEnd)
 	Load(Param("src").Base(), s)
 	Load(Param("src").Len(), sEnd)
 	TESTQ(sEnd, sEnd)
 	JEQ(LabelRef("corrupt"))
 	ADDQ(s, sEnd)
-	MOVQ(dst, d)
+	MOVQ(d, low)
+	Load(Param("dict").Base(), t)
+	Load(Param("dict").Len(), m)
+	ADDQ(t, m)
+	CMPQ(m, d)
+	JNE(LabelRef("apart"))
+	MOVQ(t, low)
+	Label("apart")
 	clampSub := func(end, short reg.GPVirtual, k uint32, l string) {
 		XORQ(short, short)
 		CMPQ(end, U32(k))
 		JB(LabelRef(l))
+		if Target() == "amd64" && l == "dstShort" {
+			// This puts the loop at short 64 bytes on, at a boundary too: 27
+			// bytes past one, it cost Zen 4 4-5% on some 4MiB blocks. An
+			// alignment right before short would make jumps in the loop longer.
+			PCALIGN(U8(64))
+		}
 		LEAQ(Mem{Base: end, Disp: -int(k)}, short)
 		Label(l)
 	}
@@ -106,14 +123,14 @@ func main() {
 	MOVQ(d, m)
 	SUBQ(off, m)
 	JCS(LabelRef("close"))
-	CMPQ(m, dst)
+	CMPQ(m, low)
 	JB(LabelRef("close"))
 	copy18()
 
 	Label("close")
 	Comment("Short matches whose 18 bytes are all in dict.")
 	MOVQ(d, t)
-	SUBQ(dst, t)
+	SUBQ(low, t)
 	CMPQ(off, t)
 	JBE(LabelRef("closeSlow"))
 	back := GP64()
@@ -125,6 +142,8 @@ func main() {
 	CMPQ(back, t)
 	JA(LabelRef("closeSlow"))
 	Load(Param("dict").Base(), m)
+	CMPQ(m, low)
+	JEQ(LabelRef("closeSlow"))
 	ADDQ(t, m)
 	SUBQ(back, m)
 	copy18()
@@ -136,8 +155,10 @@ func main() {
 	extLen := func(l string) {
 		if Target() == "amd64" {
 			// Long matches spend much of their time here: straddling a 32-byte
-			// boundary cost Zen 4 4-7% on 64KiB matches.
-			PCALIGN(U8(32))
+			// boundary cost Zen 4 4-7% on 64KiB matches. The code after it moves
+			// too: 32 bytes past a 64-byte boundary, Sapphire Rapids took 7%
+			// longer on a tar file in 64KiB blocks.
+			PCALIGN(U8(64))
 		}
 		Label(l)
 		CMPQ(s, sEnd)
@@ -241,7 +262,7 @@ func main() {
 		MOVQ(from, args.Offset(8))
 		MOVQ(n, args.Offset(16))
 		ADDQ(n, d)
-		live = append(live, d, dst, dEnd, dShort, s, sEnd, sShort)
+		live = append(live, d, low, dEnd, dShort, s, sEnd, sShort)
 		for i, r := range live {
 			MOVQ(r, saved[i])
 		}
@@ -314,7 +335,7 @@ func main() {
 	CMPQ(off, U8(32))
 	JB(LabelRef("extSlow"))
 	MOVQ(d, t)
-	SUBQ(dst, t)
+	SUBQ(low, t)
 	CMPQ(t, off)
 	JB(LabelRef("extSlow"))
 	LEAQ(Mem{Base: d, Disp: 32}, t)
@@ -334,7 +355,7 @@ func main() {
 	CMPQ(off, U8(64))
 	JB(LabelRef("extSlow"))
 	MOVQ(d, t)
-	SUBQ(dst, t)
+	SUBQ(low, t)
 	CMPQ(t, off)
 	JB(LabelRef("extSlow"))
 	MOVQ(dEnd, t)
@@ -434,7 +455,7 @@ func main() {
 	CMPQ(n, t)
 	JA(LabelRef("corrupt"))
 	MOVQ(d, m)
-	SUBQ(dst, m)
+	SUBQ(low, m)
 	CMPQ(m, off)
 	JB(LabelRef("dict"))
 	MOVQ(d, m)
@@ -703,7 +724,8 @@ func main() {
 	JB(LabelRef("loop"))
 
 	Label("done")
-	SUBQ(dst, d)
+	Load(Param("dst").Base(), t)
+	SUBQ(t, d)
 	Store(d, ReturnIndex(0))
 	RET()
 
@@ -719,7 +741,7 @@ func main() {
 	JMP(LabelRef("match"))
 
 	Label("dict")
-	Comment("The first off-m bytes of the match are the last ones of dict, then it continues at dst.")
+	Comment("The first off-m bytes of the match are the last ones of dict, then it continues at low.")
 	inDict, rest := GP64(), GP64()
 	MOVQ(off, inDict)
 	SUBQ(m, inDict)
@@ -727,6 +749,8 @@ func main() {
 	CMPQ(inDict, t)
 	JA(LabelRef("corrupt"))
 	Load(Param("dict").Base(), m)
+	CMPQ(m, low)
+	JEQ(LabelRef("corrupt"))
 	ADDQ(t, m)
 	SUBQ(inDict, m)
 	XORQ(rest, rest)
@@ -750,9 +774,9 @@ func main() {
 	MOVQ(rest, n)
 	TESTQ(n, n)
 	JEQ(LabelRef("next"))
-	MOVQ(dst, m)
+	MOVQ(low, m)
 	MOVQ(d, off)
-	SUBQ(dst, off)
+	SUBQ(low, off)
 	MOVQ(dEnd, t)
 	SUBQ(d, t)
 	JMP(LabelRef("copyMatch"))

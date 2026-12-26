@@ -18,7 +18,7 @@ def Lands (D off n : Nat) (M : Nat → Byte) (Q : St → Prop) : Prop :=
 theorem tailCopy (hq : Lands D off n M Q) (s : St) (cx : Cx W D off n) (hk : Mul off s.r10) (h : 32 ≤ s.r10)
     (hD : D ≤ s.ax) (h1 : s.ax + 32 = D + n) (h2 : D + s.r10 ≤ s.ax + off) (hA : Agree M D off s.m s.ax) :
     Copies arch W Q .L_tailCopy s := by
-  have ⟨o0, _, lo, hi', top, bot⟩ := cx
+  have ⟨o0, _, lo, hi', top, bot, og'⟩ := cx
   cases arch <;> (
   uz; zs
   refine .jmp (.ret (hq _ ?_ ?_)) <;> dsimp only
@@ -31,7 +31,7 @@ theorem tailMultiple (hq : Lands D off n M Q) (s : St) (cx : Cx W D off n) (hk :
   generalize hj : 32 - s.r10 = j
   induction j using Nat.strongRecOn generalizing s with
   | _ j ih =>
-  have ⟨o0, _, lo, hi', top, bot⟩ := cx
+  have ⟨o0, _, lo, hi', top, bot, og'⟩ := cx
   cases arch <;> (
   uz; zs; zj h
   · exact tailCopy hq _ cx hk (by (try dsimp only); omega) (by (try dsimp only); omega) h1 h2 hA

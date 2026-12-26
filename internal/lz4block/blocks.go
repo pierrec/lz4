@@ -16,6 +16,10 @@ const (
 	// legacyBlockBound is CompressBlockBound(Block8Mb): legacy frames have
 	// no uncompressed blocks, so a compressed block may be larger than 8MB.
 	legacyBlockBound = Block8Mb + Block8Mb/255 + 16
+
+	// These hold a window and some linked blocks after it.
+	linked64Kb  = winSize + 4*Block64Kb
+	linked256Kb = winSize + 2*Block256Kb
 )
 
 var (
@@ -26,6 +30,9 @@ var (
 	blockPool8M   = sync.Pool{New: func() any { return &[Block8Mb]byte{} }}
 
 	blockPoolLegacy = sync.Pool{New: func() any { return &[legacyBlockBound]byte{} }}
+
+	blockPoolLinked64K  = sync.Pool{New: func() any { return &[linked64Kb]byte{} }}
+	blockPoolLinked256K = sync.Pool{New: func() any { return &[linked256Kb]byte{} }}
 )
 
 func Index(b uint32) BlockSizeIndex {
@@ -58,6 +65,9 @@ func (b BlockSizeIndex) IsValid() bool {
 	return false
 }
 
+// Size returns the block size of a valid index.
+func (b BlockSizeIndex) Size() int { return 1 << (8 + 2*b) }
+
 func (b BlockSizeIndex) Get() []byte {
 	switch b {
 	case 4:
@@ -73,6 +83,19 @@ func (b BlockSizeIndex) Get() []byte {
 	default:
 		panic(fmt.Errorf("invalid block index %d", b))
 	}
+}
+
+// GetLinked returns a buffer to decode linked blocks into, one after another,
+// so that each has the window right before it, or nil for blocks so large that
+// the window matters little.
+func (b BlockSizeIndex) GetLinked() []byte {
+	switch b {
+	case 4:
+		return blockPoolLinked64K.Get().(*[linked64Kb]byte)[:]
+	case 5:
+		return blockPoolLinked256K.Get().(*[linked256Kb]byte)[:]
+	}
+	return nil
 }
 
 // GetLegacy returns a buffer for one compressed legacy block.
@@ -93,6 +116,10 @@ func Put(buf []byte) {
 		blockPool4M.Put((*[Block4Mb]byte)(buf[:c]))
 	case Block8Mb:
 		blockPool8M.Put((*[Block8Mb]byte)(buf[:c]))
+	case linked64Kb:
+		blockPoolLinked64K.Put((*[linked64Kb]byte)(buf[:c]))
+	case linked256Kb:
+		blockPoolLinked256K.Put((*[linked256Kb]byte)(buf[:c]))
 	case legacyBlockBound:
 		blockPoolLegacy.Put((*[legacyBlockBound]byte)(buf[:c]))
 	case 0:

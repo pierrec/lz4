@@ -15,8 +15,8 @@ theorem Src.at {a b r} (h : Src W M a r) (e : b = a) : Src W M b r := e ▸ h
 section
 variable {code : Lab → List Ln} {E : Env Arg} {Q : St → Prop} {c : List Ln} {s : St}
 /-- From here on only this much is known of the memory: a match is copied up to `q`, and nothing outside `dst` has changed. -/
-theorem Runs.cutK {m0 : Nat → Byte} {D off} (q : Nat) (hA : Agree m0 D off s.m q) (hK : ∀ a, ¬ (W.lo ≤ a ∧ a < W.hi) → s.m a = m0 a)
-    (h : ∀ m, Agree m0 D off m q → (∀ a, ¬ (W.lo ≤ a ∧ a < W.hi) → m a = m0 a) → Runs (machine E) code Q c { s with m := m }) :
+theorem Runs.cutK {m0 : Nat → Byte} {D off} (q : Nat) (hA : Agree m0 D off s.m q) (hK : ∀ a, ¬ (W.org ≤ a ∧ a < W.hi) → s.m a = m0 a)
+    (h : ∀ m, Agree m0 D off m q → (∀ a, ¬ (W.org ≤ a ∧ a < W.hi) → m a = m0 a) → Runs (machine E) code Q c { s with m := m }) :
     Runs (machine E) code Q c s := h s.m hA hK
 /-- The same for a plain copy. -/
 theorem Runs.cutC {m0 : Nat → Byte} {D a k} (hC : Cpd m0 s.m D a k) (h : ∀ m, Cpd m0 m D a k → Runs (machine E) code Q c { s with m := m }) :
@@ -109,8 +109,8 @@ set_option maxHeartbeats 1000000 in
 theorem close (k : Cont arch W M dict N P) {s : St} {out x r nib off} (h : Dyn W M out s) (hs : Src W M s.si (x :: r))
     (hr : r.length + 1 < N) (h13 : s.r13 = nib) (hn : nib < 15) (h10 : s.r10 = off) (ho : off < 65536) (hdi : s.di = x.toNat)
     (hf : s.ax + 18 ≤ W.hi) : At arch W (P (afterOff dict (W.hi - W.lo) nib off (x :: r) out)) .L_close s := by
-  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
-  have ⟨b1, b2, b3, b4, b5, b6, b7, apS, apK⟩ := k.bufs
+  have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h
+  have ⟨b0, b1, b2, b3, b4, b5, b6, b7, apS, apK, hist⟩ := k.bufs
   have dl := k.dlen; have hl := hs.len
   cases arch <;> (
   uz; zs; zj h1
@@ -119,28 +119,31 @@ theorem close (k : Cont arch W M dict N P) {s : St} {out x r nib off} (h : Dyn W
   · exact closeSlow k (dy h) hs hr h13 (by omega) h10 ho
   zs; zj h3
   · exact closeSlow k (dy h) hs hr h13 (by omega) h10 ho
+  zs; zj h4
+  · exact closeSlow k (dy h) hs hr h13 (by omega) h10 ho
+  have e0 := k.bufs.some (by omega)
+  have o1 : out.length < off := by omega
+  have o2 : 18 ≤ off - out.length := by omega
+  have o3 : off - out.length ≤ W.khi - W.klo := by omega
+  rw [show W.khi - W.klo + (W.org - W.lo) = W.khi - W.klo by omega]
+  clear h1 h2 h3 h4 hist b0 og
   have ap := apart_of (a := W.khi - (off - out.length)) (c := 18) (D := s.ax) (fun x h1 h2 => apK x (by omega) (by omega)) (by omega) (by omega)
+  clear bx r9 b1 b2 b7 apS apK keep bytes
   zm; zm; zm
   refine Runs.cutC (m0 := s.m) (D := s.ax) (a := W.khi - (off - out.length)) (k := 18) (by cpz) ?_
   intro m cp; dsimp only
   zn
   rw [afterOff_nib hn, afterLen, ite_eq_right (by omega)]
-  refine k.nx _ _ _ _ s.si hr (h.app (c := nib + 4) (cm_length ..) (by omega) rfl rfl rfl rfl rfl (by dsimp only; omega)
-    (fun i hi => cm_lt _ _ hi) ?_ ?_ ?_) hs rfl hdi
-  · intro i h1 h2; dsimp only; rw [cp, ite_eq_right (by omega)]
-  · intro i hi; dsimp only
-    rw [cp, ite_eq_left (by omega), cm_ge _ _ (by omega) (by omega) (by omega) (by omega), ite_eq_left (by omega),
-      keep _ (apK _ (by omega) (by omega)), ← k.dict _ (by omega)]
-    congr 1; omega
-  · intro x hx; dsimp only; rw [cp, ite_eq_right (by omega)])
+  exact k.nx _ _ _ _ s.si hr (h.dicted (c := nib + 4) k.bufs dl k.dict e0 (by omega) (by omega) (by omega) (by omega) hf cp rfl rfl rfl rfl rfl
+    (by dsimp only; omega)) hs rfl hdi)
 
 theorem extLoop (k : Cont arch W M dict N P) {s0 : St} {out y r off n} (h : Dyn W M out s0) (hs : Src W M (s0.si + 1) (y :: r))
     (hr : r.length + 1 < N) (o64 : 64 ≤ off) (ho : off ≤ out.length) (hf : s0.ax + n + 64 ≤ W.hi) {s : St}
     (cx : s.cx = s0.cx) (dx : s.dx = s0.dx) (bx : s.bx = s0.bx) (r8 : s.r8 = s0.r8) (r9 : s.r9 = s0.r9) (si : s.si = s0.si)
     (hdi : s.di = y.toNat) (h11 : s.r11 + off = s.ax) (h14 : s.r14 = s0.ax + n) (h1 : s0.ax ≤ s.ax) (h2 : s.ax < s0.ax + n)
-    (hA : Agree s0.m s0.ax off s.m s.ax) (hK : ∀ a, ¬ (W.lo ≤ a ∧ a < W.hi) → s.m a = s0.m a) :
+    (hA : Agree s0.m s0.ax off s.m s.ax) (hK : ∀ a, ¬ (W.org ≤ a ∧ a < W.hi) → s.m a = s0.m a) :
     At arch W (P (some (y :: r, Block.copyMatch dict off n out))) .L_extLoop s := by
-  have hx := h.ax; have hc := h.cx; have := k.bufs.dhi; have := k.bufs.shi; have hl := hs.len; have o0 : 0 < off := by omega
+  have hx := h.ax; have hc := h.cx; have hg := h.og; have := k.bufs.dhi; have := k.bufs.shi; have hl := hs.len; have o0 : 0 < off := by omega
   generalize hj : s0.ax + n - s.ax = j
   induction j using Nat.strongRecOn generalizing s with
   | _ j ih =>
@@ -156,7 +159,7 @@ theorem extLoop (k : Cont arch W M dict N P) {s0 : St} {out y r off n} (h : Dyn 
 theorem ext65 (k : Cont arch W M dict N P) {s : St} {out x y r off} (h : Dyn W M out s) (hs : Src W M s.si (x :: y :: r))
     (hr : r.length + 2 < N) (h10 : s.r10 = off) (ho : off < 65536) (h14 : s.r14 = x.toNat) (hdi : s.di = y.toNat) :
     At arch W (P (afterOff dict (W.hi - W.lo) 15 off (x :: y :: r) out)) .L_ext65 s := by
-  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
+  have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h
   have := k.bufs.dhi; have xl := x.isLt
   cases arch <;> (
   uz; zs; zj h1
@@ -179,7 +182,7 @@ set_option maxHeartbeats 1000000 in
 theorem ext (k : Cont arch W M dict N P) {s : St} {out x y r off} (h : Dyn W M out s) (hs : Src W M s.si (x :: y :: r))
     (hr : r.length + 2 < N) (h10 : s.r10 = off) (ho : off < 65536) :
     At arch W (P (afterOff dict (W.hi - W.lo) 15 off (x :: y :: r) out)) .L_ext s := by
-  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
+  have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h
   have := k.bufs.dhi; have := k.bufs.shi
   have hl := hs.len; have hlo := hs.lo; simp only [List.length_cons] at hl
   have ex : s.m s.si = x := (h.src k.bufs hlo (by omega)).trans hs.head
@@ -187,7 +190,7 @@ theorem ext (k : Cont arch W M dict N P) {s : St} {out x y r off} (h : Dyn W M o
   have xl := x.isLt; have yl := y.isLt
   have hA : Agree s.m s.ax off s.m s.ax := by
     intro i hi; unfold spec; rw [dite_eq_right (by omega)]
-  have hK : ∀ a, ¬ (W.lo ≤ a ∧ a < W.hi) → s.m a = s.m a := fun _ _ => rfl
+  have hK : ∀ a, ¬ (W.org ≤ a ∧ a < W.hi) → s.m a = s.m a := fun _ _ => rfl
   cases arch <;> (
   uz; z1; rw [le1, ex]; z1; rw [le1, ey]; zs; zj h1
   · exact ext65 k (dy h) hs hr h10 ho rfl rfl
@@ -211,7 +214,7 @@ theorem offset_ (k : Cont arch W M dict N P) {s : St} {out r nib p} {lo hi' x y 
     (hs : Src W M p (lo :: hi' :: x :: y :: r)) (hp : s.si = p + 2) (hr : r.length + 2 < N) (h13 : s.r13 = nib) (hn : nib < 16)
     (hdi : s.di = x.toNat) (hf : s.ax + 18 ≤ W.hi) :
     At arch W (P (afterOff dict (W.hi - W.lo) nib (lo.toNat + 256 * hi'.toNat) (x :: y :: r) out)) .L_offset s := by
-  have ⟨cx, dx, r8, bx, r9, ax, hi, keep, bytes⟩ := h
+  have ⟨cx, dx, r8, bx, r9, ax, og, hi, keep, bytes⟩ := h
   have := k.bufs.dhi; have := k.bufs.shi
   have hl := hs.len; have hlo := hs.lo; simp only [List.length_cons] at hl
   have e0 : s.m p = lo := (h.src k.bufs hlo (by omega)).trans hs.head

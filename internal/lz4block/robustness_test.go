@@ -45,6 +45,19 @@ func guardedDecode(t testing.TB, fn func(dst, src, dict []byte) int, src, dict [
 	return buf[:n], n
 }
 
+// decodeAfterDict is decodeBlock with dst right after dict in one buffer, where
+// the assembly takes the two for one.
+func decodeAfterDict(dst, src, dict []byte) int {
+	buf := append(append(bytes.Clone(dict), dst...), bytes.Repeat([]byte{guardByte}, 64)...)
+	end := len(dict) + len(dst)
+	n := decodeBlock(buf[len(dict):end:end], src, buf[:len(dict):len(dict)])
+	if !bytes.Equal(buf[:len(dict)], dict) || bytes.Count(buf[end:], []byte{guardByte}) != 64 {
+		panic("decodeBlock wrote outside dst")
+	}
+	copy(dst, buf[len(dict):end])
+	return n
+}
+
 // appendLenExt appends the LSIC extension bytes for a length whose 4-bit
 // token field is saturated at 15.
 func appendLenExt(b []byte, n int) []byte {

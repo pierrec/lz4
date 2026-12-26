@@ -314,6 +314,7 @@ const (
 	flgCntCk = 0x04
 	flgDict  = 0x01
 	bd64K    = 4 << 4
+	bd256K   = 5 << 4
 	bd4M     = 7 << 4
 )
 
@@ -395,7 +396,7 @@ func linkedData(n int) (period, data []byte) {
 // The Reader keeps the last 64 KiB of output for the blocks that follow to
 // refer to, however the frame is cut into blocks.
 func TestReaderLinkedBlocks(t *testing.T) {
-	_, data := linkedData(400000)
+	_, data := linkedData(1200000)
 	for _, tc := range []struct {
 		name  string
 		bd    byte
@@ -405,6 +406,8 @@ func TestReaderLinkedBlocks(t *testing.T) {
 		{"small", bd64K, []int{4000}},
 		{"tiny", bd64K, []int{100, 1, 250}},
 		{"mixed", bd64K, []int{1, 70, 30000, 64 << 10, 5, 64<<10 - 1, 12345}},
+		{"full256K", bd256K, []int{256 << 10}},
+		{"mixed256K", bd256K, []int{256 << 10, 1, 64<<10 - 1, 64 << 10, 200000, 64<<10 + 1, 70, 30000}},
 		{"large", bd4M, []int{300000, 100, 70000}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -420,6 +423,24 @@ func TestReaderLinkedBlocks(t *testing.T) {
 				if !bytes.Equal(out, data) {
 					t.Fatalf("%s: output differs at byte %d of %d (got %d bytes)", m.name, firstDiff(out, data), len(data), len(out))
 				}
+			}
+			// With some blocks straight into the caller's buffer.
+			var out []byte
+			zr := lz4.NewReader(bytes.NewReader(frame))
+			for i, bufs := 0, [][]byte{make([]byte, 300000), make([]byte, 50000)}; ; i++ {
+				buf := bufs[i/3%2]
+				n, err := zr.Read(buf)
+				out = append(out, buf[:n]...)
+				clear(buf) // what the Reader wrote there is the caller's now
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !bytes.Equal(out, data) {
+				t.Fatalf("alternating buffers: output differs at byte %d of %d (got %d bytes)", firstDiff(out, data), len(data), len(out))
 			}
 		})
 	}

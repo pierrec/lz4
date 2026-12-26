@@ -44,6 +44,8 @@ type Reader struct {
 	handler    func(int)
 	cum        uint32
 	dict       []byte // what the next linked block can refer to; see slideWindow
+	linked     []byte // if not nil, linked blocks are decoded into it; see readLinked
+	end        int    // where the last one ends in linked
 	presetDict []byte // at most winSize bytes, never modified
 	dictID     uint32 // from DictionaryIDOption, or 0
 }
@@ -102,9 +104,6 @@ func (r *Reader) init() error {
 		// Instead of throwing an error to the user, silently drop concurrency
 		// for this frame.
 		r.frameNum = 1
-		// The window starts as a copy of the preset dictionary: reading
-		// linked blocks overwrites r.dict, and reuses its buffer.
-		r.dict = append(r.dict[:0], r.presetDict...)
 	}
 	data, err := r.frame.InitR(r.src, r.frameNum, r.presetDict)
 	if err != nil {
@@ -113,8 +112,17 @@ func (r *Reader) init() error {
 	r.reads = data
 	r.idx = 0
 	size := r.frame.BlockSizeIndex()
-	r.data = size.Get()
 	r.cum = 0
+	if !r.frame.Descriptor.Flags.BlockIndependence() {
+		// The window starts as a copy of the preset dictionary: reading
+		// linked blocks overwrites it.
+		if r.linked = size.GetLinked(); r.linked != nil {
+			r.end = copy(r.linked, r.presetDict)
+			return nil
+		}
+		r.dict = append(r.dict[:0], r.presetDict...)
+	}
+	r.data = size.Get()
 	return nil
 }
 
@@ -176,8 +184,7 @@ func (r *Reader) Read(buf []byte) (n int, err error) {
 				if er := r.frame.CloseR(r.src); er != nil {
 					err = er
 				}
-				lz4block.Put(r.data)
-				r.data = nil
+				r.release()
 				// reset frame to release the buffer held by Block
 				r.frame.Reset(r.frameNum)
 				return
@@ -208,6 +215,9 @@ func (r *Reader) read(buf []byte) (int, error) {
 	_, err := block.Read(r.frame, r.src, r.cum)
 	if err != nil {
 		return 0, err
+	}
+	if r.linked != nil {
+		return r.readLinked(buf)
 	}
 	var direct bool
 	dst := r.data[:cap(r.data)]
@@ -241,6 +251,50 @@ func (r *Reader) read(buf []byte) (int, error) {
 	return 0, nil
 }
 
+// readLinked is read for blocks in r.linked. Each is decoded right after its
+// window, where matches in the window are as fast as those in the block.
+func (r *Reader) readLinked(buf []byte) (int, error) {
+	block := r.frame.Blocks.Block
+	size := r.frame.BlockSizeIndex().Size()
+	window := r.linked[max(0, r.end-winSize):r.end]
+	if len(buf) >= size && size > winSize {
+		// Straight into buf, then copy only the next window.
+		dst, err := block.Uncompress(r.frame, buf[:size], window, true)
+		if err != nil {
+			return 0, err
+		}
+		r.data = nil
+		tail := dst[max(0, len(dst)-winSize):]
+		if len(tail) == winSize {
+			r.end = 0
+		} else if r.end+len(tail) > len(r.linked) {
+			r.end = copy(r.linked, window)
+		}
+		r.end += copy(r.linked[r.end:], tail)
+		return len(dst), nil
+	}
+	if r.end+size > len(r.linked) {
+		r.end = copy(r.linked, window)
+		window = r.linked[:r.end]
+	}
+	dst, err := block.Uncompress(r.frame, r.linked[r.end:r.end+size], window, true)
+	if err != nil {
+		return 0, err
+	}
+	r.data = dst
+	r.end += len(dst)
+	return 0, nil
+}
+
+// release returns the buffer that r.data is in to its pool.
+func (r *Reader) release() {
+	if r.linked != nil {
+		r.data, r.linked = r.linked, nil
+	}
+	lz4block.Put(r.data)
+	r.data = nil
+}
+
 // winSize is how far back a match can reach, so how much of the output a
 // linked block can refer to.
 const winSize = 64 << 10
@@ -265,8 +319,7 @@ func slideWindow(window, block []byte) []byte {
 // With concurrency, Reset waits for a read of the previous source that is in
 // progress to return; the previous source is then no longer used.
 func (r *Reader) Reset(reader io.Reader) {
-	lz4block.Put(r.data)
-	r.data = nil
+	r.release()
 	r.frame.Reset(r.frameNum)
 	r.state.reset()
 	r.src = reader

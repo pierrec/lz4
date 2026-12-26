@@ -443,14 +443,24 @@ func TestMatchCopyDict(t *testing.T) {
 
 				src := srcBuf[len(srcBuf)-buf.Len():]
 				copy(src, buf.Bytes())
-				for _, slack := range []int{0, 400} {
-					dst := make([]byte, len(want)+slack)
-					if n := decodeBlock(dst, src, dict); n != len(want) {
-						t.Fatalf("lit=%d d=%d mlen=%d slack=%d: decode returned %d, want %d", lit, d, mlen, slack, n, len(want))
-					}
-					for i := range want {
-						if dst[i] != want[i] {
-							t.Fatalf("lit=%d d=%d mlen=%d slack=%d: first mismatch at byte %d of %d", lit, d, mlen, slack, i, len(want))
+				for i, decode := range []func(dst, src, dict []byte) int{decodeBlock, decodeAfterDict} {
+					for _, slack := range []int{0, 400} {
+						dst := make([]byte, len(want)+slack)
+						if n := decode(dst, src, dict); n != len(want) {
+							t.Fatalf("%d: lit=%d d=%d mlen=%d slack=%d: decode returned %d, want %d", i, lit, d, mlen, slack, n, len(want))
+						}
+						for j := range want {
+							if dst[j] != want[j] {
+								t.Fatalf("%d: lit=%d d=%d mlen=%d slack=%d: first mismatch at byte %d of %d", i, lit, d, mlen, slack, j, len(want))
+							}
+						}
+						if d == dictLen {
+							// The same match from before a shorter dict.
+							for _, k := range []int{1, 100} {
+								if n := decode(dst, src, dict[k:]); n >= 0 {
+									t.Fatalf("%d: lit=%d mlen=%d slack=%d: decode returned %d for a match from %d bytes before dict", i, lit, mlen, slack, n, k)
+								}
+							}
 						}
 					}
 				}

@@ -142,7 +142,7 @@ theorem bytes_ (hq : Lands D off n M Q) (s : St) (cx : Cx W D off n) (hD : D ≤
   generalize hj : s.r14 = j
   induction j using Nat.strongRecOn generalizing s with
   | _ j ih =>
-  have ⟨o0, _, lo, hi', top, bot⟩ := cx
+  have ⟨o0, _, lo, hi', top, bot, og'⟩ := cx
   cases arch <;> (
   uz; zs; zj h
   · refine ih _ ?_ _ ?_ ?_ ?_ ?_ ?_ rfl <;> (try dsimp only) <;> try omega
@@ -168,7 +168,7 @@ structure Tail (W : World) (D off n : Nat) (M : Nat → Byte) (s : St) (k : Nat)
 set_option hygiene false in
 macro "tail" l:term : tactic => `(tactic|
   (obtain ⟨cx, o16, hD, hA, h3, hn, hl⟩ := t
-   have ⟨o0, _, lo, hi', top, bot⟩ := cx
+   have ⟨o0, _, lo, hi', top, bot, og'⟩ := cx
    have hk : Mul off off := Mul.one
    cases arch <;> (
    uz; zs; zj h <;> rw [bit hn (by omega)] at h
@@ -196,7 +196,7 @@ theorem exact16 (hq : Lands D off n M Q) (s : St) (cx : Cx W D off n) (hD : D �
   generalize hj : s.r14 = j
   induction j using Nat.strongRecOn generalizing s with
   | _ j ih =>
-  have ⟨o0, _, lo, hi', top, bot⟩ := cx
+  have ⟨o0, _, lo, hi', top, bot, og'⟩ := cx
   cases arch <;> (
   uz; zs; zj h
   · exact exact168 hq _ ⟨cx, h2, hD, hA, h3, h, by (try dsimp only); omega⟩
@@ -221,7 +221,7 @@ theorem matchLoop (hq : Lands D off n M Q) (s : St) (cx : Cx W D off n) (hD : D 
   generalize hj : D + n - s.ax = j
   induction j using Nat.strongRecOn generalizing s with
   | _ j ih =>
-  have ⟨o0, _, lo, hi', top, bot⟩ := cx
+  have ⟨o0, _, lo, hi', top, bot, og'⟩ := cx
   cases arch <;> (
   uz; zm; cut (s.ax + 32), hk
   zs; zj h
@@ -234,7 +234,7 @@ theorem matchLoop (hq : Lands D off n M Q) (s : St) (cx : Cx W D off n) (hD : D 
 theorem matchOther (hq : Lands D off n M Q) (s : St) (cx : Cx W D off n) (hD : D = s.ax) (hA : Agree M D off s.m s.ax)
     (h3 : s.r11 + off = s.ax) (h1 : s.r14 = n) (h2 : s.r10 = off) (h4 : s.ax + s.r12 = W.hi) :
     Copies arch W Q .L_matchOther s := by
-  have ⟨o0, n0, lo, hi', top, bot⟩ := cx
+  have ⟨o0, n0, lo, hi', top, bot, og'⟩ := cx
   cases arch <;> (
   uz; zs; zj h
   · refine wild hq _ (D + n) ⟨cx, ?_, h2, ?_, ?_⟩ hD hA h3 ?_ <;> (try dsimp only) <;> omega
@@ -255,7 +255,7 @@ theorem copyMatch (s : St) (cx : Cx W D off n) (hD : s.ax = D) (h3 : s.r11 + off
     intro i hi; unfold spec; rw [dite_eq_right (by omega)]
   have hq : Lands D off n s.m (fun s' => s'.ax = D + n ∧ ∀ i, i < D + n → s'.m i = spec s.m D off i) :=
     fun _ a b => ⟨a, b⟩
-  have ⟨o0, n0, lo, hi', top, bot⟩ := cx
+  have ⟨o0, n0, lo, hi', top, bot, og'⟩ := cx
   cases arch <;> (
   uz; zs; zj h
   · exact matchOther hq _ cx hD.symm hA h3 h1 h2 h4

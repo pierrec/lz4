@@ -5,6 +5,33 @@ import Lz4.Go.Contracts
 the one without the other. -/
 open Lz4 VG
 
+section
+open Lean
+/-- What a definition or theorem uses: in its type, its value, and the constructors of an inductive type. -/
+def uses (c : ConstantInfo) : Array Name := c.type.getUsedConstants ++ match c with
+  | .defnInfo v => v.value.getUsedConstants
+  | .thmInfo v => v.value.getUsedConstants
+  | .opaqueInfo v => v.value.getUsedConstants
+  | .inductInfo v => v.ctors.toArray
+  | _ => #[]
+/-- Every axiom that `t` rests on. Lean 4.30 to 4.37 have a `collectAxioms` that can miss one in the type of an imported structure's field:
+https://github.com/leanprover/lean4/issues/15226. -/
+def axiomsOf (t : Name) : CoreM (Array Name) := do
+  let mut todo := #[t]
+  let mut seen := NameHashSet.empty.insert t
+  let mut found := #[]
+  repeat
+    let some c := todo.back? | break
+    todo := todo.pop
+    let info ← getConstInfo c
+    if info matches .axiomInfo _ then found := found.push c
+    for u in uses info do
+      unless seen.contains u do
+        seen := seen.insert u
+        todo := todo.push u
+  return found
+end
+
 /-- Fails unless the theorem states what follows the colon, and rests only on Lean's three standard axioms and those after `given`. It asks
 Lean's environment, because a proof could print anything. -/
 syntax "proved " ident " : " term (" given " ident,+)? : command
@@ -17,7 +44,7 @@ elab_rules : command
     synthesizeSyntheticMVarsNoPostponing
     let says := (← getConstInfo t).type
     unless ← isDefEq (← instantiateMVars s) says do throwError "{t} states something else: {says}"
-    for a in ← collectAxioms t do
+    for a in ← axiomsOf t do
       unless (#[``propext, ``Classical.choice, ``Quot.sound] ++ ts).contains a do throwError "{t} rests on {a}"
     IO.println s!"proved: {t}{if ts.isEmpty then "" else ", given "}{", ".intercalate (ts.toList.map toString)}"
 
@@ -44,12 +71,12 @@ elab_rules : command
       if m.getRoot == `Lz4 then
         if info matches .thmInfo _ then continue
         unless (`Lz4.TCB).isPrefixOf m do bad := bad.push m!"{c}, in {m}"
-        todo := info.getUsedConstantsAsSet.toList ++ todo
+        todo := (uses info).toList ++ todo
       else if m.getRoot == `internal then
         if env.contains (c ++ `spec) then todo := info.type.getUsedConstants.toList ++ todo; continue
         if let some d ← findDocString? env c then
           if (d.splitOn "`//lean:def`").length > 1 && (d.splitOn "(contract_lean.go:").length == 1 then bad := bad.push m!"{c}, in the Go code"
-        todo := info.getUsedConstantsAsSet.toList ++ todo
+        todo := (uses info).toList ++ todo
     unless bad.isEmpty do throwError "trusted, but not in Lz4/TCB or contract_lean.go: {MessageData.joinSep bad.toList "; "}"
     IO.println s!"trusted: all in Lz4/TCB and contract_lean.go"
 

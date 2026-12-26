@@ -34,6 +34,23 @@ are as they were, also when it recovers from a panic.
 the proofs are about the code as it is now. The contracts are the comments that start with `//lean:`. The Go compiler takes them
 for comments, and the functions that they name are in `contract_lean.go` and `proof_lean.go`, which no build has.
 
+## Where the proofs stop
+
+They are about blocks, not frames, which are what an `.lz4` file has.
+
+**A block has one reading.** `Lz4/TCB` states the block format twice: as a function that decodes a block, `Block.decode`, and as a relation
+between a block and what it can be read as, `Fmt.Block`. `Lz4/Format.lean` proves that no block can be read in two ways with the same
+dictionary, `Fmt.Block.unique`, and that `Block.decode` gives the one reading if there is room for it, `Fmt.valid_accepted`. So
+`UncompressBlock` returns that reading, and `src` is the only reading of what the two `CompressBlock`s return.
+
+**Nothing is proved about a frame**, not even that it has one reading, because nothing here says what a frame is: its header, block sizes,
+uncompressed blocks, end mark, checksums, content size, dictionary ID, and skippable and legacy frames. A linked block is proved only as a
+block whose dictionary is the output before it. That `Reader` passes the right output is not proved.
+
+Also not covered: dictionaries in the compressors, the pure-Go codec that other systems and build tags use, `CompressorCCompat` and
+`CompressorCCompatHC`, the package's functions around these, xxHash, the 32-bit arm decoder, the time that anything takes, Go's assembler
+for other versions of Go than the one that `check.py` ran with, and faults in Lean or in the processor.
+
 ## What to trust
 
 A proof is worth no more than the statement it proves. Lean checks everything but what the statements mean, and all that they mean is in
@@ -56,7 +73,7 @@ how they read by mistake: with a coercion or another instance, a `notation` or `
 | File | What it says |
 |---|---|
 | `Block.lean` | What a block decodes to. |
-| `Encode.lean` | What block a compressor may write, `Enc.Valid`. `Enc.Valid.decode` proves that it decodes to `src`, so this needs reading only for the format's rules about the end of a block. |
+| `Encode.lean` | What a block can be read as, `Fmt.Block`, and what block a compressor may write, `Enc.Valid`. `Enc.Valid.decode` proves that the latter decodes to `src`, so `Enc.Valid` needs reading only for the format's rules about the end of a block. |
 | `Asm.lean` | That a Go call of an assembly function is a run of its machine code, with Go's values where the code looks for them: `decodeBlock.IsAsm`, `compressBlockChunk.IsAsm`, `hcNext16.IsAsm` and `hcNext32.IsAsm`. |
 | `Vars.lean`, `Go.lean`, `Seq.lean` | What Go's values are, as lists and numbers. |
 | `Call.lean` | Where a call finds them in memory: `FPre`, `Enc.Vars.At` and `Hc.Vars.At`. Also that a call leaves all other memory, and the registers that Go must have back, as they were, `Call.Keeps`, and what the decoder's calls of Go's `memmove` do, `Call.Moved`. |
@@ -82,10 +99,6 @@ These have to be true too, and are not ours or not in Lean:
 go2lean's model has no addresses, so where Go's objects are, and that nothing overlaps what the assembly writes, is not proved of the
 Go code. It is also up to the callers of the package. Tests and fuzzers with the `lz4contract` build tag check it, in
 `internal/lz4block/contract_check.go`, but only on the inputs that they try.
-
-Also not covered: dictionaries in the compressors, the pure-Go codec that other systems and build tags use, `CompressorCCompat`,
-the package's functions around these, frames, xxHash, the 32-bit arm decoder, the time that anything takes, Go's assembler for
-other versions of Go than the one that `check.py` ran with, and faults in Lean or in the processor.
 
 ## Checking
 
@@ -123,7 +136,7 @@ Garbage's machine. So nothing about the small machine has to be trusted.
 | Part of `Lz4/` | About |
 |---|---|
 | `TCB` | What has to be trusted, as above |
-| `Format` | The block format again, as which bytes stand for a sequence, and proofs that `TCB/Block.lean` agrees with it |
+| `Format` | Proofs that a block has one reading, and that `TCB/Block.lean` and `TCB/Encode.lean` agree on it |
 | `Contract` | What the proofs about the assembly promise those about the Go code, in memory and in Go's terms |
 | `Go` | The proofs about the Go code, and those that join the two |
 | `Machine`, `Memory`, `Link` | The small machine, how memory holds its state, and how a proof on it becomes one on another machine |

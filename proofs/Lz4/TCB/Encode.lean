@@ -1,8 +1,9 @@
 import Lz4.TCB.Block
-/-! # What lz4's compressors must produce
+/-! # The format as a relation, and what lz4's compressors must produce
 
 **Trusted**: a proof about a compressor says only that it does this. `Enc.Valid.decode` proves that a `Valid` block decodes to `src`, so what
-is left to read here is the format's rules about the end of a block. -/
+is left to read here is the format's rules about the end of a block. `Fmt.Block` says which outputs a block can be read as, written from
+lz4's `doc/lz4_Block_format.md` and not from the decoder in `Block.lean`. -/
 namespace Fmt
 open Lz4.Block (Byte)
 
@@ -20,6 +21,25 @@ def encSeq (lits : List Byte) (off mlen : Nat) : List Byte :=
 /-- The last sequence: literals only. `low` is the unused low 4 bits. -/
 def encLast (lits : List Byte) (low : Nat) : List Byte :=
   b (nib lits.length * 16 + low) :: (ext lits.length ++ lits)
+
+/-- `m` is a match: every byte of it equals the byte `off` positions earlier, where
+positions run through dictionary, earlier output and `m` itself. -/
+def IsMatch (dict out m : List Byte) (off : Nat) : Prop :=
+  ∀ i, i < m.length → (dict ++ out ++ m)[dict.length + out.length + i]? =
+                      (dict ++ out ++ m)[dict.length + out.length + i - off]?
+
+/-- `enc` is a run of sequences with matches that takes the output from `out` to `fin`. -/
+inductive Seqs (dict : List Byte) : List Byte → List Byte → List Byte → Prop
+  | nil (out) : Seqs dict out [] out
+  | cons {out lits m rest fin off} : 4 ≤ m.length → 1 ≤ off → off ≤ 65535 →
+      off ≤ dict.length + (out ++ lits).length → IsMatch dict (out ++ lits) m off →
+      Seqs dict (out ++ lits ++ m) rest fin →
+      Seqs dict out (encSeq lits off m.length ++ rest) fin
+
+/-- `block` can be read as `out`: it is sequences, then a last one of only literals. The format's other rules for the end of a block are left
+out, so this has every block of the format and more. `Fmt.Block.unique` proves that no block can be read in two ways. -/
+def Block (dict block out : List Byte) : Prop :=
+  ∃ enc pre lits low, low < 16 ∧ Seqs dict [] enc pre ∧ block = enc ++ encLast lits low ∧ out = pre ++ lits
 end Fmt
 
 namespace Lz4.Enc

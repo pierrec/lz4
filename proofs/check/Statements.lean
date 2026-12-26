@@ -146,10 +146,15 @@ proved Compressor.CompressBlock.correct : Compressor.CompressBlock.spec given co
 proved CompressorHC.CompressBlock.correct : CompressorHC.CompressBlock.spec given hcNext16.trusted, hcNext32.trusted
 proved Enc.Valid.decode : ∀ src block, Enc.Valid src block → ∀ cap, src.length ≤ cap → Block.decode [] cap block = some src
 
+/-! ### The format
+A block has one reading, and it is what `Block.decode` gives. This is about blocks: no file here says what a frame is. -/
+proved Fmt.Block.unique : ∀ dict block o1 o2, Fmt.Block dict block o1 → Fmt.Block dict block o2 → o1 = o2
+proved Fmt.valid_accepted : ∀ dict cap block out, Fmt.Block dict block out → out.length ≤ cap → Block.decode dict cap block = some out
+
 /-! ### What has to be trusted -/
 -- check.py compares the listings, which are the names after `but for`, with the machine code.
 trusted decodeBlock.IsAsm, compressBlockChunk.IsAsm, hcNext16.IsAsm, hcNext32.IsAsm, UncompressBlock.spec, Compressor.CompressBlock.spec,
-  CompressorHC.CompressBlock.spec, Enc.Valid, Block.decode, Call.Keeps
+  CompressorHC.CompressBlock.spec, Enc.Valid, Block.decode, Fmt.Block, Call.Keeps
   but for AMD64.Decode.vcode, ARM64.Decode.vcode, Decode.Lab, AMD64.Fast.vcode, ARM64.Fast.vcode, Fast.Lab,
     AMD64.HC.vcode16, AMD64.HC.vcode32, ARM64.HC.vcode16, ARM64.HC.vcode32, HC.Lab
 -- No `spec` says that a call leaves all other memory as it was, so this is that the first theorems do.

@@ -103,7 +103,7 @@ theorem compressBlockHC.correct : compressBlockHC.spec := by
       | (have H := heads_small V N (by omega) (by omega) ⟪_ < (15 : Int64)⟫ (room' ⟪_⟫) ⟪_⟫ ⟪_⟫; have P := succ_pos N (room' ⟪_⟫) (by omega))
       | skip)
     all_goals (try have O := heads_bounds H (by omega) (by omega))
-    all_goals (try have B := block_copy H (by omega) (by omega) ⟪¬ _ < _⟫ P (.inr rfl) ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫)
+    all_goals (try have B := block_copy H (Int.lt_of_le_of_lt z (by decide)) (by omega) ⟪¬ _ < _⟫ P (.inr rfl) ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫)
     all_goals (try with_reducible first
       | exact short_lost ⟪short _ _⟫ (by omega)
       | exact short_lost (short_out_run R ⟪¬ (_ ∧ _)⟫) (by omega)

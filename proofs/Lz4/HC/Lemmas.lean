@@ -11,11 +11,12 @@ macro "uz" : tactic => `(tactic|
                                                     | unfold ARM64.HC.code32)
 /-- Run a step. -/
 macro_rules | `(tactic| z1) => `(tactic|
-  (refine step (by first
+  (refine step ?_ ?_
+   · first
       | exact trivial
       | exact rfl
       | exact ⟨rfl, by first | assumption | omega⟩
-      | (dsimp only [ok, World.env, InS, St.fl, St.set, St.get, St.src, St.idx, St.ea]; nw; omega)) ?_
+      | (dsimp only [ok, World.env, InS, St.fl, St.set, St.get, St.src, St.idx, St.ea]; nw; omega)
    dsimp only [next, World.env, cmpfl, zfl, subv, holds, St.tab, St.setTab, St.setOut, St.fl, St.set, St.get, St.src, St.idx, St.ea, World.arg, Option.map, Option.bind]
    nw))
 /-- Go both ways at a branch, and say what a signed comparison means. -/

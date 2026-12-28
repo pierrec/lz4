@@ -21,6 +21,16 @@ var testDecoders = []struct {
 
 const guardByte = 0xA5
 
+// guardedCopies returns two copies of b, one right after an inaccessible page and
+// one right before one. The compressors load from src without bounds checks.
+func guardedCopies(t testing.TB, b []byte) [2][]byte {
+	t.Helper()
+	c := [2][]byte{guardedHead(t, len(b)), guardedTail(t, len(b))}
+	copy(c[0], b)
+	copy(c[1], b)
+	return c
+}
+
 // guardedDecode decodes src into a buffer of dstLen bytes followed by guard
 // bytes, and fails if the decoder writes past dstLen or returns more than it.
 func guardedDecode(t testing.TB, fn func(dst, src, dict []byte) int, src, dict []byte, dstLen int) ([]byte, int) {
@@ -276,8 +286,10 @@ func TestCompressBlockDstBoundaries(t *testing.T) {
 		{"hc9", func(src, dst []byte) (int, error) { return CompressBlockHC(src, dst, 1<<17) }, nil},
 		{"hc0", func(src, dst []byte) (int, error) { return CompressBlockHC(src, dst, 0) }, nil},
 	}
-	for name, src := range compressionInputs() {
-		for _, c := range compressors {
+	for name, in := range compressionInputs() {
+		guarded := guardedCopies(t, in)
+		for i := range 2 * len(compressors) {
+			c, src := compressors[i/2], guarded[i%2]
 			bound := CompressBlockBound(len(src))
 			full := make([]byte, bound)
 			fn, err := c.fn(src, full)

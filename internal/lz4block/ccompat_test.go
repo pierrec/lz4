@@ -89,10 +89,12 @@ func TestCompressorCCompat(t *testing.T) {
 	for name, src := range ccompatInputs(t) {
 		t.Run(name, func(t *testing.T) {
 			bound := CompressBlockBound(len(src))
-			for _, accel := range []int{-1, 0, 1, 2, 9, 1 << 20} {
-				for _, d := range []int{bound, bound - 1, len(src), len(src) / 2, 16, 1, 0} {
-					if d >= 0 {
-						checkCCompat(t, &c, src, d, accel)
+			for _, src := range guardedCopies(t, src) {
+				for _, accel := range []int{-1, 0, 1, 2, 9, 1 << 20} {
+					for _, d := range []int{bound, bound - 1, len(src), len(src) / 2, 16, 1, 0} {
+						if d >= 0 {
+							checkCCompat(t, &c, src, d, accel)
+						}
 					}
 				}
 			}
@@ -147,10 +149,12 @@ func TestCompressorCCompatHC(t *testing.T) {
 		src = src[:min(len(src), 1<<17)]
 		t.Run(name, func(t *testing.T) {
 			bound := CompressBlockBound(len(src))
-			for _, level := range []int{-1, 0, 1, 2, 3, 9, 10, 12, 13} {
-				for _, d := range []int{bound, bound - 1, len(src), len(src) / 2, 16, 1, 0} {
-					if d >= 0 {
-						checkCCompatHC(t, &c, src, d, level)
+			for _, src := range guardedCopies(t, src) {
+				for _, level := range []int{-1, 0, 1, 2, 3, 9, 10, 12, 13} {
+					for _, d := range []int{bound, bound - 1, len(src), len(src) / 2, 16, 1, 0} {
+						if d >= 0 {
+							checkCCompatHC(t, &c, src, d, level)
+						}
 					}
 				}
 			}

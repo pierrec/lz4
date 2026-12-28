@@ -197,7 +197,7 @@ func (b *Blocks) initR(f *Frame, num int, src io.Reader, dict []byte) (chan []by
 			blocks <- c
 			go func() {
 				defer block.Close(f)
-				dst := size.Get()
+				dst := size.GetFor(block.MaxLen(f))
 				buf, err := block.Uncompress(f, dst, dict, false)
 				if err != nil {
 					lz4block.Put(dst)
@@ -270,22 +270,23 @@ func (b *FrameDataBlock) init(f *Frame) *FrameDataBlock {
 		b = new(FrameDataBlock)
 	}
 	b.Close(f) // return any buffer still held; noop if already closed
-	var buf []byte
-	if f.isLegacy() {
-		buf = lz4block.GetLegacy()
-	} else {
-		buf = f.BlockSizeIndex().Get()
-	}
-	b.Data = buf
-	b.data = buf
 	return b
+}
+
+// grow makes b.data hold n bytes. It loses what is there. Few blocks need a
+// buffer of the frame's block size.
+func (b *FrameDataBlock) grow(f *Frame, n int) {
+	if n > cap(b.data) {
+		lz4block.Put(b.data)
+		b.data = f.BlockSizeIndex().GetFor(n)
+	}
 }
 
 type FrameDataBlock struct {
 	Size     DataBlockSize
 	Data     []byte // compressed or uncompressed data (.data or .src)
 	Checksum uint32
-	data     []byte // buffer for compressed data
+	data     []byte // buffer for compressed data, or nil until there is some
 	src      []byte // uncompressed data
 	err      error  // used in concurrent mode
 }
@@ -294,13 +295,10 @@ func (b *FrameDataBlock) Close(f *Frame) {
 	b.Size = 0
 	b.Checksum = 0
 	b.err = nil
-	if b.data != nil {
-		// Block was not already closed.
-		lz4block.Put(b.data)
-		b.Data = nil
-		b.data = nil
-		b.src = nil
-	}
+	lz4block.Put(b.data)
+	b.Data = nil
+	b.data = nil
+	b.src = nil
 }
 
 // Block compression errors are ignored since the buffer is sized appropriately.
@@ -312,17 +310,16 @@ func (b *FrameDataBlock) Compress(f *Frame, src []byte, level lz4block.Compressi
 // be non-nil and is reused across blocks so that dict is indexed once. level
 // must not be CCompatFast or a CCompatHC level with dict.
 func (b *FrameDataBlock) CompressWithDict(f *Frame, src []byte, level lz4block.CompressionLevel, c *lz4block.DictCompressor, dict []byte) *FrameDataBlock {
-	data := b.data
+	room := len(src) // trigger the incompressible flag in CompressBlock
 	if f.isLegacy() {
-		data = data[:cap(data)]
-	} else {
-		data = data[:len(src)] // trigger the incompressible flag in CompressBlock
-		if level == lz4block.CCompatFast || level.IsCCompatHC() {
-			// As in the C library's LZ4F_makeBlock, which stores a block
-			// raw unless it compresses to less than its size.
-			data = data[:len(src)-1]
-		}
+		room = lz4block.CompressBlockBound(room) // legacy blocks are always compressed
+	} else if level == lz4block.CCompatFast || level.IsCCompatHC() {
+		// As in the C library's LZ4F_makeBlock, which stores a block
+		// raw unless it compresses to less than its size.
+		room--
 	}
+	b.grow(f, room)
+	data := b.data[:room]
 	var n int
 	switch {
 	case len(dict) > 0:
@@ -418,10 +415,14 @@ func (b *FrameDataBlock) Read(f *Frame, src io.Reader, cum uint32) (uint32, erro
 	}
 	b.Size = DataBlockSize(x)
 
-	size := b.Size.size()
-	if size > cap(b.data) || size < read {
+	size, most := b.Size.size(), f.BlockSizeIndex().Size()
+	if f.isLegacy() {
+		most = lz4block.CompressBlockBound(most)
+	}
+	if size > most || size < read {
 		return x, lz4errors.ErrOptionInvalidBlockSize
 	}
+	b.grow(f, size)
 	b.data = b.data[:size]
 	if read > 0 {
 		b.data[0] = f.buf[0]
@@ -437,6 +438,19 @@ func (b *FrameDataBlock) Read(f *Frame, src io.Reader, cum uint32) (uint32, erro
 		b.Checksum = sum
 	}
 	return x, nil
+}
+
+// MaxLen returns a bound on what the block that b has read decodes to, which is
+// at most 255 bytes for each of its own.
+func (b *FrameDataBlock) MaxLen(f *Frame) int {
+	size, n := f.BlockSizeIndex().Size(), len(b.data)
+	switch {
+	case b.Size.Uncompressed():
+		return min(size, n)
+	case n < size/255:
+		return 255 * n
+	}
+	return size
 }
 
 func (b *FrameDataBlock) Uncompress(f *Frame, dst, dict []byte, sum bool) ([]byte, error) {

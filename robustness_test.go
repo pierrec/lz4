@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/rand"
 	"slices"
 	"sync"
@@ -1100,7 +1101,7 @@ func TestWriterSizeOption(t *testing.T) {
 	}
 
 	// A Reader reset for a frame without a size does not report the size
-	// of the frame before.
+	// of the frame before, nor one that does not fit in an int.
 	sized, err := withWriter()(data, uint64(len(data)), false)
 	if err != nil {
 		t.Fatal(err)
@@ -1109,14 +1110,15 @@ func TestWriterSizeOption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	huge := cat(magic, desc(flgV1|flgIndep|flgSize, bd64K, le64(math.MaxInt+1)...), rawBlock(data[:5]), endMark)
 	zr := lz4.NewReader(bytes.NewReader(sized))
-	for i, frame := range [][]byte{sized, unsized} {
+	for i, frame := range [][]byte{sized, unsized, huge} {
 		zr.Reset(bytes.NewReader(frame))
 		// Size reports once the descriptor has been read.
 		if _, err := zr.Read(make([]byte, 1)); err != nil {
 			t.Fatal(err)
 		}
-		if want := []int{len(data), 0}[i]; zr.Size() != want {
+		if want := []int{len(data), 0, 0}[i]; zr.Size() != want {
 			t.Fatalf("frame %d: Size() = %d, want %d", i, zr.Size(), want)
 		}
 	}

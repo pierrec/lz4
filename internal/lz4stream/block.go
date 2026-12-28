@@ -560,12 +560,17 @@ func (b *FrameDataBlock) MaxLen(f *Frame) int {
 func (b *FrameDataBlock) Uncompress(f *Frame, dst, dict []byte, sum bool) ([]byte, error) {
 	if b.Size.Uncompressed() {
 		if len(b.data) > len(dst) {
-			// Only legacy blocks can be larger than the block size.
+			// Only legacy blocks can be larger than the block size. The format
+			// has no uncompressed ones, but releases before v4.1.15 wrote them.
 			return nil, lz4errors.ErrInvalidSourceShortBuffer
 		}
 		n := copy(dst, b.data)
 		dst = dst[:n]
 	} else {
+		if f.isLegacy() {
+			// Legacy blocks refer neither to a dictionary nor to each other.
+			dict = nil
+		}
 		n, err := lz4block.UncompressBlock(b.data, dst, dict)
 		if err != nil {
 			return nil, err

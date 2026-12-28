@@ -13,8 +13,8 @@ const (
 	Block4Mb
 	Block8Mb = 2 * Block4Mb
 
-	// legacyBlockBound is CompressBlockBound(Block8Mb): legacy frames have
-	// no uncompressed blocks, so a compressed block may be larger than 8MB.
+	// legacyBlockBound is CompressBlockBound(Block8Mb): a compressed block of
+	// a legacy frame may be larger than 8MB.
 	legacyBlockBound = Block8Mb + Block8Mb/255 + 16
 
 	// These hold a window and some linked blocks after it.
@@ -91,12 +91,16 @@ func (b BlockSizeIndex) Get() []byte {
 }
 
 // GetFor returns a buffer for the first n bytes of a block of size b, which may
-// be one for smaller blocks.
+// be one for smaller blocks. For Block8Mb, n can be up to CompressBlockBound of
+// that.
 func (b BlockSizeIndex) GetFor(n int) []byte {
-	for s := BlockSizeIndex(4); s < b; s++ {
+	for s := BlockSizeIndex(4); s <= 7 && s != b; s++ {
 		if n <= s.Size() {
 			return s.Get()
 		}
+	}
+	if n > int(Block8Mb) {
+		return blockPoolLegacy.Get().(*[legacyBlockBound]byte)[:]
 	}
 	return b.Get()
 }
@@ -116,11 +120,6 @@ func (b BlockSizeIndex) GetLinked() []byte {
 	default:
 		panic(fmt.Errorf("invalid block index %d for linked blocks", b))
 	}
-}
-
-// GetLegacy returns a buffer for one compressed legacy block.
-func GetLegacy() []byte {
-	return blockPoolLegacy.Get().(*[legacyBlockBound]byte)[:]
 }
 
 func Put(buf []byte) {

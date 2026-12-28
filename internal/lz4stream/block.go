@@ -369,14 +369,11 @@ func (b *FrameDataBlock) init(f *Frame) *FrameDataBlock {
 		b = new(FrameDataBlock)
 	}
 	b.Close(f) // return any buffer still held; noop if already closed
-	if f.isLegacy() {
-		b.data = lz4block.GetLegacy()
-	}
 	return b
 }
 
-// grow makes b.data hold n bytes, which it always does in legacy frames. It
-// loses what is there. Few blocks need a buffer of the frame's block size.
+// grow makes b.data hold n bytes. It loses what is there. Few blocks need a
+// buffer of the frame's block size.
 func (b *FrameDataBlock) grow(f *Frame, n int) {
 	if n > cap(b.data) {
 		lz4block.Put(b.data)
@@ -412,18 +409,16 @@ func (b *FrameDataBlock) Compress(f *Frame, src []byte, level lz4block.Compressi
 // be non-nil and is reused across blocks so that dict is indexed once. level
 // must not be CCompatFast or a CCompatHC level with dict.
 func (b *FrameDataBlock) CompressWithDict(f *Frame, src []byte, level lz4block.CompressionLevel, c *lz4block.DictCompressor, dict []byte) *FrameDataBlock {
-	b.grow(f, len(src))
-	data := b.data
+	room := len(src) // trigger the incompressible flag in CompressBlock
 	if f.isLegacy() {
-		data = data[:cap(data)]
-	} else {
-		data = data[:len(src)] // trigger the incompressible flag in CompressBlock
-		if level == lz4block.CCompatFast || level.IsCCompatHC() {
-			// As in the C library's LZ4F_makeBlock, which stores a block
-			// raw unless it compresses to less than its size.
-			data = data[:len(src)-1]
-		}
+		room = lz4block.CompressBlockBound(room) // legacy blocks are always compressed
+	} else if level == lz4block.CCompatFast || level.IsCCompatHC() {
+		// As in the C library's LZ4F_makeBlock, which stores a block
+		// raw unless it compresses to less than its size.
+		room--
 	}
+	b.grow(f, room)
+	data := b.data[:room]
 	var n int
 	switch {
 	case len(dict) > 0:
@@ -519,9 +514,9 @@ func (b *FrameDataBlock) Read(f *Frame, src io.Reader, cum uint32) (uint32, erro
 	}
 	b.Size = DataBlockSize(x)
 
-	size, most := b.Size.size(), cap(b.data)
-	if !f.isLegacy() {
-		most = f.BlockSizeIndex().Size()
+	size, most := b.Size.size(), f.BlockSizeIndex().Size()
+	if f.isLegacy() {
+		most = lz4block.CompressBlockBound(most)
 	}
 	if size > most || size < read {
 		return x, lz4errors.ErrOptionInvalidBlockSize

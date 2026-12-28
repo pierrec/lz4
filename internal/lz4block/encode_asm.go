@@ -34,7 +34,7 @@ const (
 //
 //lean:requires 14 < len(src) && len(dst)+len(src) < space && sized(table, inUse) && unset(inUse)
 //lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && sized(table, inUse) && inUse != nil
-//lean:ensures (di < 0 ==> short(dst, src)) && (di >= 0 ==> valid(dst, src, di, anchor))
+//lean:ensures (di < 0 ==> short(dst, src)) && (di >= 0 ==> valid(dst, src, 0, di, anchor))
 func compressBlockCore(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint32) (di, anchor int) {
 	sn := len(src) - mfLimit
 	si := 0

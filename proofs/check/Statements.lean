@@ -144,7 +144,9 @@ proved hcNext32.contract : hcNext32.IsAsm → hcNext32.spec
 proved UncompressBlock.correct : UncompressBlock.spec given decodeBlock.trusted
 proved Compressor.CompressBlock.correct : Compressor.CompressBlock.spec given compressBlockChunk.trusted
 proved CompressorHC.CompressBlock.correct : CompressorHC.CompressBlock.spec given hcNext16.trusted, hcNext32.trusted
-proved Enc.Valid.decode : ∀ src block, Enc.Valid src block → ∀ cap, src.length ≤ cap → Block.decode [] cap block = some src
+proved Enc.Valid.decode : ∀ dict src block, Enc.Valid dict src block → ∀ cap, src.length ≤ cap → Block.decode dict cap block = some src
+-- A compressor may use only the end of a dictionary.
+proved Enc.Valid.longer : ∀ dict src block, Enc.Valid dict src block → ∀ before, Enc.Valid (before ++ dict) src block
 
 /-! ### The format
 A block has one reading, and it is what `Block.decode` gives. This is about blocks: no file here says what a frame is. -/

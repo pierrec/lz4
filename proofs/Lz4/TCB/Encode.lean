@@ -49,19 +49,21 @@ open Fmt (encSeq encLast)
 /-- `n` bytes of `src` from `a`. -/
 def piece (src : List Byte) (a n : Nat) : List Byte := (src.drop a).take n
 
-/-- `Seqs src enc a`: the bytes `enc` are sequences that stand for the first `a` bytes of `src`. Each sequence is the
-literals from where the last one ended, up to `s`, and then a match of `m` bytes, equal to those `off` before them. -/
-inductive Seqs (src : List Byte) : List Byte → Nat → Prop
-  | nil : Seqs src [] 0
-  | snoc {enc a s m off} : Seqs src enc a → a ≤ s →
+/-- `Seqs src k enc a`: the first `k` bytes of `src` are a dictionary, and the bytes `enc` are sequences that stand for those from
+there up to `a`. Each sequence is the literals from where the last one ended, up to `s`, and then a match of `m` bytes, equal to those
+`off` before them, which may be in the dictionary. -/
+inductive Seqs (src : List Byte) (k : Nat) : List Byte → Nat → Prop
+  | nil : Seqs src k [] k
+  | snoc {enc a s m off} : Seqs src k enc a → a ≤ s →
       4 ≤ m → 1 ≤ off → off ≤ 65535 → off ≤ s →
       (∀ i, i < m → src.getD (s + i) 0 = src.getD (s + i - off) 0) →
       -- The format's rules for the end of a block: a match starts at least 12 bytes before it, and the last 5 are literals.
       s + 12 ≤ src.length → s + m + 5 ≤ src.length →
-      Seqs src (enc ++ encSeq (piece src a (s - a)) off m) (s + m)
+      Seqs src k (enc ++ encSeq (piece src a (s - a)) off m) (s + m)
 
-/-- `block` is a valid block that stands for `src`: sequences, and what is left of `src` as literals. -/
-def Valid (src block : List Byte) : Prop := ∃ enc a, Seqs src enc a ∧ block = enc ++ encLast (src.drop a) 0
+/-- `block` is a valid block that stands for `src`, given `dict`: sequences, and what is left of `src` as literals. -/
+def Valid (dict src block : List Byte) : Prop :=
+  ∃ enc a, Seqs (dict ++ src) dict.length enc a ∧ block = enc ++ encLast ((dict ++ src).drop a) 0
 
 /-- `CompressBlockBound`. -/
 def bound (n : Nat) : Nat := n + n / 255 + 16

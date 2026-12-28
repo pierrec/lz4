@@ -37,10 +37,22 @@ func sized(table *[htSize]uint16, inUse *[htSize / 32]uint32) bool { return true
 //lean:def ∃ u, inUse = some u ∧ ∀ i : Nat, u.data[i]! = 0
 func unset(inUse *[htSize / 32]uint32) bool { return true }
 
+// In what follows, src[:dl] is the dictionary, if there is one, and the rest of src is what is compressed.
+
 // valid is that dst[:di] is sequences up to anchor.
 //
-//lean:def Lz4.Enc.Seqs (Bridge.bytes src) ((Bridge.bytes dst).take di.toInt.toNat) anchor.toInt.toNat ∧ di.toInt ≤ dst.data.size ∧ 0 ≤ anchor.toInt
-func valid(dst, src []byte, di, anchor int) bool { return true }
+//lean:def Lz4.Enc.Seqs (Bridge.bytes src) dl.toInt.toNat ((Bridge.bytes dst).take di.toInt.toNat) anchor.toInt.toNat ∧ di.toInt ≤ dst.data.size ∧ 0 ≤ anchor.toInt ∧ anchor.toInt ≤ src.data.size
+func valid(dst, src []byte, dl, di, anchor int) bool { return true }
+
+// shortFor is len(dst) < CompressBlockBound(len(src) - dl).
+//
+//lean:def dst.data.size < Lz4.Enc.bound (src.data.size - dl.toInt.toNat)
+func shortFor(dst, src []byte, dl int) bool { return true }
+
+// blockFor is that dst[:n] is a block that stands for src[dl:], given the dictionary.
+//
+//lean:def Lz4.Enc.Valid ((Bridge.bytes src).take dl.toInt.toNat) ((Bridge.bytes src).drop dl.toInt.toNat) ((Bridge.bytes dst).take n.toInt.toNat) ∧ n.toInt ≤ dst.data.size
+func blockFor(dst, src []byte, dl, n int) bool { return true }
 
 // bounded is that r is CompressBlockBound(n).
 //
@@ -49,8 +61,8 @@ func bounded(n, r int) bool { return true }
 
 // run is that dst[:di] is sequences up to anchor, and the start of the last one, with left still to add to the length of its literals.
 //
-//lean:def Bridge.Run (Bridge.bytes dst) (Bridge.bytes src) di.toInt anchor.toInt left.toInt
-func run(dst, src []byte, di, anchor, left int) bool { return true }
+//lean:def Bridge.Run (Bridge.bytes dst) (Bridge.bytes src) dl.toInt.toNat di.toInt anchor.toInt left.toInt
+func run(dst, src []byte, dl, di, anchor, left int) bool { return true }
 
 // cleared is that no entry of c.table is in use.
 //
@@ -63,10 +75,15 @@ func cleared(c *Compressor) bool { return true }
 func rest(sn, si, di int) int { return 0 }
 
 // sound is that t has positions of src before from, each in the entry for its hash: Tabs.Ok and Tabs.Hashed of
-// proofs/Lz4/Contract/HC.lean. There is no dictionary.
+// proofs/Lz4/Contract/HC.lean. The dictionary is src[:t.start].
 //
-//lean:def t ≠ none ∧ (t.getD default).start = 0 ∧ HcGo.Sound (Bridge.bytes src) (t.getD default).hashTable (t.getD default).chainTable start.toInt
+//lean:def t ≠ none ∧ (0 ≤ (t.getD default).start.toInt ∧ (t.getD default).start.toInt ≤ src.data.size) ∧ HcGo.Sound (Bridge.bytes src) (t.getD default).hashTable (t.getD default).chainTable (t.getD default).start.toInt start.toInt
 func sound[T hcPosition](t *hcTables[T], src []byte, start int) bool { return true }
+
+// keepsStart is that t.start is as it was.
+//
+//lean:def (t.getD default).start = (t0.getD default).start
+func keepsStart[T hcPosition](t, t0 *hcTables[T]) bool { return true }
 
 // asks is what the assembly asks for, with table entries of w bytes: Hc.Vars.Ok of proofs/Lz4/Contract/Go.lean.
 //
@@ -114,11 +131,25 @@ func isAfter(m, m1, r hcSeq) bool { return true }
 //lean:def (r.pos.toInt, r.mLen.toInt, r.offset.toInt) = (m.pos.toInt, min m.mLen.toInt (pos.toInt - m.pos.toInt), m.offset.toInt)
 func isUntil(m hcSeq, pos int32, r hcSeq) bool { return true }
 
-// todo is that dst[:di] is sequences up to anchor, where seqs[:i] end if they started from first, and seqs[i:] are matches in order
+// In what follows, dst0[:di0] is what encodeHC was to add to, and first where it was to start.
+
+// todo is that it has added sequences up to anchor, where seqs[:i] end if they started from first, and seqs[i:] are matches in order
 // from there on.
 //
-//lean:def HcGo.Todo (Bridge.bytes dst) (Bridge.bytes src) (seqs.data.toList.map fun s => (s.pos.toInt, s.mLen.toInt, s.offset.toInt)) di.toInt anchor.toInt i.toInt ∧ anchor.toInt = HcGo.End ((seqs.data.toList.map fun s => (s.pos.toInt, s.mLen.toInt, s.offset.toInt)).take i.toInt.toNat) first.toInt
-func todo(dst, src []byte, seqs []hcSeq, di, anchor, i, first int) bool { return true }
+//lean:def HcGo.Todo (Bridge.bytes dst) ((Bridge.bytes dst0).take di0.toInt.toNat) (Bridge.bytes src) first.toInt.toNat (seqs.data.toList.map fun s => (s.pos.toInt, s.mLen.toInt, s.offset.toInt)) di.toInt anchor.toInt i.toInt ∧ anchor.toInt = HcGo.End ((seqs.data.toList.map fun s => (s.pos.toInt, s.mLen.toInt, s.offset.toInt)).take i.toInt.toNat) first.toInt
+func todo(dst0 []byte, di0 int, dst, src []byte, seqs []hcSeq, di, anchor, i, first int) bool {
+	return true
+}
+
+// added is that it has added sequences up to anchor.
+//
+//lean:def HcGo.Done (Bridge.bytes dst) ((Bridge.bytes dst0).take di0.toInt.toNat) (Bridge.bytes src) first.toInt.toNat di.toInt anchor.toInt
+func added(dst0 []byte, di0, first int, dst, src []byte, di, anchor int) bool { return true }
+
+// tight is that dst has so little room after dst[:di] that what precedes it, and a block for src[anchor:], need not fit.
+//
+//lean:def HcGo.Tight (Bridge.bytes dst) (Bridge.bytes src) di.toInt.toNat anchor.toInt.toNat
+func tight(dst, src []byte, di, anchor int) bool { return true }
 
 // ends is that seqs end at last, or first if there are none.
 //
@@ -127,23 +158,35 @@ func ends(seqs []hcSeq, first, last int) bool { return true }
 
 // written is that dst[:di] is sequences up to anchor.
 //
-//lean:def HcGo.Done (Bridge.bytes dst) (Bridge.bytes src) di.toInt anchor.toInt
-func written(dst, src []byte, di, anchor int) bool { return true }
+//lean:def 0 ≤ di.toInt ∧ valid dst src dl di anchor
+func written(dst, src []byte, dl, di, anchor int) bool { return true }
 
-// litRun is that dst[:di] is sequences up to anchor, a token, and the start of the length of its literals, with l still to add.
+// litRun is that encodeHC has added sequences up to anchor, a token, and the start of the length of its literals, with l still to add.
 //
-//lean:def HcGo.LitRun (Bridge.bytes dst) (Bridge.bytes src) di.toInt anchor.toInt lLen.toInt mLen.toInt l.toInt
-func litRun(dst, src []byte, di, anchor, lLen, mLen, l int) bool { return true }
+//lean:def HcGo.LitRun (Bridge.bytes dst) ((Bridge.bytes dst0).take di0.toInt.toNat) (Bridge.bytes src) first.toInt.toNat di.toInt anchor.toInt lLen.toInt mLen.toInt l.toInt
+func litRun(dst0 []byte, di0, first int, dst, src []byte, di, anchor, lLen, mLen, l int) bool {
+	return true
+}
 
-// matchRun is that dst[:di] is sequences and all of the one for s but the end of its match length, with l still to add.
+// matchRun is that encodeHC has added sequences and all of the one for s but the end of its match length, with l still to add.
 //
-//lean:def HcGo.MatchRun (Bridge.bytes dst) (Bridge.bytes src) (s.pos.toInt, s.mLen.toInt, s.offset.toInt) di.toInt l.toInt
-func matchRun(dst, src []byte, s hcSeq, di, l int) bool { return true }
+//lean:def HcGo.MatchRun (Bridge.bytes dst) ((Bridge.bytes dst0).take di0.toInt.toNat) (Bridge.bytes src) first.toInt.toNat (s.pos.toInt, s.mLen.toInt, s.offset.toInt) di.toInt l.toInt
+func matchRun(dst0 []byte, di0, first int, dst, src []byte, s hcSeq, di, l int) bool { return true }
 
 // usable is that t can be used again once its hashTable is zeroed.
 //
 //lean:def t ≠ none ∧ HcGo.Ready (t.getD default).hashTable (t.getD default).chainTable (t.getD default).start.toInt true
 func usable[T hcPosition](t *hcTables[T]) bool { return true }
+
+// whole is that the arrays in t have the lengths of their types.
+//
+//lean:def t ≠ none ∧ (t.getD default).hashTable.data.size = 65536 ∧ (t.getD default).chainTable.data.size = 65536
+func whole[T hcPosition](t *hcTables[T]) bool { return true }
+
+// swept is that unset would leave only zeros in the hashTable of t, if there is no dictionary: placed from 0 on.
+//
+//lean:def (t.getD default).start.toInt = 0 → HcGo.Placed (Bridge.bytes src) (t.getD default).hashTable 0
+func swept[T hcPosition](t *hcTables[T], src []byte) bool { return true }
 
 // placed is that each entry in the hashTable of t is 0, or the position of 4 bytes of src from i on, and is where their hash puts it.
 //

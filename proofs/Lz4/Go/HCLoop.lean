@@ -32,15 +32,36 @@ theorem found_nums {low longest : Int64} (h : found src m low longest start) :
     Nums src m ∧ (HcGo.M (triple m)).One (bytes src) low.toInt.toNat longest.toInt.toNat start.toInt.toNat := ⟨nums h.1 h.2.ok, h.2⟩
 
 /-! ### Encoding one match or two -/
-theorem todo_one (w : written dst src di an) (h : Nums src m) (l : an.toInt ≤ m.pos.toInt) (hl : [m].length < 2 ^ 63) :
-    todo dst src (Slice.ofList [m] hl) di an 0 an := by
-  refine ⟨⟨w, Int.le_refl _, fun x hx => ?_, _, .cons (l := []) ?_ h.ok .nil⟩, rfl⟩
+variable {dl : Int64}
+/-- `encodeHC` has added nothing yet. -/
+theorem none_added (w : written dst src dl di an) : HcGo.Done (bytes dst) ((bytes dst).take di.toInt.toNat) (bytes src) an.toInt.toNat di.toInt an.toInt :=
+  ⟨w.1, w.2.2.2.1, by rw [bytes_len]; exact w.2.2.1, [], by simp, .nil⟩
+/-- What it added goes on from what was there. -/
+theorem written_added {di' : Int64} (w : written dst src dl di an) (h : added dst di an d' src di' an') : written d' src dl di' an' := by
+  obtain ⟨h0, h1, h2, e, h3, h4⟩ := h
+  rw [bytes_len] at h2
+  have w4 := w.2.2.2.2
+  have l := h4.le (by rw [bytes_len]; have := w.2.2.2.1; omega)
+  rw [bytes_len] at l
+  exact ⟨h0, by rw [h3]; exact w.2.1.append h4, h2, h1, by omega⟩
+/-- Where it has no room, there is none for a block. -/
+theorem tight_short (w : written dst src dl di an) (h : tight dst src di an) : shortFor dst src dl := by
+  have s := w.2.1.size; have g := w.2.1.ge
+  have := w.1; have := w.2.2.1; have := w.2.2.2.1; have := w.2.2.2.2
+  have h : 255 * (bytes dst).length ≤ 255 * di.toInt.toNat + 256 * ((bytes src).length - an.toInt.toNat) + 3571 := h
+  rw [bytes_len, bytes_len] at h
+  rw [List.length_take, bytes_len] at s
+  show dst.data.size < Lz4.Enc.bound (src.data.size - dl.toInt.toNat)
+  simp only [Lz4.Enc.bound]; omega
+theorem todo_one (w : written dst src dl di an) (h : Nums src m) (l : an.toInt ≤ m.pos.toInt) (hl : [m].length < 2 ^ 63) :
+    todo dst di dst src (Slice.ofList [m] hl) di an 0 an := by
+  refine ⟨⟨none_added w, Int.le_refl _, fun x hx => ?_, _, .cons (l := []) ?_ h.ok .nil⟩, rfl⟩
   · have : x = triple m := by simpa [Slice.ofList, triple] using hx
     rw [this]; exact h.pos
   · show an.toInt.toNat ≤ m.pos.toInt.toNat; omega
-theorem todo_two (w : written dst src di an) (h : Nums src u) (l : an.toInt ≤ u.pos.toInt) (h' : Nums src m) (l' : u.pos.toInt + u.mLen.toInt ≤ m.pos.toInt)
-    (hl : [u, m].length < 2 ^ 63) : todo dst src (Slice.ofList [u, m] hl) di an 0 an := by
-  refine ⟨⟨w, Int.le_refl _, fun x hx => ?_, _, .cons (l := [HcGo.M (triple m)]) ?_ h.ok (.cons (l := []) ?_ h'.ok .nil)⟩, rfl⟩
+theorem todo_two (w : written dst src dl di an) (h : Nums src u) (l : an.toInt ≤ u.pos.toInt) (h' : Nums src m) (l' : u.pos.toInt + u.mLen.toInt ≤ m.pos.toInt)
+    (hl : [u, m].length < 2 ^ 63) : todo dst di dst src (Slice.ofList [u, m] hl) di an 0 an := by
+  refine ⟨⟨none_added w, Int.le_refl _, fun x hx => ?_, _, .cons (l := [HcGo.M (triple m)]) ?_ h.ok (.cons (l := []) ?_ h'.ok .nil)⟩, rfl⟩
   · have : x = triple u ∨ x = triple m := by simpa [Slice.ofList, triple] using hx
     rcases this with e | e <;> rw [e]
     · exact h.pos
@@ -63,18 +84,18 @@ theorem firsts {b : Slice hcSeq} (n0 : 0 ≤ n.toInt) (nz : n.toInt ≤ seqs.dat
   have x := v k k1
   rw [show (0 : Int).toNat + k = k by omega, getElem!_pos b.data k k1, getElem!_pos seqs.data k (by omega)] at x
   rw [List.getElem_take, Array.getElem_toList, Array.getElem_toList, x]
-theorem todo_list {longest : Int64} {b : Slice hcSeq} (w : written dst src di an) (h : finds src seqs n an longest start) (n0 : 0 ≤ n.toInt) (nz : n.toInt ≤ seqs.data.size)
-    (hb : (b.data.size : Int) = n.toInt - (0 : Int64).toInt ∧ ∀ k : Nat, k < b.data.size → b.data[k]! = seqs.data[(0 : Int64).toInt.toNat + k]!) : todo dst src b di an 0 an := by
+theorem todo_list {longest : Int64} {b : Slice hcSeq} (w : written dst src dl di an) (h : finds src seqs n an longest start) (n0 : 0 ≤ n.toInt) (nz : n.toInt ≤ seqs.data.size)
+    (hb : (b.data.size : Int) = n.toInt - (0 : Int64).toInt ∧ ∀ k : Nat, k < b.data.size → b.data[k]! = seqs.data[(0 : Int64).toInt.toNat + k]!) : todo dst di dst src b di an 0 an := by
   obtain ⟨h1, e, h2, _⟩ := h
-  show HcGo.Todo _ _ _ _ _ _ ∧ _
+  show HcGo.Todo _ _ _ _ _ _ _ _ ∧ _
   rw [firsts n0 nz hb]
-  exact ⟨⟨w, Int.le_refl _, fun m hm => (h1 m hm).1, e, h2⟩, rfl⟩
-theorem ends_list {longest : Int64} {b : Slice hcSeq} (w : written dst src di an) (h : finds src seqs n an longest start) (z : (seqs.data.size : Int) = 64) (n0 : 0 ≤ n.toInt)
+  exact ⟨⟨none_added w, Int.le_refl _, fun m hm => (h1 m hm).1, e, h2⟩, rfl⟩
+theorem ends_list {longest : Int64} {b : Slice hcSeq} (w : written dst src dl di an) (h : finds src seqs n an longest start) (z : (seqs.data.size : Int) = 64) (n0 : 0 ≤ n.toInt)
     (nz : n.toInt ≤ seqs.data.size) (hn : ¬ n < 64) (h' : ends b an an')
     (hb : (b.data.size : Int) = n.toInt - (0 : Int64).toInt ∧ ∀ k : Nat, k < b.data.size → b.data[k]! = seqs.data[(0 : Int64).toInt.toNat + k]!) : start.toInt ≤ an'.toInt := by
   have F := firsts n0 nz hb
   obtain ⟨h1, e, h2, h3⟩ := h
-  have E := HcGo.End.of w.2.1 (fun m hm => (h1 m hm).1) h2
+  have E := HcGo.End.of w.2.2.2.1 (fun m hm => (h1 m hm).1) h2
   have hn := mt lt64.2 hn
   have c64 : (64 : Int64).toInt = 64 := rfl
   have h3 := h3 (by rw [List.length_take, List.length_map, Array.length_toList]; omega)
@@ -344,7 +365,7 @@ elab "mp_all" : tactic => withMainContext do
       let (_, g') ← (← g.assert (← mkFreshUserName `hmp) b (mkApp (mkFVar d.fvarId) (mkFVar h))).intro1
       return [g']
 open Bridge (bytes bytes_len)
-variable {src dst d' : Slice UInt8} {m0 m1 m2 m3 m u : hcSeq} {seqs a b c r : Slice hcSeq} {start start' an an' di sn e n : Int64}
+variable {src dst d' : Slice UInt8} {m0 m1 m2 m3 m u : hcSeq} {seqs a b c r : Slice hcSeq} {dl start start' an an' di sn e n : Int64}
 theorem i0 : (0 : Int64).toInt = 0 := rfl
 theorem i1 : (1 : Int64).toInt = 1 := rfl
 theorem i2 : (2 : Int64).toInt = 2 := rfl
@@ -354,13 +375,13 @@ theorem i64 : (64 : Int64).toInt = 64 := rfl
 theorem z32 {x : Int32} : (x = 0) = (x.toInt = 0) := propext ⟨fun h => by rw [h]; rfl, fun h => Int32.toInt_inj.1 h⟩
 theorem e12 : ((1 : Int64) = 2) = False := by simp
 theorem e21 : ((2 : Int64) = 1) = False := by simp
-theorem written0 : written dst src 0 0 := ⟨Int.le_refl _, Int.le_refl _, Int.natCast_nonneg _, .nil⟩
+theorem written0 (h : 0 ≤ dl.toInt ∧ dl.toInt ≤ src.data.size) : written dst src dl 0 dl := ⟨Int.le_refl _, valid_start h.1 h.2⟩
 theorem ends_at (h : n.toInt = m.pos.toInt + m.mLen.toInt) (N : Nums src m) :
     (n - 2).toInt = m.pos.toInt + m.mLen.toInt - 2 ∧ (n - 3).toInt = m.pos.toInt + m.mLen.toInt - 3 := by
   have := N.p; have := N.l
   exact ⟨h ▸ sub_small i2 (by decide) (by omega), h ▸ sub_small i3 (by decide) (by omega)⟩
 theorem Nums.all (N : Nums src m) : 0 ≤ m.pos.toInt ∧ 4 ≤ m.mLen.toInt ∧ m.pos.toInt + m.mLen.toInt + 5 ≤ src.data.size := ⟨N.p, N.l, N.z⟩
-theorem written_an (w : written dst src di an) : 0 ≤ an.toInt := w.2.1
+theorem written_an (w : written dst src dl di an) : 0 ≤ an.toInt ∧ an.toInt ≤ src.data.size := w.2.2.2
 
 /-- `seqs` after a call that wrote all of it. -/
 theorem same_spliced (hb : (b.data.size : Int) = r.data.size) (hr : (r.data.size : Int) = a.data.size - 0) (h3 : c.data.size = a.data.size)
@@ -372,9 +393,9 @@ theorem same_spliced (hb : (b.data.size : Int) = r.data.size) (hr : (r.data.size
     rw [ite_eq_left (by omega), getElem!_pos c.data k k1] at x
     rw [x, show k - (0 : Int).toNat = k by omega, getElem!_pos b.data k k2]
   cases c; cases b; cases E; rfl
-theorem todo_list' {longest : Int64} {b : Slice hcSeq} (w : written dst src di an) (h : finds src seqs n an longest start) (n0 : 0 ≤ n.toInt) (nz : n.toInt ≤ seqs.data.size)
-    (z : (b.data.size : Int) = n.toInt - 0) (v : ∀ k : Nat, k < b.data.size → b.data[k]! = seqs.data[(0 : Int).toNat + k]!) : todo dst src b di an 0 an := todo_list w h n0 nz ⟨z, v⟩
-theorem ends_list' {longest : Int64} {b : Slice hcSeq} (w : written dst src di an) (h : finds src seqs n an longest start) (z : (seqs.data.size : Int) = 64) (n0 : 0 ≤ n.toInt)
+theorem todo_list' {longest : Int64} {b : Slice hcSeq} (w : written dst src dl di an) (h : finds src seqs n an longest start) (n0 : 0 ≤ n.toInt) (nz : n.toInt ≤ seqs.data.size)
+    (z : (b.data.size : Int) = n.toInt - 0) (v : ∀ k : Nat, k < b.data.size → b.data[k]! = seqs.data[(0 : Int).toNat + k]!) : todo dst di dst src b di an 0 an := todo_list w h n0 nz ⟨z, v⟩
+theorem ends_list' {longest : Int64} {b : Slice hcSeq} (w : written dst src dl di an) (h : finds src seqs n an longest start) (z : (seqs.data.size : Int) = 64) (n0 : 0 ≤ n.toInt)
     (nz : n.toInt ≤ seqs.data.size) (hn : ¬ n.toInt < 64) (h' : ends b an an') (zb : (b.data.size : Int) = n.toInt - 0)
     (v : ∀ k : Nat, k < b.data.size → b.data[k]! = seqs.data[(0 : Int).toNat + k]!) : start.toInt ≤ an'.toInt :=
   ends_list w h z n0 nz (mt lt64.1 hn) h' ⟨zb, v⟩
@@ -382,24 +403,22 @@ theorem ends_list' {longest : Int64} {b : Slice hcSeq} (w : written dst src di a
 /-! ### The last literals -/
 section
 variable {d d0 dst a src : Slice UInt8} {n an r left i : Int64}
-theorem written_valid (w : written d src n an) : valid d src n an ∧ 0 ≤ n.toInt := ⟨⟨w.2.2.2, by have := w.2.2.1; rwa [bytes_len] at this, w.2.1⟩, w.1⟩
 theorem room' (h : n.toInt < d.data.size) : ¬ d.len ≤ n := fun c => by have := le64.1 c; rw [len64] at this; omega
-theorem sub_zero64 (x : Int64) : x - 0 = x := by simp
-theorem short_cap' (p : bounded src.len r) (h : d0.len < r) (e : (d.data.size : Int) = d0.data.size) : short d src :=
-  short_cap p (q := true) (by simp [h]) e
-theorem short_cap0 (p : bounded (src.len - 0) r) (h : (d0.data.size : Int) < r.toInt) (e : (d.data.size : Int) = d0.data.size) : short d src :=
-  short_cap' (by simpa using p) (lt64.2 (by rw [len64]; exact h)) e
-theorem zero_of {d src : Slice UInt8} (_p : bounded (src.len - 0) r) : valid d src 0 0 := valid_zero
+theorem short_capFor (p : bounded (src.len - dl) r) (h : (d0.data.size : Int) < r.toInt) (e : (d.data.size : Int) = d0.data.size) (l : 0 ≤ dl.toInt ∧ dl.toInt ≤ src.data.size) :
+    shortFor d src dl := by
+  have p : r.toInt = Lz4.Enc.bound (src.len - dl).toInt.toNat := p
+  have L := src.len.toInt_lt
+  rw [len64] at L
+  rw [sub64 (by rw [len64]; omega) (by rw [len64]; omega), len64, show ((src.data.size : Int) - dl.toInt).toNat = src.data.size - dl.toInt.toNat by omega] at p
+  show d.data.size < _; omega
 end
 section
 variable {T : Type} [Inhabited T] [DecidableEq T] [GoInteger T] {t : hcTables T} {src : Slice UInt8} {a : Int64}
-theorem start_of (h : sound (some t) src a) : t.start = 0 := h.2.1
-theorem usable_lost {h c : Slice T} (s : sound (some t) src a) (e : h.data.size = t.hashTable.data.size) (e' : c.data.size = t.chainTable.data.size) :
-    usable (some { hashTable := h, chainTable := c, start := t.start }) :=
-  ⟨by simp, e.trans s.2.2.1, e'.trans s.2.2.2.1, by show t.start.toInt = 0; rw [show t.start = 0 from s.2.1]; rfl, nofun⟩
-theorem sound_usable {t : Option (hcTables T)} (h : sound t src a) : usable t :=
-  ⟨h.1, h.2.2.1, h.2.2.2.1, by show ((t.getD default).start).toInt = 0; rw [h.2.1]; rfl, nofun⟩
-theorem sound_placed {t : Option (hcTables T)} (h : sound t src a) (l : a.toInt = 0 ∨ a.toInt + 3 ≤ src.data.size) : placed t src 0 :=
-  h.2.2.placed (by rw [Bridge.bytes_len]; exact l)
+theorem start_of {t : Option (hcTables T)} (h : sound t src a) : 0 ≤ (t.getD default).start.toInt ∧ (t.getD default).start.toInt ≤ src.data.size := h.2.1
+theorem whole_lost {h c : Slice T} {k : Int64} (s : sound (some t) src a) (e : h.data.size = t.hashTable.data.size) (e' : c.data.size = t.chainTable.data.size) :
+    whole (some { hashTable := h, chainTable := c, start := k }) := ⟨by simp, e.trans s.2.2.1, e'.trans s.2.2.2.1⟩
+theorem sound_whole {t : Option (hcTables T)} (h : sound t src a) : whole t := ⟨h.1, h.2.2.1, h.2.2.2.1⟩
+theorem sound_swept {t : Option (hcTables T)} (h : sound t src a) (l : a.toInt = (t.getD default).start.toInt ∨ a.toInt + 3 ≤ src.data.size) : swept t src := fun e => by
+  have h := h.2.2; rw [e] at h l; exact h.placed (by rw [Bridge.bytes_len]; exact l)
 end
 end internal.lz4block

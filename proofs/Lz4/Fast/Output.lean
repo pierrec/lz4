@@ -10,7 +10,7 @@ variable {arch : Arch} {W : World} {src : List Byte} {M : Nat → Byte} {Q : St 
 /-- `out` is written and `rest` is still to come. `F` stands for the first `E` bytes of `src`. -/
 structure Out (arch : Arch) (W : World) (src : List Byte) (M : Nat → Byte) (F : List Byte) (E d : Nat) (out rest : List Byte) (s : St) : Prop where
   f : Fix arch W src M s
-  seqs : Enc.Seqs src F E
+  seqs : Enc.Seqs src 0 F E
   off : s.off = d
   si : s.si = E
   r10 : s.r10 = W.dlo + out.length

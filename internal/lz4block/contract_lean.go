@@ -33,7 +33,7 @@ func short(dst, src []byte) bool { return true }
 
 // block is that dst[:n] is a block that stands for src: Valid of proofs/Lz4/TCB/Encode.lean.
 //
-//lean:def Lz4.Enc.Valid (Bridge.bytes src) ((Bridge.bytes dst).take n.toInt.toNat) ∧ n.toInt ≤ dst.data.size
+//lean:def Lz4.Enc.Valid [] (Bridge.bytes src) ((Bridge.bytes dst).take n.toInt.toNat) ∧ n.toInt ≤ dst.data.size
 func block(dst, src []byte, n int) bool { return true }
 
 // ready is that the arrays in c have the lengths of their types.

@@ -15,7 +15,7 @@ theorem search (c : Ctx W src M) (n : Nat) : ∀ enc a s, Srch arch W src enc M 
 /-- What a call is given: `enc` is `dst[:di]`. -/
 structure Pre (W : World) (src enc : List Byte) (M : Nat → Byte) (s : St) : Prop where
   c : Ctx W src M
-  seqs : Enc.Seqs src enc W.anc
+  seqs : Enc.Seqs src 0 enc W.anc
   di : W.di = enc.length
   fits : W.dlo + enc.length ≤ W.dhi
   bytes : ∀ i, i < enc.length → M (W.dlo + i) = enc.getD i 0

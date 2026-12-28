@@ -36,16 +36,23 @@ for comments, and the functions that they name are in `contract_lean.go` and `pr
 
 ## Where the proofs stop
 
-They are about blocks, not frames, which are what an `.lz4` file has.
+What is proved of the code is about blocks, not frames, which are what an `.lz4` file has. Frames have a definition here, but nothing is
+proved yet of the Go code that reads or writes them.
 
 **A block has one reading.** `Lz4/TCB` states the block format twice: as a function that decodes a block, `Block.decode`, and as a relation
 between a block and what it can be read as, `Fmt.Block`. `Lz4/Format.lean` proves that no block can be read in two ways with the same
 dictionary, `Fmt.Block.unique`, and that `Block.decode` gives the one reading if there is room for it, `Fmt.valid_accepted`. So
 `UncompressBlock` returns that reading, and `src` is the only reading of what the two `CompressBlock`s return.
 
-**Nothing is proved about a frame**, not even that it has one reading, because nothing here says what a frame is: its header, block sizes,
-uncompressed blocks, end mark, checksums, content size, dictionary ID, and skippable and legacy frames. A linked block is proved only as a
-block whose dictionary is the output before it. That `Reader` passes the right output is not proved.
+**A file has one reading.** `Lz4/TCB/Frame.lean` says what an `.lz4` file is, `Fmt.File`: frames with their header, linked or independent
+blocks, uncompressed blocks, end mark, content size and checksums, and skippable and legacy frames, one after another. `Lz4/Frame.lean`
+proves that no file can be read in two ways with the same dictionary, `Fmt.File.unique`. A frame can have an ID for its dictionary, but the
+format does not say which one that is, so two decoders with other dictionaries may read other data. The checksums are xxHash-32, also
+defined there.
+
+**Nothing is proved of `Reader`, `Writer` or `internal/lz4stream`.** A bug there could write a file that decodes to other data or not at all,
+or read one wrong. A linked block is proved only as a block whose dictionary is the output before it, and not that `Reader` passes the
+right output. Content and block checksums, where a file has them, would show most such mistakes in what is read.
 
 Also not covered: dictionaries in the compressors, the pure-Go codec that other systems and build tags use, `CompressorCCompat` and
 `CompressorCCompatHC`, the package's functions around these, xxHash, the 32-bit arm decoder, the time that anything takes, Go's assembler
@@ -73,6 +80,7 @@ how they read by mistake: with a coercion or another instance, a `notation` or `
 | File | What it says |
 |---|---|
 | `Block.lean` | What a block decodes to. |
+| `Frame.lean` | What an `.lz4` file can be read as, `Fmt.File`, and xxHash-32. |
 | `Encode.lean` | What a block can be read as, `Fmt.Block`, and what block a compressor may write, `Enc.Valid`. `Enc.Valid.decode` proves that the latter decodes to `src`, so `Enc.Valid` needs reading only for the format's rules about the end of a block. |
 | `Asm.lean` | That a Go call of an assembly function is a run of its machine code, with Go's values where the code looks for them: `decodeBlock.IsAsm`, `compressBlockChunk.IsAsm`, `hcNext16.IsAsm` and `hcNext32.IsAsm`. |
 | `Vars.lean`, `Go.lean`, `Seq.lean` | What Go's values are, as lists and numbers. |
@@ -136,7 +144,7 @@ Garbage's machine. So nothing about the small machine has to be trusted.
 | Part of `Lz4/` | About |
 |---|---|
 | `TCB` | What has to be trusted, as above |
-| `Format` | Proofs that a block has one reading, and that `TCB/Block.lean` and `TCB/Encode.lean` agree on it |
+| `Format`, `Frame` | Proofs that a block and a file have one reading, and that `TCB/Block.lean` and `TCB/Encode.lean` agree on it |
 | `Contract` | What the proofs about the assembly promise those about the Go code, in memory and in Go's terms |
 | `Go` | The proofs about the Go code, and those that join the two |
 | `Machine`, `Memory`, `Link` | The small machine, how memory holds its state, and how a proof on it becomes one on another machine |

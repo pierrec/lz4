@@ -1,6 +1,7 @@
 import Lz4.Go.Block
 import Lz4.Go.HCBlock
 import Lz4.Go.Contracts
+import Lz4.Frame
 /-! What the proofs prove, in full, for check.py. Lean compares each statement here with what the theorem states, so nothing can change
 the one without the other. This file has `open` and no `namespace`, so that a name which a proof file defines again is ambiguous here: in a
 `namespace`, Lean would take the new one for both. -/
@@ -149,14 +150,30 @@ proved Enc.Valid.decode : ∀ dict src block, Enc.Valid dict src block → ∀ c
 proved Enc.Valid.longer : ∀ dict src block, Enc.Valid dict src block → ∀ before, Enc.Valid (before ++ dict) src block
 
 /-! ### The format
-A block has one reading, and it is what `Block.decode` gives. This is about blocks: no file here says what a frame is. -/
+A block has one reading, and it is what `Block.decode` gives. A file has one too. Nothing here says that the Go code reads or writes a file. -/
 proved Fmt.Block.unique : ∀ dict block o1 o2, Fmt.Block dict block o1 → Fmt.Block dict block o2 → o1 = o2
 proved Fmt.valid_accepted : ∀ dict cap block out, Fmt.Block dict block out → out.length ≤ cap → Block.decode dict cap block = some out
+proved Fmt.File.unique : ∀ dict file o1 o2, Fmt.File dict file o1 → Fmt.File dict file o2 → o1 = o2
+-- There are such files. lz4's own library reads the first frame of this one as the same 15 bytes.
+proved Fmt.File.example : Fmt.File [9] [
+    0x04, 0x22, 0x4D, 0x18, 0x5C, 0x40, 15, 0, 0, 0, 0, 0, 0, 0, 0x7B,
+    3, 0, 0, 0x80, 97, 98, 99, 0xFF, 0x53, 0xD1, 0x32,
+    9, 0, 0, 0, 0x03, 3, 0, 0x50, 100, 101, 102, 103, 104, 0x1F, 0x7F, 0x71, 0x52,
+    0, 0, 0, 0, 0x47, 0xC0, 0xBD, 0x2E,
+    0x53, 0x2A, 0x4D, 0x18, 2, 0, 0, 0, 1, 2,
+    0x02, 0x21, 0x4C, 0x18, 4, 0, 0, 0, 0x30, 97, 98, 99]
+    [97, 98, 99, 97, 98, 99, 97, 98, 99, 97, 100, 101, 102, 103, 104, 97, 98, 99]
+-- This one has the two things in legacy frames that the format does not have and `Fmt.File` allows. Go's `Reader` reads it so.
+proved Fmt.File.legacy_example : Fmt.File [] [0x02, 0x21, 0x4C, 0x18, 4, 0, 0, 0, 0x30, 97, 98, 99, 2, 0, 0, 0x80, 100, 101, 5, 0, 0, 0]
+  [97, 98, 99, 100, 101]
+-- xxHash-32 of "abc", and of 26 bytes, which has a stripe of 16.
+example : Fmt.xxh32 [97, 98, 99] = 0x32D153FF := by decide
+example : Fmt.xxh32 ((List.range 26).map fun i => .ofNat 8 (97 + i)) = 0x63A14D5F := by decide +kernel
 
 /-! ### What has to be trusted -/
 -- check.py compares the listings, which are the names after `but for`, with the machine code.
 trusted decodeBlock.IsAsm, compressBlockChunk.IsAsm, hcNext16.IsAsm, hcNext32.IsAsm, UncompressBlock.spec, Compressor.CompressBlock.spec,
-  CompressorHC.CompressBlock.spec, Enc.Valid, Block.decode, Fmt.Block, Call.Keeps
+  CompressorHC.CompressBlock.spec, Enc.Valid, Block.decode, Fmt.Block, Fmt.File, Call.Keeps
   but for AMD64.Decode.vcode, ARM64.Decode.vcode, Decode.Lab, AMD64.Fast.vcode, ARM64.Fast.vcode, Fast.Lab,
     AMD64.HC.vcode16, AMD64.HC.vcode32, ARM64.HC.vcode16, ARM64.HC.vcode32, HC.Lab
 -- No `spec` says that a call leaves all other memory as it was, so this is that the first theorems do.

@@ -266,7 +266,7 @@ end
 trusted Upstream.list, Upstream.anyEnd, decodeBlock.IsAsm, compressBlockChunk.IsAsm, hcNext16.IsAsm, hcNext32.IsAsm, UncompressBlock.spec, Compressor.CompressBlock.spec,
   CompressorHC.CompressBlock.spec, Compressor.CompressBlockWithDict.spec, CompressorHC.CompressBlockWithDict.spec, DictCompressor.CompressBlock.spec,
   Enc.Valid, Block.decode, Fmt.Block, Fmt.File, Fmt.Clear, Bridge.bytes, internal.lz4stream.Reads, internal.lz4stream.Writes, Call.Keeps, XXH32.Zero.At, XXH32.Zero.Done, XXH32.Update.At, XXH32.Update.Done, internal.xxh32.update.IsAsm,
-  internal.xxh32.ChecksumZero.IsAsm, internal.xxh32.ChecksumZero.spec, internal.xxh32.checksumZeroGo.spec,
+  internal.xxh32.ChecksumZero.IsAsm, internal.xxh32.ChecksumZero.spec, internal.xxh32.checksumZeroGo.spec, internal.xxh32.update.spec, internal.xxh32.updateGo.spec,
   internal.xxh32.XXHZero.Reset.spec, internal.xxh32.XXHZero.Write.spec, internal.xxh32.XXHZero.Sum32.spec, internal.xxh32.XXHZero.Sum.spec,
   internal.xxh32.fresh, AMD64.XXH32.cpu, AMD64.XXH32.call, ARM64.XXH32.cpu, ARM64.XXH32.call
   but for AMD64.Decode.vcode, ARM64.Decode.vcode, Decode.Lab, AMD64.Fast.vcode, ARM64.Fast.vcode, Fast.Lab,

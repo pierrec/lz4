@@ -65,12 +65,28 @@ with tempfile.TemporaryDirectory() as T:
 for m,s in zip(MODELS,models['amd64']): os.makedirs('.lake/model/'+os.path.dirname(m),exist_ok=True); open('.lake/model/'+m,'w').write(s)
 print('model: up to date with the Go code')
 # go2lean read the files that Linux builds with the tag lean. Without it, every system must build the same, but for the two *_lean.go.
-def files(goos,arch,cgo,*tags): return subprocess.run(['go','list',*tags,'-f','{{.ImportPath}}: {{.GoFiles}} {{.CgoFiles}} {{.SFiles}}',*('./'+os.path.dirname(m) for m in MODELS)],
+PKGS=['./'+os.path.dirname(m) for m in MODELS]
+def files(goos,arch,cgo,*tags,pkgs=PKGS): return subprocess.run(['go','list',*tags,'-f','{{.ImportPath}}: {{.GoFiles}} {{.CgoFiles}} {{.SFiles}}',*pkgs],
     cwd='..',env=dict(os.environ,GOOS=goos,GOARCH=arch,CGO_ENABLED=cgo,GOFLAGS=''),check=True,capture_output=True,text=True).stdout
-systems=re.findall(r'^(\w+)/(amd64|arm64)$',subprocess.run(['go','tool','dist','list'],check=True,capture_output=True,text=True).stdout,re.M)
+DIST=subprocess.run(['go','tool','dist','list'],check=True,capture_output=True,text=True).stdout
+systems=re.findall(r'^(\w+)/(amd64|arm64)$',DIST,re.M)
 for goos,arch in systems:
     model,built=re.sub(r' (contract|proof)_lean\.go|\b(contract|proof)_lean\.go ','',files('linux',arch,'0','-tags=lean')),files(goos,arch,'1')
     if model!=built: die(f'the model is not of the files that {goos}/{arch} builds. It is of\n{model}and not of\n{built}')
+# Where xxh32 has no assembly, it is the model's Go code, and a file that only calls it.
+CALLS='''package xxh32
+
+func ChecksumZero(input []byte) uint32 { return checksumZeroGo(input) }
+
+func update(v *[4]uint32, buf *[16]byte, input []byte) {
+	updateGo(v, buf, input)
+}
+'''
+if re.sub(r'^//(?:go:build)? .*\n+','',open('../internal/xxh32/xxh32zero_other.go').read(),flags=re.M)!=CALLS: die('internal/xxh32/xxh32zero_other.go does more than call the functions that are proved')
+without=[(goos,arch,t) for goos,arch in re.findall(r'^(\w+)/(\w+)$',DIST,re.M) for t in ['noasm','purego']+['']*(arch not in('amd64','arm64','arm'))]
+with concurrent.futures.ThreadPoolExecutor(8) as ex:
+    for b,built in zip(without,ex.map(lambda b:files(*b[:2],'0','-tags='+b[2],pkgs=['./internal/xxh32']),without)):
+        if not built.endswith(': [xxh32zero.go xxh32zero_other.go] [] []\n'): die('the proofs of xxh32 are not about the files that this system and tag build:',*b,built)
 # Other tags choose files too, and no build above sets them: a level of a CPU, as amd64.v3, a version of Go, or race. So a file may use only
 # these. The README says which of them the proofs do not cover.
 TAGS={'amd64','arm64','arm','gc','noasm','nounsafe','purego','lz4contract','lean','ignore'}

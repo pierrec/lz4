@@ -5,8 +5,8 @@
 
 package xxh32
 
-// These name what the methods of XXHZero promise and ask for, so they have to be trusted. Only go2lean, which reads the package with the
-// tag lean, sees this file and proof_lean.go, which has what the proofs alone need.
+// These name what the functions here, and the methods of XXHZero, promise and ask for, so they have to be trusted. Only go2lean, which reads
+// the package with the tag lean, sees this file and proof_lean.go, which has what the proofs alone need.
 
 // holds is that xxh has taken in data, and nothing else: Holds of proofs/Lz4/TCB/Hash.lean.
 //
@@ -50,3 +50,13 @@ func sized(xxh *XXHZero) bool { return true }
 //
 //lean:def sum.toNat = Fmt.xxh32 (Bridge.bytes input)
 func checks(input []byte, sum uint32) bool { return true }
+
+// arrays is that v is not nil, and that v and buf have the lengths of their types.
+//
+//lean:def v ≠ none ∧ (v.getD default).data.size = 4 ∧ ∀ b, buf = some b → b.data.size = 16
+func arrays(v *[4]uint32, buf *[16]byte) bool { return true }
+
+// updated is that v is v0 after all whole stripes of buf, if it is not nil, and then input.
+//
+//lean:def v ≠ none ∧ (v.getD default).data.size = 4 ∧ Fmt.XXH32.lanesOf ((v.getD default).data.toList.map (·.toBitVec)) = (Fmt.XXH32.stripes (buf.elim [] Bridge.bytes ++ Bridge.bytes input).length (Fmt.XXH32.lanesOf ((v0.getD default).data.toList.map (·.toBitVec))) (buf.elim [] Bridge.bytes ++ Bridge.bytes input)).1
+func updated(v0 *[4]uint32, buf *[16]byte, input []byte, v *[4]uint32) bool { return true }

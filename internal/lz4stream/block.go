@@ -217,7 +217,7 @@ func (b *Blocks) initR(f *Frame, num int, src io.Reader, dict []byte) (chan Buff
 		var err error
 		for r.error() == nil {
 			block := NewFrameDataBlock(f)
-			_, err = block.Read(f, src, 0)
+			err = block.Read(f, src)
 			if err != nil {
 				block.Close(f)
 				break
@@ -320,7 +320,7 @@ func (b *Blocks) initLinkedR(f *Frame, src io.Reader, dict []byte) chan Buffer {
 		defer func() { out.release() }()
 		end := copy(out.data, dict)
 		for r.error() == nil {
-			if _, err := block.Read(f, src, 0); err != nil {
+			if err := block.Read(f, src); err != nil {
 				r.fail(err)
 				return
 			}
@@ -466,68 +466,55 @@ func (b *FrameDataBlock) Write(f *Frame, dst io.Writer) error {
 	return err
 }
 
-// Read updates b with the next block data, size and checksum if available.
-func (b *FrameDataBlock) Read(f *Frame, src io.Reader, cum uint32) (uint32, error) {
-	x, err := f.readUint32(src)
-	if err != nil {
-		if f.isLegacy() {
-			// Legacy frames have no end mark: they end with the source.
-			return 0, err
+// Read updates b with the next block data, size and checksum if available. It
+// returns ErrEndOfStream at the end of the frame, or io.EOF for a legacy frame
+// that ends with the source.
+func (b *FrameDataBlock) Read(f *Frame, src io.Reader) error {
+	for {
+		x, err := f.readUint32(src)
+		if err != nil {
+			return err
 		}
-		return 0, unexpectedEOF(err)
-	}
-	var read int // bytes of block data already read
-	if f.isLegacy() {
-		switch {
-		case x == frameMagicLegacy:
-			// Concatenated legacy frame.
-			return b.Read(f, src, cum)
-		case x == cum:
-			// Only works in non concurrent mode, for concurrent mode
-			// it is handled separately.
-			// Linux kernel format appends the total uncompressed size at
-			// the end. A block whose compressed size happens to be the
-			// same is told apart by having data after it.
-			if _, err := io.ReadFull(src, f.buf[:1]); err == io.EOF {
-				return 0, lz4errors.ErrEndOfStream
-			} else if err != nil {
-				return x, err
-			}
-			read = 1
-		case x == frameMagic || x>>4 == frameSkipMagic>>4:
-			// The magic number of another frame also ends a legacy frame.
-			f.Next = x
-			return 0, lz4errors.ErrEndOfStream
+		if err := f.block(x); err != nil {
+			return err
 		}
-	} else if x == 0 {
-		// Marker for end of stream.
-		return 0, lz4errors.ErrEndOfStream
+		if f.next != atBlock {
+			break
+		}
 	}
-	b.Size = DataBlockSize(x)
-
-	size, most := b.Size.size(), f.BlockSizeIndex().Size()
-	if f.isLegacy() {
-		most = lz4block.CompressBlockBound(most)
+	read := 0 // bytes of block data already read
+	if f.next == atPeek {
+		var err error
+		if read, err = io.ReadFull(src, f.buf[:1]); err != nil && err != io.EOF {
+			return err
+		}
+		if err := f.peek(read > 0); err != nil {
+			return err
+		}
 	}
-	if size > most || size < read {
-		return x, lz4errors.ErrOptionInvalidBlockSize
+	if f.next != atData {
+		return lz4errors.ErrEndOfStream
 	}
-	b.grow(f, size)
-	b.data = b.data[:size]
+	b.Size = f.word
+	n := f.length
+	if n > cap(b.data) {
+		b.grow(f, n)
+	}
+	b.data = b.data[:n]
 	if read > 0 {
 		b.data[0] = f.buf[0]
 	}
 	if _, err := io.ReadFull(src, b.data[read:]); err != nil {
-		return x, unexpectedEOF(err)
+		return unexpectedEOF(err)
 	}
 	if f.Descriptor.Flags.BlockChecksum() {
-		sum, err := f.readUint32(src)
-		if err != nil {
-			return 0, unexpectedEOF(err)
+		var err error
+		if b.Checksum, err = f.readUint32(src); err != nil {
+			return err
 		}
-		b.Checksum = sum
 	}
-	return x, nil
+	f.dataRead()
+	return nil
 }
 
 // MaxLen returns a bound on what the block that b has read decodes to, which is
@@ -576,12 +563,4 @@ func (b *FrameDataBlock) Uncompress(f *Frame, dst, dict []byte, sum bool) ([]byt
 		f.size += uint64(len(dst))
 	}
 	return dst, nil
-}
-
-func (f *Frame) readUint32(r io.Reader) (x uint32, err error) {
-	if _, err = io.ReadFull(r, f.buf[:4]); err != nil {
-		return
-	}
-	x = binary.LittleEndian.Uint32(f.buf[:4])
-	return
 }

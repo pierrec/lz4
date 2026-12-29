@@ -26,10 +26,11 @@ func TestFrameDescriptor(t *testing.T) {
 		t.Run(label, func(t *testing.T) {
 			r := strings.NewReader(tc.flags)
 			f := NewFrame()
-			var fd FrameDescriptor
-			if err := fd.initR(f, r); err != nil {
+			f.next = atDescriptor
+			if err := f.ParseHeaders(r); err != nil {
 				t.Fatal(err)
 			}
+			fd := f.Descriptor
 
 			if got, want := fd.Flags.BlockChecksum(), tc.bsum; got != want {
 				t.Fatalf("got %v; want %v\n", got, want)
@@ -96,7 +97,7 @@ func TestFrameDataBlock(t *testing.T) {
 			f := NewFrame()
 			f.Descriptor.Flags.BlockSizeIndexSet(lz4block.Index(size))
 			if size == lz4block.Block8Mb {
-				f.Magic = frameMagicLegacy
+				f.legacy = true
 				f.Descriptor.Flags = 0
 			}
 
@@ -106,7 +107,10 @@ func TestFrameDataBlock(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if _, err := block.Read(f, zbuf, 0); err != nil {
+			f.next = atBlock
+			f.size = 1 // not that of a kernel image
+			f.most = lz4block.CompressBlockBound(int(size))
+			if err := block.Read(f, zbuf); err != nil {
 				t.Fatal(err)
 			}
 			buf := make([]byte, block.MaxLen(f))

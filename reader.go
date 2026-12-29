@@ -42,7 +42,6 @@ type Reader struct {
 	end, left  int                   // where that block ends in buf.Data, and how much before it is unread
 	reads      chan lz4stream.Buffer // pending data
 	handler    func(int)
-	cum        uint32
 	dictID     uint32 // from DictionaryIDOption, or 0
 	dict       []byte // what the next linked block can refer to; see slideWindow
 	presetDict []byte // at most winSize bytes, never modified
@@ -114,7 +113,6 @@ func (r *Reader) init() error {
 		return err
 	}
 	r.reads = data
-	r.cum = 0
 	switch {
 	case r.frameNum > 1:
 	case linked && size.HasLinked():
@@ -173,11 +171,8 @@ func (r *Reader) Read(buf []byte) (n int, err error) {
 					return
 				}
 
-				// Check for a new stream, keeping its magic number if a
-				// legacy frame read it.
-				next := r.frame.Next
-				r.Reset(r.src)
-				r.frame.Next = next
+				// Check for a new stream.
+				r.nextFrame()
 				if err = r.init(); r.state.next(err) {
 					return
 				}
@@ -211,7 +206,7 @@ func (r *Reader) Read(buf []byte) (n int, err error) {
 //   - else, the uncompressed data is what r.unread returns, and 0 is returned
 func (r *Reader) read(buf []byte) (int, error) {
 	block := r.frame.Blocks.Block
-	_, err := block.Read(r.frame, r.src, r.cum)
+	err := block.Read(r.frame, r.src)
 	if err != nil {
 		return 0, err
 	}
@@ -245,7 +240,6 @@ func (r *Reader) read(buf []byte) (int, error) {
 	if linked {
 		r.dict = slideWindow(r.dict, dst)
 	}
-	r.cum += uint32(len(dst))
 	if direct {
 		return len(dst), nil
 	}
@@ -334,6 +328,14 @@ func (r *Reader) Reset(reader io.Reader) {
 	r.reads = nil
 }
 
+// nextFrame is Reset for the next frame of the same source.
+func (r *Reader) nextFrame() {
+	r.release()
+	r.frame.NextFrame(r.frameNum)
+	r.state.reset()
+	r.reads = nil
+}
+
 // WriteTo efficiently uncompresses the data from the Reader underlying source to w.
 func (r *Reader) WriteTo(w io.Writer) (n int64, err error) {
 	switch r.state.state {
@@ -405,9 +407,7 @@ func (r *Reader) WriteTo(w io.Writer) (n int64, err error) {
 				return
 			}
 			// Check for a new stream, as in Read.
-			next := r.frame.Next
-			r.Reset(r.src)
-			r.frame.Next = next
+			r.nextFrame()
 			if err = r.init(); r.state.next(err) {
 				if err == io.EOF {
 					err = nil

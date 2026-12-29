@@ -218,7 +218,7 @@ func BenchmarkReaderResetDict(b *testing.B) {
 	for n := 0; n < b.N; n++ {
 		src.Reset(buf.Bytes())
 		zr.Reset(src)
-		if n, err := zr.Read(out); n != 500 || err != io.EOF {
+		if n, err := io.ReadFull(zr, out); n != 500 || err != io.ErrUnexpectedEOF {
 			b.Fatal(n, err)
 		}
 	}

@@ -55,6 +55,8 @@ func CompressBlockBound(n int) int {
 //
 // The destination buffer must be sized appropriately.
 //
+// dst must not overlap src.
+//
 // An error is returned if the source data is invalid or the destination buffer is too small.
 func UncompressBlock(src, dst []byte) (int, error) {
 	return lz4block.UncompressBlock(src, dst, nil)
@@ -64,6 +66,8 @@ func UncompressBlock(src, dst []byte) (int, error) {
 // dictionary, and returns the uncompressed size.
 //
 // The destination buffer must be sized appropriately.
+//
+// dst must not overlap src or dict.
 //
 // An error is returned if the source data is invalid or the destination buffer is too small.
 func UncompressBlockWithDict(src, dst, dict []byte) (int, error) {
@@ -79,6 +83,8 @@ func UncompressBlockWithDict(src, dst, dict []byte) (int, error) {
 type Compressor struct{ c lz4block.Compressor }
 
 // CompressBlock compresses the source buffer src into the destination dst.
+//
+// dst must not overlap src.
 //
 // If compression is successful, the first return value is the size of the
 // compressed data, which is always >0.
@@ -98,6 +104,8 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 // and the same dict. Calling it again with the same, unmodified dict slice
 // reuses the Compressor's index of the dictionary; modifying dict in place
 // between calls only reduces compression.
+//
+// dst must not overlap src or dict.
 //
 // If compression is successful, the first return value is the size of the
 // compressed data, which is always >0.
@@ -125,6 +133,8 @@ func CompressBlock(src, dst []byte, _ []int) (int, error) {
 // used; decompress with UncompressBlockWithDict and the same dict. Use a
 // Compressor to compress several blocks with the same dict without indexing it
 // each time.
+//
+// dst must not overlap src or dict.
 //
 // If compression is successful, the first return value is the size of the
 // compressed data, which is always >0.
@@ -163,6 +173,8 @@ type CompressorCCompat struct {
 
 // CompressBlock compresses the source buffer src into the destination dst.
 //
+// dst must not overlap src.
+//
 // If compression is successful, the first return value is the size of the
 // compressed data, which is always >0. If dst has length at least
 // CompressBlockBound(len(src)), compression always succeeds. Otherwise, the
@@ -196,6 +208,8 @@ type CompressorCCompatHC struct {
 
 // CompressBlock compresses the source buffer src into the destination dst.
 //
+// dst must not overlap src.
+//
 // If compression is successful, the first return value is the size of the
 // compressed data, which is always >0. If dst has length at least
 // CompressBlockBound(len(src)), compression always succeeds. Otherwise, the
@@ -225,6 +239,8 @@ type CompressorHC struct {
 
 // CompressBlock compresses the source buffer src into the destination dst.
 //
+// dst must not overlap src.
+//
 // If compression is successful, the first return value is the size of the
 // compressed data, which is always >0.
 //
@@ -242,7 +258,7 @@ func (c *CompressorHC) CompressBlock(src, dst []byte) (int, error) {
 // the last 64 KiB of dict is used; decompress with UncompressBlockWithDict
 // and the same dict. Calling it again with the same, unmodified dict slice
 // reuses the CompressorHC's index of the dictionary; modifying dict in place
-// between calls only reduces compression.
+// between calls only reduces compression. dst must not overlap src or dict.
 func (c *CompressorHC) CompressBlockWithDict(src, dst, dict []byte) (int, error) {
 	return c.c.CompressBlockWithDict(src, dst, dict, lz4block.CompressionLevel(c.Level))
 }

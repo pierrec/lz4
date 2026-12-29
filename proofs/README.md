@@ -28,7 +28,7 @@ The Go functions that call the assembly are proved from those contracts, as they
 | `(*Compressor).CompressBlock` | A block that it returns decodes to `src`. It returns none only if `dst` is smaller than `CompressBlockBound`. |
 | `(*CompressorHC).CompressBlock` | The same, for every level, except that it also returns none for a `src` of 2 GiB or more. |
 | `(*Compressor).CompressBlockWithDict` | As `CompressBlock`, but the block decodes to `src` given the dictionary. |
-| `(*CompressorHC).CompressBlockWithDict` | The same, for every level, except that it also returns none for a `src` of more than 2 GiB less 64 KiB. |
+| `(*CompressorHC).CompressBlockWithDict` | The same, for every level, except that it also returns none for a `src` of 2 GiB less 64 KiB or more. |
 
 Each also says that no panic leaves the function, that it returns, that it gives each call of the assembly what its contract asks for,
 that the length it returns is not negative, and is 0 with an error, and that `src` and the dictionary are as they were, also when it
@@ -92,7 +92,7 @@ those. The block checksums, the content checksum and the content size, where a f
 **The checksum is proved, but not always that it is of the right data.** The checksums of a block and of a frame's header are each one call of
 `ChecksumZero`. That of a frame's content comes from `Write` and `Sum32`. That `Reader` compares the header's is proved, and so is that it
 compares the content's with the one that it is given. The rest is up to the code around the parser. The proofs of `Write` are about less than
-2^63 bytes in all, and less than 2^48 in one call.
+2^63 bytes in all, and less than 2^48 in one call, and that of `Sum` is about a `b` of less than 2^48 bytes.
 
 **Compressing with a dictionary is proved for the two methods, and not for what calls them.** The block that `CompressBlockWithDict` writes
 decodes to `src`, given all of the dictionary, although it uses only the last 64 KiB: `Enc.Valid.longer`. A compressor keeps an index of the

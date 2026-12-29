@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math"
 
 	"github.com/pierrec/lz4/v4/internal/lz4errors"
 	"github.com/pierrec/lz4/v4/internal/lz4stream"
@@ -66,12 +67,15 @@ func (r *Reader) Apply(options ...Option) (err error) {
 	return
 }
 
-// Size returns the size of the current frame's uncompressed data, if set in the stream.
+// Size returns the size of the current frame's uncompressed data, if set in the
+// stream, or 0 if it is not or does not fit in an int. It is only what the
+// stream says until all of the frame has been read, so limit it before you
+// allocate that much for data that you do not trust.
 func (r *Reader) Size() int {
 	switch r.state.state {
 	case readState, closedState:
-		if r.frame.Descriptor.Flags.Size() {
-			return int(r.frame.Descriptor.ContentSize)
+		if n := r.frame.Descriptor.ContentSize; r.frame.Descriptor.Flags.Size() && n <= math.MaxInt {
+			return int(n)
 		}
 	}
 	return 0

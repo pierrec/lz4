@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/rand"
 	"slices"
 	"sync"
@@ -581,6 +582,10 @@ func malformedCases(t testing.TB) []malformedCase {
 		// which is what the Linux kernel size trailer looks like.
 		{"legacy/blockSizeEqualsTotal", cat(magicLegacy, compBlock(comp8), compBlock(comp7)), []byte("0123456789abcde"), nil},
 		{"legacy/sizeTrailerMismatch", cat(magicLegacy, compBlock(comp), le32(uint32(len(hello))+1)), hello, io.ErrUnexpectedEOF},
+		// Releases before v4.1.15 wrote incompressible blocks like this.
+		{"legacy/rawBlock", cat(magicLegacy, rawBlock(hello), compBlock(comp)), hello2, nil},
+		// 4 bytes from 8 back, which are in the block before.
+		{"legacy/refersToPreviousBlock", cat(magicLegacy, compBlock(comp8), compBlock([]byte{0x00, 8, 0, 0x10, 'z'})), []byte("01234567"), lz4.ErrInvalidSourceShortBuffer},
 		{"legacy/partialSize", cat(magicLegacy, []byte{1, 0}), nil, io.ErrUnexpectedEOF},
 		{"legacy/partialBlock", cat(magicLegacy, le32(uint32(len(comp))), comp[:3]), nil, io.ErrUnexpectedEOF},
 		{"legacy/blockTooBig", cat(magicLegacy, le32(uint32(lz4.CompressBlockBound(8<<20)+1))), nil, lz4.ErrOptionInvalidBlockSize},
@@ -636,7 +641,16 @@ func TestReaderDictID(t *testing.T) {
 			if _, err := decodeAllModes(t, f.frame); !errors.Is(err, lz4.ErrInvalidFrameDescriptor) {
 				t.Fatalf("without a dictionary: got %v, want ErrInvalidFrameDescriptor", err)
 			}
+			// A legacy frame does not use the dictionary, but one after it does.
+			legacy := cat(magicLegacy, compBlock(compressBlock(t, data)))
+			got, err = decodeAllModes(t, cat(legacy, f.frame), lz4.DictionaryOption(dict))
+			if err != nil || !bytes.Equal(got, cat(data, data)) {
+				t.Fatalf("after a legacy frame: %q, %v", got, err)
+			}
 		})
+	}
+	if got, err := decodeAllModes(t, cat(magicLegacy, block), lz4.DictionaryOption(dict)); !errors.Is(err, lz4.ErrInvalidSourceShortBuffer) {
+		t.Fatalf("legacy block that refers to the dictionary: %q, %v", got, err)
 	}
 }
 
@@ -1087,7 +1101,7 @@ func TestWriterSizeOption(t *testing.T) {
 	}
 
 	// A Reader reset for a frame without a size does not report the size
-	// of the frame before.
+	// of the frame before, nor one that does not fit in an int.
 	sized, err := withWriter()(data, uint64(len(data)), false)
 	if err != nil {
 		t.Fatal(err)
@@ -1096,14 +1110,15 @@ func TestWriterSizeOption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	huge := cat(magic, desc(flgV1|flgIndep|flgSize, bd64K, le64(math.MaxInt+1)...), rawBlock(data[:5]), endMark)
 	zr := lz4.NewReader(bytes.NewReader(sized))
-	for i, frame := range [][]byte{sized, unsized} {
+	for i, frame := range [][]byte{sized, unsized, huge} {
 		zr.Reset(bytes.NewReader(frame))
 		// Size reports once the descriptor has been read.
 		if _, err := zr.Read(make([]byte, 1)); err != nil {
 			t.Fatal(err)
 		}
-		if want := []int{len(data), 0}[i]; zr.Size() != want {
+		if want := []int{len(data), 0, 0}[i]; zr.Size() != want {
 			t.Fatalf("frame %d: Size() = %d, want %d", i, zr.Size(), want)
 		}
 	}

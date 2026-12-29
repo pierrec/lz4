@@ -492,6 +492,30 @@ func TestReader_ReadAfterFlush(t *testing.T) {
 	}
 }
 
+// A Reader in the middle of a short frame must not hold buffers for whole
+// blocks.
+func TestReaderShortFrameMemory(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("legacy=%v", legacy), func(t *testing.T) {
+			frame := writeFrame(t, []byte("short"), lz4.LegacyOption(legacy))
+			readers := make([]*lz4.Reader, 32)
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			for i := range readers {
+				readers[i] = lz4.NewReader(bytes.NewReader(frame))
+				if _, err := readers[i].Read(make([]byte, 1)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			runtime.ReadMemStats(&after)
+			runtime.KeepAlive(readers)
+			if each := (after.TotalAlloc - before.TotalAlloc) / uint64(len(readers)); each > 1<<20 {
+				t.Errorf("each Reader of a %d-byte frame allocated %d KiB", len(frame), each>>10)
+			}
+		})
+	}
+}
+
 func TestReader_ReadAfterLegacyWriteTo(t *testing.T) {
 	const payload = "legacy frame"
 	frame := writeFrame(t, []byte(payload), lz4.LegacyOption(true))

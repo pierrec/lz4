@@ -46,6 +46,16 @@ The hash of data that comes in parts is Go code around `update`:
 
 These do not panic, and they return.
 
+Where there is no assembly, `ChecksumZero` and `update` call Go functions, which are proved to keep the same contracts:
+
+| Go, in `internal/xxh32` | What is proved, in `Lz4/Go/HashGo.lean` |
+|---|---|
+| `checksumZeroGo` | It returns the xxHash-32 of its input. |
+| `updateGo` | It does what the table at the top says of `update`. |
+
+So what is proved of `Write` holds there too. That `xxh32zero_other.go` only calls these two is not checked, but it is one line for each.
+go2lean's `int` has 64 bits, so none of this is about systems where it has 32.
+
 What an `.lz4` file has around its blocks is read by the `parser` in `internal/lz4stream/format.go`, which does no I/O:
 
 | What | What is proved, in `Lz4/Go/Reader.lean` |
@@ -128,7 +138,7 @@ that the bytes there are as they were. So a caller may change those between two 
 so. Nothing is proved about the package's function `CompressBlockWithDict`, which takes a `Compressor` from a pool.
 
 Also not covered: the pure-Go codec that other systems and build tags use, `CompressorCCompat` and `CompressorCCompatHC`, the package's
-functions around these, the pure-Go checksum, the 32-bit arm assembly, the time and memory that anything takes, Go's assembler for other
+functions around these, the 32-bit arm assembly, the time and memory that anything takes, Go's assembler for other
 versions of Go than the one that `check.py` ran with, and faults in Lean or in the processor.
 
 ## What to trust
@@ -147,8 +157,8 @@ an `export`.
   one version of Go or one level of a CPU, such as `amd64.v3`. It does not compare what a plugin or a Go shared library links, which has
   other bytes on amd64. It names the commits of Verified Garbage and go2lean that it fetches. What it runs also depends on `lakefile.toml`,
   `lean-toolchain` and `.github/workflows/proofs.yml`.
-- `internal/xxh32/contract_lean.go`, and the `//lean:requires` and `//lean:ensures` lines of `Write`, `Sum32`, `Sum` and `Reset` in
-  `internal/xxh32/xxh32zero.go`: what these promise. `Holds` in `Lz4/TCB/Hash.lean` says what the fields of an `XXHZero` are.
+- `internal/xxh32/contract_lean.go`, and the `//lean:requires` and `//lean:ensures` lines of `Write`, `Sum32`, `Sum`, `Reset`
+  and `checksumZeroGo` in `internal/xxh32/xxh32zero.go`: what these promise. `Holds` in `Lz4/TCB/Hash.lean` says what the fields of an `XXHZero` are.
 - `internal/lz4block/contract_lean.go` and the `//lean:requires` and `//lean:ensures` lines of `UncompressBlock` and the two
   `CompressBlock`s, in `internal/lz4block/block.go`, and of the two `CompressBlockWithDict`s and `DictCompressor`'s `CompressBlock`, in
   `block_dict.go` and `hc_dict.go` there: what the Go functions promise. They assume sizes that fit in a program's memory: for the decoder,
@@ -234,7 +244,7 @@ on Verified Garbage's machines directly.
 | `TCB` | What has to be trusted, as above |
 | `Format`, `Frame` | Proofs that a block and a file have one reading, and that `TCB/Block.lean` and `TCB/Encode.lean` agree on it |
 | `Contract` | What the proofs about the assembly promise those about the Go code, in memory and in Go's terms |
-| `Go` | The proofs about the Go code, and those that join the two. `Parser`, `Descriptor`, `Reader`, `Header` and `Writer` are about `internal/lz4stream` |
+| `Go` | The proofs about the Go code, and those that join the two. `Hash` and `HashGo` are about `internal/xxh32`, and `Parser`, `Descriptor`, `Reader`, `Header` and `Writer` about `internal/lz4stream` |
 | `Machine`, `Memory`, `Link` | The small machine, how memory holds its state, and how a proof on it becomes one on another machine |
 | `Decode`, `Fast`, `HC` | The proofs about `decodeBlock`, `compressBlockChunk`, and `hcNext16` and `hcNext32`, each for both architectures |
 | `XXH32` | Facts about xxHash-32, of data that comes in parts too, that `Go` and `AMD64/XXH32` and `ARM64/XXH32` use. Those two have its listing and theorems for each architecture |

@@ -95,6 +95,9 @@ func (xxh *XXHZero) Write(input []byte) (int, error) {
 
 // Portable version of update. This updates v by processing all of buf
 // (if not nil) and all full 16-byte blocks of input.
+//
+//lean:requires arrays(v, buf) && len(input) < 1<<48
+//lean:ensures updated(old(v), buf, old(input), v)
 func updateGo(v *[4]uint32, buf *[16]byte, input []byte) {
 	// Causes compiler to work directly from registers instead of stack:
 	v1, v2, v3, v4 := v[0], v[1], v[2], v[3]
@@ -106,6 +109,8 @@ func updateGo(v *[4]uint32, buf *[16]byte, input []byte) {
 		v4 = rol13(v4+binary.LittleEndian.Uint32(buf[12:])*prime2) * prime1
 	}
 
+	//lean:invariant rounds(v, buf, old(input), input, v1, v2, v3, v4)
+	//lean:decreases len(input)
 	for ; len(input) >= 16; input = input[16:] {
 		sub := input[:16] //BCE hint for compiler
 		v1 = rol13(v1+binary.LittleEndian.Uint32(sub[:])*prime2) * prime1
@@ -157,6 +162,9 @@ func (xxh *XXHZero) Sum32() uint32 {
 }
 
 // Portable version of ChecksumZero.
+//
+//lean:requires len(input) < 1<<48
+//lean:ensures checks(old(input), result)
 func checksumZeroGo(input []byte) uint32 {
 	n := len(input)
 	h32 := uint32(n)
@@ -169,6 +177,8 @@ func checksumZeroGo(input []byte) uint32 {
 		v3 := uint32(0)
 		v4 := prime1minus
 		p := 0
+		//lean:invariant 0 <= p && p <= len(input) && p%16 == 0 && striped(input, p, v1, v2, v3, v4)
+		//lean:decreases len(input) - p
 		for n := n - 16; p <= n; p += 16 {
 			sub := input[p:][:16] //BCE hint for compiler
 			v1 = rol13(v1+binary.LittleEndian.Uint32(sub[:])*prime2) * prime1
@@ -182,10 +192,14 @@ func checksumZeroGo(input []byte) uint32 {
 	}
 
 	p := 0
+	//lean:invariant 0 <= p && p <= len(input) && finishes(old(input), input, p, h32)
+	//lean:decreases len(input) - p
 	for n := n - 4; p <= n; p += 4 {
 		h32 += binary.LittleEndian.Uint32(input[p:p+4]) * prime3
 		h32 = rol17(h32) * prime4
 	}
+	//lean:invariant 0 <= p && p <= n && n < p+4 && finishes(old(input), input, p, h32)
+	//lean:decreases n - p
 	for p < n {
 		h32 += uint32(input[p]) * prime5
 		h32 = rol11(h32) * prime1

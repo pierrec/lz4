@@ -10,6 +10,7 @@ import Lz4.Go.Header
 import Lz4.Go.Writer
 import Lz4.Go.Contracts
 import Lz4.Frame
+import Lz4.Upstream
 import Lz4.AMD64.XXH32.Theorem
 import Lz4.ARM64.XXH32.Theorem
 /-! What the proofs prove, in full, for check.py. Lean compares each statement here with what the theorem states, so nothing can change
@@ -63,6 +64,8 @@ elab_rules : command
 /-- Short forms of terms that only proofs use. No trusted file may have one. -/
 def short : List Lean.Name := [`Lz4.termW64, `Lz4.Fast.termLz, `Lz4.Fast.termFx_, `Lz4.Fast.«termFk_,_», `Lz4.Fast.termEn_, `Lz4.Decode.termW',
   `Lz4.Decode.Dec.termDy_, `internal.lz4block.«term⟪_⟫»]
+/-- lz4's own specification, which check.py fetches at a fixed commit. -/
+def spec : List Lean.Name := [`Lz4.Basic, `Lz4.Block]
 /-- What module `i` adds to `x`. -/
 def entries {α β σ : Type} (env : Lean.Environment) (i : Nat) (x : Lean.ScopedEnvExtension α β σ) : Array α :=
   (x.ext.getModuleEntries env i).map fun | .global a => a | .scoped _ a => a
@@ -91,7 +94,7 @@ elab_rules : command
       if let .ctorInfo v := info then if stops.contains v.induct then continue
       let some i := env.getModuleIdxFor? c | throwError "{c} is of no module"
       let m := env.header.moduleNames[i]!
-      if [`Init, `Std, `Lean, `Go2Lean, `VerifiedGarbage].contains m.getRoot then continue
+      if [`Init, `Std, `Lean, `Go2Lean, `VerifiedGarbage].contains m.getRoot || spec.contains m then continue
       if [`internal.lz4block.lz4block_gen, `internal.lz4errors.lz4errors_gen, `internal.xxh32.xxh32_gen, `internal.lz4stream.lz4stream_gen].contains m then
         -- go2lean's comment says which file the Go is in.
         let doc := (← findDocString? env c).getD ""
@@ -101,7 +104,7 @@ elab_rules : command
         if env.getModuleIdxFor? (c ++ `spec) == some i then todo := info.type.getUsedConstants.toList ++ todo; continue
       else unless (`Lz4.TCB).isPrefixOf m do bad := bad.push m!"{c}, in {m}"; continue
       todo := (uses info).toList ++ todo
-    let proofs (m : Name) := (`Lz4).isPrefixOf m && !(`Lz4.TCB).isPrefixOf m
+    let proofs (m : Name) := (`Lz4).isPrefixOf m && !(`Lz4.TCB).isPrefixOf m && !spec.contains m
     for m in env.header.moduleNames, d in env.header.moduleData, i in [0:env.header.moduleNames.size] do
       unless proofs m do continue
       for (e, xs) in d.entries do if e == ``Lean.aliasExtension && !xs.isEmpty then bad := bad.push m!"an `export`, in {m}"
@@ -193,6 +196,15 @@ proved Enc.Valid.longer : ∀ dict src block, Enc.Valid dict src block → ∀ b
 A block has one reading, and it is what `Block.decode` gives. A file has one too. -/
 proved Fmt.Block.unique : ∀ dict block o1 o2, Fmt.Block dict block o1 → Fmt.Block dict block o2 → o1 = o2
 proved Fmt.valid_accepted : ∀ dict cap block out, Fmt.Block dict block out → out.length ≤ cap → Block.decode dict cap block = some out
+-- lz4's own specification, `decodeBlock`, agrees. Its strict decoder reads all that a compressor here may write.
+proved Upstream.valid_strict : ∀ (dict src block : ByteArray) cap, src.size ≤ cap →
+  Enc.Valid (Upstream.list dict.data) (Upstream.list src.data) (Upstream.list block.data) → decodeBlock strictestConfig dict (some cap) block = .ok src.data
+-- The decoder here reads all that the strict one does.
+proved Upstream.strict_decode : ∀ (dict block : ByteArray) cap out, decodeBlock strictestConfig dict (some cap) block = .ok out →
+  Block.decode (Upstream.list dict.data) cap (Upstream.list block.data) = some (Upstream.list out)
+-- Without the rules for the end of a block, it reads exactly what `Fmt.Block` allows.
+proved Upstream.anyEnd_iff : ∀ (dict block : ByteArray) cap out, decodeBlock Upstream.anyEnd dict (some cap) block = .ok out ↔
+  out.size ≤ cap ∧ Fmt.Block (Upstream.list dict.data) (Upstream.list block.data) (Upstream.list out)
 proved Fmt.File.unique : ∀ dict file o1 o2, Fmt.File dict file o1 → Fmt.File dict file o2 → o1 = o2
 -- There are such files. lz4's own library reads the first frame of this one as the same 15 bytes.
 proved Fmt.File.example : Fmt.File [9] [
@@ -251,7 +263,7 @@ end
 
 /-! ### What has to be trusted -/
 -- check.py compares the listings, which are the names after `but for`, with the machine code.
-trusted decodeBlock.IsAsm, compressBlockChunk.IsAsm, hcNext16.IsAsm, hcNext32.IsAsm, UncompressBlock.spec, Compressor.CompressBlock.spec,
+trusted Upstream.list, Upstream.anyEnd, decodeBlock.IsAsm, compressBlockChunk.IsAsm, hcNext16.IsAsm, hcNext32.IsAsm, UncompressBlock.spec, Compressor.CompressBlock.spec,
   CompressorHC.CompressBlock.spec, Compressor.CompressBlockWithDict.spec, CompressorHC.CompressBlockWithDict.spec, DictCompressor.CompressBlock.spec,
   Enc.Valid, Block.decode, Fmt.Block, Fmt.File, Fmt.Clear, Bridge.bytes, internal.lz4stream.Reads, internal.lz4stream.Writes, Call.Keeps, XXH32.Zero.At, XXH32.Zero.Done, XXH32.Update.At, XXH32.Update.Done, internal.xxh32.update.IsAsm,
   internal.xxh32.ChecksumZero.IsAsm, internal.xxh32.ChecksumZero.spec, internal.xxh32.checksumZeroGo.spec,

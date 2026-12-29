@@ -76,11 +76,10 @@ func (xxh *XXHZero) Write(input []byte) (int, error) {
 		// some data left from previous update
 		buf = &xxh.buf
 		c := copy(buf[m:], input)
-		n -= c
 		input = input[c:]
 	}
 	update(&xxh.v, buf, input)
-	xxh.bufused = copy(xxh.buf[:], input[n-n%16:])
+	xxh.bufused = copy(xxh.buf[:], input[len(input)-len(input)%16:])
 
 	return n, nil
 }

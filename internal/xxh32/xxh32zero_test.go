@@ -65,8 +65,11 @@ func TestZeroSplitData(t *testing.T) {
 		var xxh xxh32.XXHZero
 		data := []byte(td.data)
 		l := len(data) / 2
-		_, _ = xxh.Write(data[0:l])
-		_, _ = xxh.Write(data[l:])
+		for _, part := range [][]byte{data[:l], data[l:]} {
+			if n, err := xxh.Write(part); n != len(part) || err != nil {
+				t.Errorf("Write of %d bytes returned %d, %v", len(part), n, err)
+			}
+		}
 
 		if got, want := xxh.Sum32(), td.sum; got != want {
 			t.Fatalf("got %x; want %x", got, want)

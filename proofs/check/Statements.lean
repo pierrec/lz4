@@ -256,6 +256,16 @@ proved Writes.clear : ∀ legacy dict src file, Writes legacy dict src file → 
 proved Writes.reads : ∀ legacy dict src file out p, Writes legacy dict src file → src.length < 2 ^ 64 → p.next = 0 → out.length < 2 ^ 64 →
   (Reads ((Bridge.bytes dict).drop (dict.data.size - 65536)) p [] file out ↔ out = src)
   given internal.xxh32.ChecksumZero.trusted, compressBlockChunk.trusted, hcNext16.trusted, hcNext32.trusted
+-- What the options set, and that they leave the other fields and flags as they were.
+proved FrameDescriptor.SetSize.sets : ∀ fd n,
+  FrameDescriptor.SetSize (some fd) n = .ok (some { fd with ContentSize := n, Flags := fd.Flags &&& ~~~8 ||| if n = 0 then 0 else 8 })
+proved FrameDescriptor.SetDictID.sets : ∀ fd id,
+  FrameDescriptor.SetDictID (some fd) id = .ok (some { fd with DictID := id, Flags := fd.Flags &&& ~~~1 ||| if id = 0 then 0 else 1 })
+proved FrameDescriptor.SetBlockSize.sets : ∀ fd size legacy (i : UInt16),
+  (size, i) ∈ [(65536, 4), (262144, 5), (1048576, 6), (4194304, 7)] ∨ legacy = true ∧ size = 8388608 ∧ i = 3 →
+  FrameDescriptor.SetBlockSize (some fd) size legacy = .ok (none, some { fd with Flags := fd.Flags &&& ~~~(0x7000 : UInt16) ||| i <<< 12 })
+proved FrameDescriptor.SetBlockSize.rejects : ∀ fd size legacy, size ∉ [65536, 262144, 1048576, 4194304] → ¬(legacy = true ∧ size = 8388608) →
+  ∃ e, FrameDescriptor.SetBlockSize (some fd) size legacy = .ok (some e, some fd)
 -- There is such a file for every input.
 proved Writes.total : ∀ legacy dict src, (legacy = true → dict.data.size = 0) → ∃ file, Writes legacy dict src file
   given internal.xxh32.ChecksumZero.trusted, compressBlockChunk.trusted, hcNext16.trusted, hcNext32.trusted

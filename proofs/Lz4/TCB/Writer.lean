@@ -14,19 +14,17 @@ open internal.lz4block (Compressor CompressorHC DictCompressor ready readyHC rea
 
 /-- `initW` makes `fd` into `fd'`. -/
 def Inits (fd fd' : FrameDescriptor) : Prop := FrameDescriptor.initW (some fd) = .ok (some fd')
-/-- What a descriptor can be after options, and after other frames of the same `Writer`. The setters are the Go code, but which of them an
-option calls, and with what, is said here by hand. -/
+/-- What a descriptor can be after options, and after other frames of the same `Writer`. `BlockSizeOption`, `SizeOption` and `DictionaryIDOption`
+each call the method here, and the two for checksums their setter. Those are the Go code, with any arguments. That the options do nothing else to
+a descriptor is said here by hand. -/
 inductive Configured : FrameDescriptor → Prop
   | new : Configured {}
-  /-- `BlockSizeOption`, which rejects a size with the index 0. -/
-  | blockSize {fd size i r f} : Configured fd → internal.lz4block.Index size = .ok i → i ≠ 0 →
-      DescriptorFlags.BlockSizeIndexSet (some fd.Flags) i = .ok (r, some f) → Configured { fd with Flags := f }
+  /-- `BlockSizeOption` returns the error, if there is one, and then the descriptor is as it was. -/
+  | blockSize {fd fd' size legacy} : Configured fd → FrameDescriptor.SetBlockSize (some fd) size legacy = .ok (none, some fd') → Configured fd'
+  | size {fd fd' n} : Configured fd → FrameDescriptor.SetSize (some fd) n = .ok (some fd') → Configured fd'
+  | dictID {fd fd' id} : Configured fd → FrameDescriptor.SetDictID (some fd) id = .ok (some fd') → Configured fd'
   | blockSums {fd v r f} : Configured fd → DescriptorFlags.BlockChecksumSet (some fd.Flags) v = .ok (r, some f) → Configured { fd with Flags := f }
   | contentSum {fd v r f} : Configured fd → DescriptorFlags.ContentChecksumSet (some fd.Flags) v = .ok (r, some f) → Configured { fd with Flags := f }
-  | size {fd r f} {n : UInt64} : Configured fd → DescriptorFlags.SizeSet (some fd.Flags) (decide (n > 0)) = .ok (r, some f) →
-      Configured { fd with Flags := f, ContentSize := n }
-  | dictID {fd f} {id : UInt32} : Configured fd → DescriptorFlags.DictIDSet (some fd.Flags) (decide (id ≠ 0)) = .ok (some f) →
-      Configured { fd with Flags := f, DictID := id }
   | init {fd fd'} : Configured fd → Inits fd fd' → Configured fd'
   /-- `header` and `Reset` change nothing else. -/
   | checksum {fd c} : Configured fd → Configured { fd with Checksum := c }

@@ -86,28 +86,55 @@ theorem Inits.flags {fd fd' : FrameDescriptor} (h : Inits fd fd') : fd' = { fd w
   unfold Inits FrameDescriptor.initW at h
   setter h
   exact h.symm
-/-- A block size of the format, or that of legacy frames. -/
-theorem index_mem {size : UInt32} {i : internal.lz4block.BlockSizeIndex} (h : internal.lz4block.Index size = .ok i) (z : i ≠ 0) : i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by
-  unfold internal.lz4block.Index at h
-  repeat' split at h
-  all_goals cases h
-  all_goals first | exact absurd rfl z | decide
+theorem FrameDescriptor.SetSize.sets (fd : FrameDescriptor) (n : UInt64) :
+    FrameDescriptor.SetSize (some fd) n = .ok (some { fd with ContentSize := n, Flags := fd.Flags &&& ~~~8 ||| if n = 0 then 0 else 8 }) := by
+  unfold FrameDescriptor.SetSize
+  by_cases h : n = 0
+  · subst h; simp only [ite_true, UInt16.or_zero]; rfl
+  · have h' : decide (n > 0) = true := decide_eq_true (UInt64.pos_iff_ne_zero.2 h)
+    rw [h', ite_eq_right h]; rfl
+theorem FrameDescriptor.SetDictID.sets (fd : FrameDescriptor) (id : UInt32) :
+    FrameDescriptor.SetDictID (some fd) id = .ok (some { fd with DictID := id, Flags := fd.Flags &&& ~~~1 ||| if id = 0 then 0 else 1 }) := by
+  unfold FrameDescriptor.SetDictID
+  by_cases h : id = 0
+  · subst h; simp only [ite_true, UInt16.or_zero]; rfl
+  · rw [decide_eq_true h, ite_eq_right h]; rfl
+theorem FrameDescriptor.SetBlockSize.sets (fd : FrameDescriptor) (size : UInt32) (legacy : Bool) (i : UInt16)
+    (h : (size, i) ∈ [(65536, 4), (262144, 5), (1048576, 6), (4194304, 7)] ∨ legacy = true ∧ size = 8388608 ∧ i = 3) :
+    FrameDescriptor.SetBlockSize (some fd) size legacy = .ok (none, some { fd with Flags := fd.Flags &&& ~~~(0x7000 : UInt16) ||| i <<< 12 }) := by
+  simp only [List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at h
+  rcases h with (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩) | ⟨rfl, rfl, rfl⟩
+  all_goals first | rfl | (cases legacy <;> rfl)
+theorem FrameDescriptor.SetBlockSize.rejects (fd : FrameDescriptor) (size : UInt32) (legacy : Bool) (h : size ∉ [65536, 262144, 1048576, 4194304])
+    (l : ¬(legacy = true ∧ size = 8388608)) : ∃ e, FrameDescriptor.SetBlockSize (some fd) size legacy = .ok (some e, some fd) := by
+  simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at h
+  obtain ⟨h1, h2, h3, h4⟩ := h
+  unfold FrameDescriptor.SetBlockSize internal.lz4block.IsValid internal.lz4block.Index
+  simp only [ite_eq_right h1, ite_eq_right h2, ite_eq_right h3, ite_eq_right h4]
+  by_cases c : size = 8388608
+  · subst c; cases legacy
+    · exact ⟨_, rfl⟩
+    · exact absurd ⟨rfl, rfl⟩ l
+  · simp only [ite_eq_right c]; cases legacy <;> exact ⟨_, rfl⟩
 /-- No option sets a reserved bit. -/
 theorem Configured.reserved {fd : FrameDescriptor} (h : Configured fd) : fd.Flags &&& 36610 = 0 := by
   induction h with
   | new => rfl
-  | @blockSize fd size i r f _ hi z e ih =>
-    setter e; rw [← e.2]
-    refine keeps ih ?_
-    rcases index_mem hi z with rfl | rfl | rfl | rfl | rfl <;> decide
+  | @blockSize fd fd' size legacy _ e ih =>
+    by_cases k : size ∈ [65536, 262144, 1048576, 4194304] ∨ legacy = true ∧ size = 8388608
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at k
+      rcases k with (rfl | rfl | rfl | rfl) | ⟨rfl, rfl⟩
+      · rw [FrameDescriptor.SetBlockSize.sets fd _ _ 4 (by simp)] at e; cases e; exact keeps ih (by decide)
+      · rw [FrameDescriptor.SetBlockSize.sets fd _ _ 5 (by simp)] at e; cases e; exact keeps ih (by decide)
+      · rw [FrameDescriptor.SetBlockSize.sets fd _ _ 6 (by simp)] at e; cases e; exact keeps ih (by decide)
+      · rw [FrameDescriptor.SetBlockSize.sets fd _ _ 7 (by simp)] at e; cases e; exact keeps ih (by decide)
+      · rw [FrameDescriptor.SetBlockSize.sets fd _ _ 3 (by simp)] at e; cases e; exact keeps ih (by decide)
+    · obtain ⟨_, r⟩ := FrameDescriptor.SetBlockSize.rejects fd size legacy (fun m => k (.inl m)) (fun m => k (.inr m))
+      rw [r] at e; cases e
+  | size _ e ih => rw [FrameDescriptor.SetSize.sets] at e; cases e; exact keeps ih (by split <;> rfl)
+  | dictID _ e ih => rw [FrameDescriptor.SetDictID.sets] at e; cases e; exact keeps ih (by split <;> rfl)
   | @blockSums fd v r f _ e ih => cases v <;> setter e <;> rw [← e.2] <;> first | exact keeps ih rfl | exact keeps' ih
   | @contentSum fd v r f _ e ih => cases v <;> setter e <;> rw [← e.2] <;> first | exact keeps ih rfl | exact keeps' ih
-  | @size fd r f n _ e ih =>
-    generalize decide (n > 0) = v at e
-    cases v <;> setter e <;> rw [← e.2] <;> first | exact keeps ih rfl | exact keeps' ih
-  | @dictID fd f id _ e ih =>
-    generalize decide (id ≠ 0) = v at e
-    cases v <;> setter e <;> rw [← e] <;> first | exact keeps ih rfl | exact keeps' ih
   | init _ e ih => rw [e.flags]; exact keeps (keeps ih rfl) rfl
   | checksum _ ih => exact ih
 /-- The flags of a frame are those of a descriptor by the format, and its blocks are independent. -/
@@ -347,7 +374,7 @@ theorem Writes.total (legacy : Bool) (dict : Slice UInt8) (src : List Byte) (h :
     obtain ⟨enc, he⟩ := WritesBlocks.total true {} dict 8388608 (by decide) (by decide) src.length src (Nat.le_refl _)
     exact ⟨_, _, _, b, b', _, _, w', 3, _, enc, _, _, ⟨.new, h rfl, rfl⟩, rfl, z, e, he, rfl, nofun, rfl, rfl⟩
   | false =>
-    have c0 : Configured { ({} : FrameDescriptor) with Flags := 16384 } := .blockSize (size := 65536) .new rfl (by decide) rfl
+    have c0 : Configured { ({} : FrameDescriptor) with Flags := 16384 } := .blockSize (size := 65536) (legacy := true) .new rfl
     have hi : Inits { ({} : FrameDescriptor) with Flags := 16384 } { ({} : FrameDescriptor) with Flags := 16480 } := rfl
     obtain ⟨fit, _⟩ := Inits.fits c0 hi rfl rfl
     obtain ⟨n, c, b', w', e, _⟩ := FrameDescriptor.header.correct { ({} : FrameDescriptor) with Flags := 16480 } (descOf 16480 0 0) b default (fits_le fit).symm

@@ -73,6 +73,17 @@ The header that a `Writer` starts a frame with comes from the same file:
 | `FrameDescriptor.header.correct` | If the fields of a `FrameDescriptor` are those of a descriptor by `Fmt.Desc`, `header` writes the magic number, that descriptor and its checksum, and returns their length. |
 | `FrameDescriptor.header.legacy` | For a legacy frame it writes the magic number, and returns 4. |
 
+The methods that three of the options call:
+
+| What | What is proved, in `Lz4/Go/Writer.lean` |
+|---|---|
+| `FrameDescriptor.SetSize.sets` | `SetSize` stores the content size, and sets its flag if it is not 0. |
+| `FrameDescriptor.SetDictID.sets` | `SetDictID` does the same for the dictionary ID. |
+| `FrameDescriptor.SetBlockSize.sets` | `SetBlockSize` sets the code of a block size of the format, and for a frame that can be legacy also that of 8 MB. |
+| `FrameDescriptor.SetBlockSize.rejects` | For any other size it returns an error, and changes nothing. |
+
+They leave the other fields and flags as they were.
+
 With the proofs about the compressors, that gives the round trip, for `Writer` and `CompressingReader`:
 
 | What | What is proved, in `Lz4/Go/Writer.lean` |
@@ -134,10 +145,11 @@ those. The block checksums, the content checksum and the content size, where a f
 **The code around the compressors is trusted too, and not proved.** That is `Writer`, `CompressingReader`, `Frame` and `FrameDataBlock`, which
 cut the input into blocks, compress each with a compressor that is new or has been used before, store data that does not compress, and write
 the size of each block, the checksums and the end mark, with goroutines or without. `Writes` says what they should do. The setters of the
-flags and of the size of a block, and `initW`, are not trusted: `Writes` has the Go code of each, and the proofs are about that. The options
-are trusted: `Configured` says by hand which setter each one calls, and with what, so `check.py` does not notice a change there. A bug in
-an option or in the rest, such as blocks in the wrong order, could still make `Writer` write a file that decodes to other data or not at
-all. Tests, the race detector and the fuzzers look for those.
+flags and of the size of a block, `initW`, and the methods that set the block size, the content size and the dictionary ID, are not trusted:
+`Writes` has the Go code of each, and the proofs are about that, with any arguments. That the options change the descriptor only by calling
+these is trusted: `Configured` says so by hand, and `check.py` does not notice a change there. A bug there or in the rest, such as blocks in
+the wrong order, could still make `Writer` write a file that decodes to other data or not at all. Tests, the race detector and the fuzzers
+look for those.
 
 **The checksum is proved, but not always that it is of the right data.** The checksums of a block and of a frame's header are each one call of
 `ChecksumZero`. That of a frame's content comes from `Write` and `Sum32`. That `Reader` compares the header's is proved, and so is that it

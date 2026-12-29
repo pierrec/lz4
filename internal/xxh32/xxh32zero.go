@@ -71,16 +71,15 @@ func (xxh *XXHZero) Write(input []byte) (int, error) {
 		return n, nil
 	}
 
-	var buf *[16]byte
 	if m != 0 {
 		// some data left from previous update
-		buf = &xxh.buf
-		c := copy(buf[m:], input)
-		n -= c
+		c := copy(xxh.buf[m:], input)
 		input = input[c:]
+		update(&xxh.v, &xxh.buf, input)
+	} else {
+		update(&xxh.v, nil, input)
 	}
-	update(&xxh.v, buf, input)
-	xxh.bufused = copy(xxh.buf[:], input[n-n%16:])
+	xxh.bufused = copy(xxh.buf[:], input[len(input)-len(input)%16:])
 
 	return n, nil
 }

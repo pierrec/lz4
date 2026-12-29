@@ -53,7 +53,8 @@ Where there is no assembly, `ChecksumZero` and `update` call Go functions, which
 | `checksumZeroGo` | It returns the xxHash-32 of its input. |
 | `updateGo` | It does what the table at the top says of `update`. |
 
-So what is proved of `Write` holds there too. That `xxh32zero_other.go` only calls these two is not checked, but it is one line for each.
+So what is proved of `Write` holds there too. `check.py` checks that all systems build these two where they have no assembly, or with the
+tags `noasm` and `purego`, and that `xxh32zero_other.go` only calls them.
 go2lean's `int` has 64 bits, so none of this is about systems where it has 32.
 
 What an `.lz4` file has around its blocks is read by the `parser` in `internal/lz4stream/format.go`, which does no I/O:
@@ -80,7 +81,7 @@ With the proofs about the compressors, that gives the round trip, for `Writer` a
 | `Writes.reads` | `Reader`, with the same dictionary, reads all of it and returns that input. |
 | `Writes.total` | There is such a file for every input. So the other two are not true only because no file is one that `Writer` writes. |
 
-They are about one frame, and an input of less than 2^64 bytes. If the frame has a dictionary ID, `Reader` has to be given the same one:
+They are about one frame, and an input of less than 2^64 bytes. If the frame has a dictionary ID, `Reader` must not be given another one:
 `Reads` leaves that check out, so it is not proved. `Lz4/TCB/Writer.lean` says what the options do, and what the code that does the I/O does
 with `header` and the compressors, and that has to be trusted.
 
@@ -157,8 +158,8 @@ an `export`.
   one version of Go or one level of a CPU, such as `amd64.v3`. It does not compare what a plugin or a Go shared library links, which has
   other bytes on amd64. It names the commits of Verified Garbage and go2lean that it fetches. What it runs also depends on `lakefile.toml`,
   `lean-toolchain` and `.github/workflows/proofs.yml`.
-- `internal/xxh32/contract_lean.go`, and the `//lean:requires` and `//lean:ensures` lines of `Write`, `Sum32`, `Sum`, `Reset`
-  and `checksumZeroGo` in `internal/xxh32/xxh32zero.go`: what these promise. `Holds` in `Lz4/TCB/Hash.lean` says what the fields of an `XXHZero` are.
+- `internal/xxh32/contract_lean.go`, and the `//lean:requires` and `//lean:ensures` lines of `Write`, `Sum32`, `Sum`, `Reset`,
+  `checksumZeroGo` and `updateGo` in `internal/xxh32/xxh32zero.go`: what these promise. `Holds` in `Lz4/TCB/Hash.lean` says what the fields of an `XXHZero` are.
 - `internal/lz4block/contract_lean.go` and the `//lean:requires` and `//lean:ensures` lines of `UncompressBlock` and the two
   `CompressBlock`s, in `internal/lz4block/block.go`, and of the two `CompressBlockWithDict`s and `DictCompressor`'s `CompressBlock`, in
   `block_dict.go` and `hc_dict.go` there: what the Go functions promise. They assume sizes that fit in a program's memory: for the decoder,

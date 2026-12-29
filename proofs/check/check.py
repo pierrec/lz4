@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Checks that lz4's assembly, and the Go code around it, is what the proofs in this directory are about, and that the proofs hold.
 
-  0. Fetches Verified Garbage's instruction models and go2lean, at the commits that REPOS names, into .lake.
+  0. Fetches Verified Garbage's instruction models, go2lean, and lz4's own specification of the block format, at the commits that REPOS
+     names, into .lake.
   1. Writes the listings of the block codec, the files Code.lean, from ../internal/lz4block/*.s, and has go2lean write models in Lean of the
      Go code there and in ../internal/xxh32 and ../internal/lz4stream into .lake/model. Git keeps neither. Every amd64 and arm64 system builds the Go files that go2lean reads.
   2. The proofs cover every assembly function in the module, for any system or build tag, but for those in OTHERS.
@@ -20,7 +21,8 @@ def die(*a): print('FAIL:',*a); sys.exit(1)
 
 # The files that it uses of each repository. Git names a commit by a hash of its files, so this fixes what they say.
 REPOS={'verified-garbage':('https://github.com/pyca/verified-garbage','54397710f36654635cebd3e1db73f6e6efe014fa',['/lean/VerifiedGarbage/TCB/','/LICENSE*']),
-  'go2lean':('https://github.com/lizthegrey/go2lean','b96a9410cefde17d69519667095648804769a6f8',['/lean/','/cmd/','/internal/','/std/','/go.*','/.gitignore','/LICENSE*'])}
+  'go2lean':('https://github.com/lizthegrey/go2lean','b96a9410cefde17d69519667095648804769a6f8',['/lean/','/cmd/','/internal/','/std/','/go.*','/.gitignore','/LICENSE*']),
+  'lz4':('https://github.com/lz4/lz4','9ee3b8ac10430d2899160d578dc5c247abb5e5bd',['/contrib/verified/spec/Lz4/Basic.lean','/contrib/verified/spec/Lz4/Block.lean','/LICENSE*'])}
 for name,(url,commit,files) in REPOS.items():
     repo='.lake/'+name
     def git(*a): return subprocess.run(['git','-C',repo,*a],check=True,capture_output=True,text=True).stdout.strip()
@@ -121,7 +123,7 @@ if x:=re.findall(r'^warning: (.*declaration uses .*)',out,re.M): die('not proved
 r=subprocess.run(['lake','env','lean','check/Statements.lean'],capture_output=True,text=True)
 if r.returncode: die('Statements.lean:',(r.stdout+r.stderr)[-4000:])
 print(r.stdout,end='')
-mods=sorted(os.path.join(p,f)[:-5].replace(os.sep,'.') for p,_,fs in os.walk('Lz4') for f in fs if f.endswith('.lean'))+[m[:-5].replace('/','.') for m in MODELS]
+mods=sorted(os.path.join(p,f)[:-5].replace(os.sep,'.') for p,_,fs in os.walk('Lz4') for f in fs if f.endswith('.lean'))+[m[:-5].replace('/','.') for m in MODELS]+['Lz4.Basic','Lz4.Block']
 # One process for each, as one for all of them needs over 6 GB of memory.
 with concurrent.futures.ThreadPoolExecutor(min(4,len(os.sched_getaffinity(0)))) as ex:
     for m,r in zip(mods,ex.map(lambda m:subprocess.run(['lake','env','leanchecker',m],capture_output=True,text=True),mods)):

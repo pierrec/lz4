@@ -20,3 +20,10 @@ srcDir = ".lake/verified-garbage/lean"
 [[lean_lib]]
 name = "Lz4"
 globs = ["Lz4.+"]
+
+# lz4's own specification of the block format. Its modules are also named Lz4, so this has to come after ours: Lake takes the last library
+# that can have a module.
+[[lean_lib]]
+name = "Lz4Spec"
+srcDir = ".lake/lz4/contrib/verified/spec"
+roots = ["Lz4.Basic", "Lz4.Block"]

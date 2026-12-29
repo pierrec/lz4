@@ -95,6 +95,19 @@ between a block and what it can be read as, `Fmt.Block`. `Lz4/Format.lean` prove
 dictionary, `Fmt.Block.unique`, and that `Block.decode` gives the one reading if there is room for it, `Fmt.valid_accepted`. So
 `UncompressBlock` returns that reading, and `src` is the only reading of what the two `CompressBlock`s return.
 
+**lz4's own specification agrees.** lz4 has a definition of the block format in Lean too, in
+[`contrib/verified/spec`](https://github.com/lz4/lz4/tree/dev/contrib/verified/spec), as a decoder. `check.py` fetches it at a fixed
+commit, and `Lz4/Upstream.lean` proves how it relates to the one here:
+
+- Its strict decoder, which has all of the format's rules, reads every block that the compressors may write, `Enc.Valid`, and returns
+  `src`: `Upstream.valid_strict`.
+- `UncompressBlock` reads every block that the strict decoder does, and returns the same: `Upstream.strict_decode`.
+- Without the rules for the end of a block, which it lets a decoder leave out, it reads exactly the blocks of `Fmt.Block`:
+  `Upstream.anyEnd_iff`. `UncompressBlock` also reads a block that stops right after a match, which lz4's specification rejects.
+
+No other proof uses it, so it need not be trusted. It is a check, by other authors, that the definitions here are right. It has nothing about
+frames or checksums.
+
 **A file has one reading.** `Lz4/TCB/Frame.lean` says what an `.lz4` file is, `Fmt.File`: frames with their header, linked or independent
 blocks, uncompressed blocks, end mark, content size and checksums, and skippable and legacy frames, one after another. `Lz4/Frame.lean`
 proves that no file can be read in two ways with the same dictionary, `Fmt.File.unique`. A frame can have an ID for its dictionary, but the
@@ -155,7 +168,7 @@ an `export`.
   `spellings` in `check/match.py` has. `check.py` refuses conditions in the assembly, and checks that all other amd64 and
   arm64 systems build the same files, Go files included. Those files may use only the build tags in its list `TAGS`, so none can be for
   one version of Go or one level of a CPU, such as `amd64.v3`. It does not compare what a plugin or a Go shared library links, which has
-  other bytes on amd64. It names the commits of Verified Garbage and go2lean that it fetches. What it runs also depends on `lakefile.toml`,
+  other bytes on amd64. It names the commits of Verified Garbage, go2lean and lz4 that it fetches. What it runs also depends on `lakefile.toml`,
   `lean-toolchain` and `.github/workflows/proofs.yml`.
 - `internal/xxh32/contract_lean.go`, and the `//lean:requires` and `//lean:ensures` lines of `Write`, `Sum32`, `Sum`, `Reset`
   and `checksumZeroGo` in `internal/xxh32/xxh32zero.go`: what these promise. `Holds` in `Lz4/TCB/Hash.lean` says what the fields of an `XXHZero` are.
@@ -176,6 +189,7 @@ an `export`.
 | `Writer.lean` | What `Writer`, `CompressingReader`, their options and the code that they call do with `header` and the compressors, `Writes`. |
 | `Hash.lean` | What the fields of an `XXHZero` are once it has taken in some bytes, `Holds`. |
 | `Encode.lean` | What a block can be read as, `Fmt.Block`, and what block a compressor may write, `Enc.Valid`. `Enc.Valid.decode` proves that the latter decodes to `src`, so `Enc.Valid` needs reading only for the format's rules about the end of a block. |
+| `Upstream.lean` | How to compare lz4's own specification with this one. Only the theorems in `Lz4/Upstream.lean` use it. |
 | `Asm.lean` | That a Go call of an assembly function is a run of its machine code, with Go's values where the code looks for them: `decodeBlock.IsAsm`, `compressBlockChunk.IsAsm`, `hcNext16.IsAsm`, `hcNext32.IsAsm`, `ChecksumZero.IsAsm` and `update.IsAsm`. |
 | `Vars.lean`, `Go.lean`, `Seq.lean` | What Go's values are, as lists and numbers. |
 | `Call.lean` | Where a call finds them in memory: `FPre`, `Enc.Vars.At` and `Hc.Vars.At`. Also that a call leaves all other memory, and the registers that Go must have back, as they were, `Call.Keeps`, and what the decoder's calls of Go's `memmove` do, `Call.Moved`. |
@@ -243,6 +257,7 @@ on Verified Garbage's machines directly.
 |---|---|
 | `TCB` | What has to be trusted, as above |
 | `Format`, `Frame` | Proofs that a block and a file have one reading, and that `TCB/Block.lean` and `TCB/Encode.lean` agree on it |
+| `Upstream` | Proofs that lz4's own specification of a block agrees |
 | `Contract` | What the proofs about the assembly promise those about the Go code, in memory and in Go's terms |
 | `Go` | The proofs about the Go code, and those that join the two. `Hash` and `HashGo` are about `internal/xxh32`, and `Parser`, `Descriptor`, `Reader`, `Header` and `Writer` about `internal/lz4stream` |
 | `Machine`, `Memory`, `Link` | The small machine, how memory holds its state, and how a proof on it becomes one on another machine |

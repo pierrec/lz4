@@ -200,7 +200,7 @@ func (b *Blocks) initR(f *Frame, num int, src io.Reader, dict []byte) (chan Buff
 		return nil, nil
 	}
 	b.Block = nil
-	if !f.Descriptor.Flags.BlockIndependence() && !f.isLegacy() {
+	if !f.Descriptor.Flags.BlockIndependence() {
 		return b.initLinkedR(f, src, dict), nil
 	}
 	blocks := make(chan chan []byte, num)
@@ -213,14 +213,11 @@ func (b *Blocks) initR(f *Frame, num int, src io.Reader, dict []byte) (chan Buff
 	// Read blocks from the source sequentially
 	// and uncompress them concurrently.
 
-	// In legacy mode, accrue the uncompress sizes in cum.
-	var cum uint32
 	go func() {
-		var cumx uint32
 		var err error
 		for r.error() == nil {
 			block := NewFrameDataBlock(f)
-			cumx, err = block.Read(f, src, 0)
+			_, err = block.Read(f, src, 0)
 			if err != nil {
 				block.Close(f)
 				break
@@ -252,15 +249,12 @@ func (b *Blocks) initR(f *Frame, num int, src io.Reader, dict []byte) (chan Buff
 		blocks <- c
 		c <- nil // signal the collection loop that we are done
 		<-c      // wait for the collect loop to complete
-		if f.isLegacy() && cum == cumx {
-			err = lz4errors.ErrEndOfStream
-		}
 		r.fail(err)
 		close(data)
 	}()
 	// Collect the uncompressed blocks and make them available
 	// on the returned channel.
-	go func(leg bool) {
+	go func() {
 		defer close(blocks)
 		skipBlocks := false
 		for c := range blocks {
@@ -286,13 +280,10 @@ func (b *Blocks) initR(f *Frame, num int, src io.Reader, dict []byte) (chan Buff
 				_, _ = f.checksum.Write(buf)
 			}
 			f.size += uint64(len(buf))
-			if leg {
-				cum += uint32(len(buf))
-			}
 			data <- Buffer{Data: buf}
 			close(c)
 		}
-	}(f.isLegacy())
+	}()
 	return data, nil
 }
 

@@ -10,6 +10,9 @@ type dictData struct {
 
 // initDict sets the dictionary, keeping only its last winSize bytes, and
 // indexes it unless it is the dictionary already indexed.
+//
+//lean:requires ready(c) && readyDict(c)
+//lean:ensures ready(c) && readyDict(c) && window(c, dict)
 func (c *Compressor) initDict(dict []byte) {
 	if len(dict) > winSize {
 		dict = dict[len(dict)-winSize:]
@@ -28,6 +31,8 @@ func (c *Compressor) initDict(dict []byte) {
 		c.dictData.inUse = [htSize / 32]uint32{}
 	}
 	// Index every third position, like LZ4_loadDict.
+	//lean:invariant 0 <= j && j <= len(dict)+2 && ready(c) && readyDict(c) && holdsDict(c, dict)
+	//lean:decreases len(dict) - j + 3
 	for j := 0; j+8 <= len(dict); j += 3 {
 		h := blockHash(binary.LittleEndian.Uint64(dict[j:])) & (htSize - 1)
 		c.dictData.table[h] = uint16(j)
@@ -51,6 +56,12 @@ func CompressBlockWithDict(src, dst, dict []byte) (int, error) {
 //
 // It uses its own loop so that CompressBlock, the common case, does not pay
 // for the dictionary.
+//
+//lean:requires len(dst)+len(src) < space && ready(c) && readyDict(c)
+//lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && same(dict, old(dict)) && ready(c) && readyDict(c)
+//lean:ensures result0 >= 0 && (result1 != nil ==> result0 == 0)
+//lean:ensures result1 == nil && result0 > 0 ==> blockWith(dst, src, dict, result0)
+//lean:ensures result1 != nil || result0 <= 0 ==> short(dst, src)
 func (c *Compressor) CompressBlockWithDict(src, dst, dict []byte) (int, error) {
 	c.initDict(dict)
 	if len(c.dict) == 0 {
@@ -61,6 +72,9 @@ func (c *Compressor) CompressBlockWithDict(src, dst, dict []byte) (int, error) {
 
 // dictPos returns the position in the dictionary of a match for the 4 bytes
 // x at si, with h the hash of the 8 bytes there.
+//
+//lean:requires indexed(c) && 0 <= si && si < space
+//lean:ensures result1 ==> 0 <= result0 && result0+8 <= len(c.dict) && si+len(c.dict)-result0 < 65536 && loads(c.dict, result0, x)
 func (c *Compressor) dictPos(h uint32, si int, x uint32) (int, bool) {
 	h &= htSize - 1
 	if c.dictData.inUse[h/32]&(1<<(h%32)) == 0 {
@@ -75,6 +89,13 @@ func (c *Compressor) dictPos(h uint32, si int, x uint32) (int, bool) {
 
 // compressBlockDict compresses src with matches in src or in c.dict. It
 // follows CompressBlock, with one candidate per position and no unsafe loads.
+//
+//lean:requires len(dst)+len(src) < space && indexed(c)
+//lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && ready(c) && keepsDict(c, old(c))
+//lean:ensures result0 >= 0 && (err != nil ==> result0 == 0)
+//lean:ensures err == nil && result0 > 0 ==> blockWith(dst, src, c.dict, result0)
+//lean:ensures err != nil || result0 <= 0 ==> short(dst, src)
+//lean:invariant len(dst) == len(old(dst)) && same(src, old(src)) && ready(c) && keepsDict(c, old(c))
 func (c *Compressor) compressBlockDict(src, dst []byte) (_ int, err error) {
 	// As in compressBlockHC, a short dst is caught by bounds checks and
 	// recovered here. Cap it so that copies cannot reslice past its length.
@@ -87,6 +108,8 @@ func (c *Compressor) compressBlockDict(src, dst []byte) (_ int, err error) {
 
 	var si, di, anchor int
 	sn := len(src) - mfLimit
+	//lean:invariant 0 <= anchor && anchor <= si && si <= 2*len(src) && addedDict(dst, src, dict, di, anchor)
+	//lean:decreases left(src, anchor, si)
 	for si < sn {
 		match := binary.LittleEndian.Uint64(src[si:])
 		h := blockHash(match)
@@ -97,6 +120,8 @@ func (c *Compressor) compressBlockDict(src, dst []byte) (_ int, err error) {
 		var offset, n int
 		if off := si - ref; ref >= 0 && off < winSize && uint32(match) == binary.LittleEndian.Uint32(src[ref:]) {
 			offset = off
+			//lean:invariant anchor <= si && si < sn && lLen == si-anchor && ref == si-offset && 0 <= ref && copies(src, dict, si, offset, 4)
+			//lean:decreases lLen
 			for lLen > 0 && ref > 0 && src[si-1] == src[ref-1] {
 				si--
 				ref--
@@ -105,12 +130,16 @@ func (c *Compressor) compressBlockDict(src, dst []byte) (_ int, err error) {
 			n = minMatch + matchLength(src, ref+minMatch, si+minMatch, sn)
 		} else if p, ok := c.dictPos(h, si, uint32(match)); ok {
 			offset = si + len(dict) - p
+			//lean:invariant anchor <= si && si < sn && lLen == si-anchor && p == si+len(dict)-offset && 0 <= p && p+8 <= len(dict) && copies(src, dict, si, offset, 4)
+			//lean:decreases lLen
 			for lLen > 0 && p > 0 && src[si-1] == dict[p-1] {
 				si--
 				p--
 				lLen--
 			}
 			n = minMatch
+			//lean:invariant 4 <= n && p+n <= len(dict) && (n == 4 || si+n <= sn) && copies(src, dict, si, offset, n)
+			//lean:decreases len(dict) - p - n
 			for p+n < len(dict) && si+n < sn && src[si+n] == dict[p+n] {
 				n++
 			}
@@ -150,6 +179,10 @@ func (c *Compressor) compressBlockDict(src, dst []byte) (_ int, err error) {
 
 // writeSequence writes the literals lit and a match of length mLen+minMatch
 // at offset to dst at di, and returns the new position in dst.
+//
+//lean:on_panic len(old(dst)) < di+seqLen(lit, offset, mLen)
+//lean:requires 0 <= di && di <= len(dst) && len(dst) < space && len(lit) < space && 1 <= offset && offset < 65536 && 0 <= mLen && mLen < space
+//lean:ensures len(dst) == len(old(dst)) && sequenced(old(dst), di, lit, offset, mLen, dst, result)
 func writeSequence(dst []byte, di int, lit []byte, offset, mLen int) int {
 	lLen := len(lit)
 	dst[di] = byte(min(lLen, 0xF)<<4 | min(mLen, 0xF))
@@ -161,10 +194,16 @@ func writeSequence(dst []byte, di int, lit []byte, offset, mLen int) int {
 
 // writeLenExt writes the bytes extending a literal or match length n that
 // does not fit in its token nibble, and returns the new position in dst.
+//
+//lean:on_panic len(old(dst)) < di+extLen(n)
+//lean:requires 0 <= di && di <= len(dst) && len(dst) < space && 0 <= n && n < space
+//lean:ensures len(dst) == len(old(dst)) && extended(old(dst), di, n, dst, result)
 func writeLenExt(dst []byte, di, n int) int {
 	if n < 0xF {
 		return di
 	}
+	//lean:invariant len(dst) == len(old(dst)) && extending(old(dst), old(di), old(n), dst, di, n)
+	//lean:decreases n
 	for n -= 0xF; n >= 0xFF; n -= 0xFF {
 		dst[di] = 0xFF
 		di++

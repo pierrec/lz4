@@ -2,6 +2,7 @@
 
 //lean:import Lz4.Go.Bridge
 //lean:import Lz4.Go.HCBridge
+//lean:import Lz4.Go.DictBridge
 
 package lz4block
 
@@ -202,3 +203,72 @@ func hashes(x, h uint32) bool { return true }
 //
 //lean:def t ≠ none ∧ HcGo.Ready (t.getD default).hashTable (t.getD default).chainTable (t.getD default).start.toInt false
 func empty[T hcPosition](t *hcTables[T]) bool { return true }
+
+// window is that the dictionary in c is the last 64 KiB of dict.
+//
+//lean:def Bridge.bytes (c.getD default).dict = (Bridge.bytes dict).drop (dict.data.size - 65536)
+func window(c *Compressor, dict []byte) bool { return true }
+
+// holdsDict is that c has dict, which is not empty, and a place for its index. holdsDictHC is that c has dict and its index.
+//
+//lean:def (c.getD default).dict = dict ∧ (c.getD default).dictData ≠ none ∧ dict.data.size ≠ 0
+func holdsDict(c *Compressor, dict []byte) bool { return true }
+
+//lean:def ∃ d, (c.getD default).dict = some d ∧ Bridge.bytes d.dict = Bridge.bytes dict
+func holdsDictHC(c *CompressorHC, dict []byte) bool { return true }
+
+// indexed is that c is ready, and has a dictionary.
+//
+//lean:def ready c ∧ readyDict c ∧ (c.getD default).dict.data.size ≠ 0
+func indexed(c *Compressor) bool { return true }
+
+// indexing is that c has dict, and the index of its positions before j.
+//
+//lean:def ∃ d, (c.getD default).dict = some d ∧ Bridge.bytes d.dict = Bridge.bytes dict ∧ DictGo.IndexedHC d.tables.hashTable d.tables.chainTable (j.toInt.toNat + 3)
+func indexing(c *CompressorHC, dict []byte, j int) bool { return true }
+
+// equal is that src[i:i+n] and src[j:j+n] are.
+//
+//lean:def ∀ k : Nat, k < n.toInt.toNat → src.data[i.toInt.toNat + k]! = src.data[j.toInt.toNat + k]!
+func equal(src []byte, i, j, n int) bool { return true }
+
+// loads is that x is the 4 bytes at p.
+//
+//lean:def DictGo.Word b.data p.toInt.toNat x
+func loads(b []byte, p int, x uint32) bool { return true }
+
+// addedDict is that dst[:di] is sequences up to anchor in src, which follows dict.
+//
+//lean:def DictGo.Added (Bridge.bytes dst) (Bridge.bytes dict) (Bridge.bytes src) di.toInt anchor.toInt
+func addedDict(dst, src, dict []byte, di, anchor int) bool { return true }
+
+// copies is that the n bytes at si are those offset bytes before, in dict and then src.
+//
+//lean:def DictGo.Copies (Bridge.bytes dict) (Bridge.bytes src) si.toInt offset.toInt n.toInt
+func copies(src, dict []byte, si, offset, n int) bool { return true }
+
+// left gets smaller if anchor grows, and if si does and anchor stays.
+//
+//lean:def (src.data.size - anchor.toInt) * (2 * src.data.size + 2) + (2 * src.data.size - si.toInt)
+func left(src []byte, anchor, si int) int { return 0 }
+
+// extLen is how many bytes writeLenExt writes, and extended that it did. extending is that it has n left to add.
+//
+//lean:def ((Fmt.ext n.toInt.toNat).length : Int)
+func extLen(n int) int { return 0 }
+
+//lean:def DictGo.Wrote (Bridge.bytes dst0) di0.toInt (Fmt.ext n0.toInt.toNat) (Bridge.bytes dst) di.toInt
+func extended(dst0 []byte, di0, n0 int, dst []byte, di int) bool { return true }
+
+//lean:def 0 ≤ n.toInt ∧ ∃ k : Nat, n0.toInt = 15 + 255 * k + n.toInt ∧ DictGo.Wrote (Bridge.bytes dst0) di0.toInt (List.replicate k (Fmt.b 255)) (Bridge.bytes dst) di.toInt
+func extending(dst0 []byte, di0, n0 int, dst []byte, di, n int) bool { return true }
+
+// seqLen is how many bytes writeSequence writes, and sequenced that it did.
+//
+//lean:def ((Fmt.encSeq (Bridge.bytes lit) offset.toInt.toNat (mLen.toInt.toNat + 4)).length : Int)
+func seqLen(lit []byte, offset, mLen int) int { return 0 }
+
+//lean:def DictGo.Wrote (Bridge.bytes dst0) di0.toInt (Fmt.encSeq (Bridge.bytes lit) offset.toInt.toNat (mLen.toInt.toNat + 4)) (Bridge.bytes dst) di.toInt
+func sequenced(dst0 []byte, di0 int, lit []byte, offset, mLen int, dst []byte, di int) bool {
+	return true
+}

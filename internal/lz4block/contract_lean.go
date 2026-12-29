@@ -5,8 +5,8 @@
 
 package lz4block
 
-// These name what UncompressBlock and the two CompressBlocks promise and ask for, so they have to be trusted. Only go2lean, which reads
-// the package with the tag lean, sees this file and proof_lean.go, which has what the proofs alone need.
+// These name what UncompressBlock, the two CompressBlocks and the two CompressBlockWithDicts promise and ask for, so they have to be
+// trusted. Only go2lean, which reads the package with the tag lean, sees this file and proof_lean.go, which has what the proofs alone need.
 
 // space is how many bytes of memory a program has at most, for slices that do not overlap.
 const space = 1<<48 - 32
@@ -53,3 +53,16 @@ func keepsDictHC(c, c0 *CompressorHC) bool { return true }
 //
 //lean:def c ≠ none ∧ HcGo.Ready (c.getD default).small.hashTable (c.getD default).small.chainTable (c.getD default).small.start.toInt (c.getD default).smallDirty ∧ ∀ t, (c.getD default).large = some t → HcGo.Ready t.hashTable t.chainTable 0 (c.getD default).largeDirty
 func readyHC(c *CompressorHC) bool { return true }
+
+// blockWith is that dst[:n] is a block that stands for src, given dict.
+//
+//lean:def Lz4.Enc.Valid (Bridge.bytes dict) (Bridge.bytes src) ((Bridge.bytes dst).take n.toInt.toNat) ∧ n.toInt ≤ dst.data.size
+func blockWith(dst, src, dict []byte, n int) bool { return true }
+
+// readyDict is that c has no dictionary, or one and its index: Indexed of proofs/Lz4/TCB/Go.lean. readyDictHC is that too, with IndexedHC.
+//
+//lean:def (c.getD default).dict.data.size ≤ 65536 ∧ ((c.getD default).dictData = none → (c.getD default).dict.data.size = 0) ∧ ∀ d, (c.getD default).dictData = some d → DictGo.Indexed d.table d.inUse (c.getD default).dict.data.size
+func readyDict(c *Compressor) bool { return true }
+
+//lean:def ∀ d, (c.getD default).dict = some d → d.dict.data.size ≤ 65536 ∧ DictGo.IndexedHC d.tables.hashTable d.tables.chainTable d.dict.data.size
+func readyDictHC(c *CompressorHC) bool { return true }

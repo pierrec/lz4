@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Checks that lz4's block codec assembly is what the proofs in this directory are about, and that the proofs hold.
+"""Checks that the assembly of lz4's block codec and checksum is what the proofs in this directory are about, and that the proofs hold.
 
   0. Fetches Verified Garbage's instruction models and go2lean, at the commits that REPOS names, into .lake.
-  1. Writes the listings, the files Code.lean, from ../internal/lz4block/*.s, and has go2lean write a model in Lean of the
+  1. Writes the listings of the block codec, the files Code.lean, from ../internal/lz4block/*.s, and has go2lean write a model in Lean of the
      Go code there into .lake/model. Git keeps neither. Every amd64 and arm64 system builds the Go files that go2lean reads.
   2. The proofs cover every assembly function in the module, for any system or build tag, but for those in OTHERS.
   3. Lean accepts every proof, and so does leanchecker, which gives each one to Lean's kernel again. The theorems state what
@@ -62,20 +62,21 @@ with tempfile.TemporaryDirectory() as T:
 for m,s in zip(MODELS,models['amd64']): os.makedirs('.lake/model/'+os.path.dirname(m),exist_ok=True); open('.lake/model/'+m,'w').write(s)
 print('model: up to date with the Go code')
 # go2lean read the files that Linux builds with the tag lean. Without it, every system must build the same, but for the two *_lean.go.
-def files(goos,arch,cgo,*tags): return subprocess.run(['go','list',*tags,'-f','{{.ImportPath}}: {{.GoFiles}} {{.CgoFiles}} {{.SFiles}}',*('./'+os.path.dirname(m) for m in MODELS)],
+def files(goos,arch,cgo,*tags): return subprocess.run(['go','list',*tags,'-f','{{.ImportPath}}: {{.GoFiles}} {{.CgoFiles}} {{.SFiles}}',*('./'+os.path.dirname(m) for m in MODELS),'./internal/xxh32'],
     cwd='..',env=dict(os.environ,GOOS=goos,GOARCH=arch,CGO_ENABLED=cgo,GOFLAGS=''),check=True,capture_output=True,text=True).stdout
 systems=re.findall(r'^(\w+)/(amd64|arm64)$',subprocess.run(['go','tool','dist','list'],check=True,capture_output=True,text=True).stdout,re.M)
 for goos,arch in systems:
     model,built=files('linux',arch,'0','-tags=lean').replace(' contract_lean.go','').replace(' proof_lean.go',''),files(goos,arch,'1')
     if model!=built: die(f'the model is not of the files that {goos}/{arch} builds. It is of\n{model}and not of\n{built}')
-print(f'Go files: the model is of those that all {len(systems)} amd64 and arm64 systems build')
+print(f'Go files: the model and the listings are of those that all {len(systems)} amd64 and arm64 systems build')
 
-# Each function, and the size of its frame, with what arm64 saves there.
-FUNCS=[('amd64','decodeBlock',0x68),('arm64','decodeBlock',128)]+[(a,f,n) for f in('compressBlockChunk','hcNext16','hcNext32') for a,n in(('amd64',0x40),('arm64',80))]
+# Each function, its package, and the size of its frame, with what arm64 saves there.
+FUNCS=[('amd64','lz4block','decodeBlock',0x68),('arm64','lz4block','decodeBlock',128)]+[(a,'lz4block',f,n) for f in('compressBlockChunk','hcNext16','hcNext32') for a,n in(('amd64',0x40),('arm64',80))]+[(a,'xxh32',f,0) for f in('ChecksumZero','update') for a in('amd64','arm64')]
 PROVED={f'internal/lz4block/{f}_{a}.s':fns for a in('amd64','arm64') for f,fns in dict(decode=['decodeBlock'],encode=['compressBlockChunk'],hc=['hcNext16','hcNext32']).items()}
-# Assembly that has no proof here: questions about the CPU, the checksum, and the 32-bit arm decoder.
+PROVED|={f'internal/xxh32/xxh32zero_{a}.s':['ChecksumZero','update'] for a in('amd64','arm64')}
+# Assembly that has no proof here: questions about the CPU, and what is for 32-bit arm.
 OTHERS={'internal/lz4block/cpu_amd64.s':['cpuHasAVX2','cpuHasPrefetchW'],'internal/lz4block/decode_arm.s':['decodeBlock'],
-  **{f'internal/xxh32/xxh32zero_{a}.s':['ChecksumZero','update'] for a in('amd64','arm64','arm')}}
+  'internal/xxh32/xxh32zero_arm.s':['ChecksumZero','update']}
 # Reads the files, and not what Go builds from them, which depends on the system and on build tags.
 found={}
 for p,ds,fs in os.walk('..'):
@@ -84,8 +85,8 @@ for p,ds,fs in os.walk('..'):
         if not f.endswith(('.s','.S','.h','.syso')): continue
         n=os.path.relpath(os.path.join(p,f),'..'); text=re.sub(r'//.*','',open(os.path.join(p,f),errors='replace').read())
         found[n]=re.findall(r'\bTEXT\b\s*·?([^\s,(]*)',text)
-        # A macro or a condition could make a proved function another one on another system.
-        if n in PROVED and (x:={l for l in map(str.strip,text.split('\n')) if l.startswith('#')}-{'#include "textflag.h"','#include "funcdata.h"'}): die(n,'has preprocessor lines that the proofs do not cover:',*sorted(x))
+        # A condition could make a proved function another one on another system. A macro that no condition is about cannot.
+        if n in PROVED and (x:={l for l in map(str.strip,text.split('\n')) if re.match(r'#(?!define\b)',l)}-{'#include "textflag.h"','#include "funcdata.h"'}): die(n,'has preprocessor lines that the proofs do not cover:',*sorted(x))
 listed=PROVED|OTHERS
 for n in sorted(found.keys()|listed.keys()):
     have,want=set(found.get(n,[])),set(listed.get(n,[]))
@@ -119,11 +120,13 @@ if r.returncode: die('Dump.lean',r.stdout[-2000:]+r.stderr[-2000:])
 listings={n:match.listing(b) for n,_,b in(p.partition('\n') for p in re.split(r'^== ',r.stdout,flags=re.M)[1:])}
 with tempfile.TemporaryDirectory() as T:
     for arch,A in dict(amd64=match.Amd64,arm64=match.Arm64).items():
-        bin=f'{T}/{arch}.test'; subprocess.run(['go','test','-c','-o',bin,'./internal/lz4block'],cwd='..',env=dict(os.environ,GOARCH=arch,GOOS='linux',CGO_ENABLED='0'),check=True)
-        symbols=match.linked(bin)
-        for a,fn,frame in FUNCS:
+        symbols={}
+        for pkg in('lz4block','xxh32'):
+            bin=f'{T}/{pkg}_{arch}.test'; subprocess.run(['go','test','-c','-o',bin,'./internal/'+pkg],cwd='..',env=dict(os.environ,GOARCH=arch,GOOS='linux',CGO_ENABLED='0'),check=True)
+            symbols[pkg]=match.linked(bin)
+        for a,pkg,fn,frame in FUNCS:
             if a!=arch: continue
-            try: l,n=match.match(A,listings[f'{arch} {fn}'],symbols,fn,frame)
+            try: l,n=match.match(A,listings[f'{arch} {fn}'],symbols[pkg],pkg,fn,frame)
             except match.Mismatch as e: die(arch,fn,'is not the proved listing:',*e.args)
             print(f'machine code: {arch} {fn}, {l} labels and {n} instructions, with padding, agree')
 print('ok')

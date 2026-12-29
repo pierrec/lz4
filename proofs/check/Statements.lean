@@ -2,6 +2,8 @@ import Lz4.Go.Block
 import Lz4.Go.HCBlock
 import Lz4.Go.Contracts
 import Lz4.Frame
+import Lz4.AMD64.XXH32.Theorem
+import Lz4.ARM64.XXH32.Theorem
 /-! What the proofs prove, in full, for check.py. Lean compares each statement here with what the theorem states, so nothing can change
 the one without the other. This file has `open` and no `namespace`, so that a name which a proof file defines again is ambiguous here: in a
 `namespace`, Lean would take the new one for both. -/
@@ -121,6 +123,10 @@ proved HC.hcNext16_vg : ∀ v src hash chain seqs slen start si low sn longest d
 proved HC.hcNext32_vg : ∀ v src hash chain seqs slen start si low sn longest depth room,
   HPre 4 (call v) src hash chain seqs slen start si low sn longest depth room →
   Runs cpu HC.vcode32 (fun t => HDone 4 (call v) (call t) src hash chain seqs slen si low sn longest room) (HC.vcode32 .L_entry) v
+proved XXH32.ChecksumZero_vg : ∀ v p n, XXH32.Zero.At (XXH32.call v) p n →
+  Runs XXH32.cpu XXH32.zero (fun t => XXH32.Zero.Done (XXH32.call v) (XXH32.call t) p n) (XXH32.zero .L_entry) v
+proved XXH32.update_vg : ∀ v a buf p n, XXH32.Update.At (XXH32.call v) a buf p n →
+  Runs XXH32.cpu XXH32.update (fun t => XXH32.Update.Done (XXH32.call v) (XXH32.call t) a buf p n) (XXH32.update .L_entry) v
 end
 section
 open ARM64 AArch64
@@ -134,6 +140,10 @@ proved HC.hcNext16_vg : ∀ v src hash chain seqs slen start si low sn longest d
 proved HC.hcNext32_vg : ∀ v src hash chain seqs slen start si low sn longest depth room,
   HPre 4 (call v) src hash chain seqs slen start si low sn longest depth room →
   Runs cpu HC.vcode32 (fun t => HDone 4 (call v) (call t) src hash chain seqs slen si low sn longest room) (HC.vcode32 .L_entry) v
+proved XXH32.ChecksumZero_vg : ∀ v p n, XXH32.Zero.At (XXH32.call v) p n →
+  Runs XXH32.cpu XXH32.zero (fun t => XXH32.Zero.Done (XXH32.call v) (XXH32.call t) p n) (XXH32.zero .L_entry) v
+proved XXH32.update_vg : ∀ v a buf p n, XXH32.Update.At (XXH32.call v) a buf p n →
+  Runs XXH32.cpu XXH32.update (fun t => XXH32.Update.Done (XXH32.call v) (XXH32.call t) a buf p n) (XXH32.update .L_entry) v
 end
 
 /-! ### The Go code -/
@@ -173,7 +183,8 @@ example : Fmt.xxh32 ((List.range 26).map fun i => .ofNat 8 (97 + i)) = 0x63A14D5
 /-! ### What has to be trusted -/
 -- check.py compares the listings, which are the names after `but for`, with the machine code.
 trusted decodeBlock.IsAsm, compressBlockChunk.IsAsm, hcNext16.IsAsm, hcNext32.IsAsm, UncompressBlock.spec, Compressor.CompressBlock.spec,
-  CompressorHC.CompressBlock.spec, Enc.Valid, Block.decode, Fmt.Block, Fmt.File, Call.Keeps
+  CompressorHC.CompressBlock.spec, Enc.Valid, Block.decode, Fmt.Block, Fmt.File, Call.Keeps, XXH32.Zero.At, XXH32.Zero.Done,
+  XXH32.Update.At, XXH32.Update.Done, AMD64.XXH32.cpu, AMD64.XXH32.call, ARM64.XXH32.cpu, ARM64.XXH32.call
   but for AMD64.Decode.vcode, ARM64.Decode.vcode, Decode.Lab, AMD64.Fast.vcode, ARM64.Fast.vcode, Fast.Lab,
     AMD64.HC.vcode16, AMD64.HC.vcode32, ARM64.HC.vcode16, ARM64.HC.vcode32, HC.Lab
 -- No `spec` says that a call leaves all other memory as it was, so this is that the first theorems do.

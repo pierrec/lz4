@@ -1,22 +1,24 @@
-# Proofs of the block codec
+# Proofs of the block codec and the checksum
 
-These are machine-checked proofs, in [Lean](https://lean-lang.org), that the amd64 and arm64 assembly in `internal/lz4block`, and
-the Go code around it, do what LZ4 needs of them, for every input and not only those that a test or a fuzzer tries. The directory has
-its own `go.mod` so that `go get` does not download it.
+These are machine-checked proofs, in [Lean](https://lean-lang.org), that the amd64 and arm64 assembly in `internal/lz4block`, the Go
+code around it, and the assembly in `internal/xxh32` do what LZ4 needs of them, for every input and not only those that a test or a
+fuzzer tries. The directory has its own `go.mod` so that `go get` does not download it.
 
 | Assembly | What is proved | Statement |
 |---|---|---|
 | `decodeBlock` | It writes what the block decodes to, or returns an error if the block is invalid or `dst` is too short. | `decodeBlock_vg` |
 | `compressBlockChunk` (`Fast`) | What it has written so far decodes to the input so far, with or without `inUse`. | `compress_vg` |
 | `hcNext16`, `hcNext32` (HC) | Every match it lists is a true copy within the format's limits, in order, and its tables stay sound. | `hcNext16_vg`, `hcNext32_vg` |
+| `ChecksumZero` (xxHash-32) | It returns the xxHash-32 of its input. | `ChecksumZero_vg` |
+| `update` (xxHash-32) | It takes the four numbers that a hash keeps past the 16 bytes of `buf`, if there is one, and then all whole stripes of 16 bytes in `input`. | `update_vg` |
 
 Each is proved for both architectures. Each also says that the function returns, and reads and writes nothing but the memory it is
-given: not one byte past `src` or `dst`.
+given: not one byte past `src`, `dst` or `input`.
 
-`Lz4/Contract/Go.lean` says the same in Go's terms, with lists in place of memory and integers in place of registers. `Lz4/Go/Contracts.lean`
-proves that the assembly keeps those contracts too (`decodeBlock.contract` and so on), whenever its arguments and buffers are where
-`FPre`, `Enc.Vars.At` and `Hc.Vars.At` in `Lz4/TCB/Call.lean` say. The last two ask only that whole Go objects are apart. That the two
-tables in a `Compressor` or an `hcTables` are apart from each other follows from where the struct has them.
+For the block codec, `Lz4/Contract/Go.lean` says the same in Go's terms, with lists in place of memory and integers in place of registers.
+`Lz4/Go/Contracts.lean` proves that the assembly keeps those contracts too (`decodeBlock.contract` and so on), whenever its arguments and
+buffers are where `FPre`, `Enc.Vars.At` and `Hc.Vars.At` in `Lz4/TCB/Call.lean` say. The last two ask only that whole Go objects are apart.
+That the two tables in a `Compressor` or an `hcTables` are apart from each other follows from where the struct has them.
 
 The Go functions that call the assembly are proved from those contracts, as they are in the Go files:
 
@@ -55,6 +57,11 @@ blocks, which old releases of this package wrote, and the size of the data after
 or read one wrong. A linked block is proved only as a block whose dictionary is the output before it, and not that `Reader` passes the
 right output. Content and block checksums, where a file has them, would show most such mistakes in what is read.
 
+**Of the checksum, only the assembly is proved.** The checksums of a block and of a frame's header are each one call of `ChecksumZero`. That
+of a frame's content goes through Go code that has no proof, in `internal/xxh32/xxh32zero.go`: `Write` keeps what is left of a stripe until
+the next call, and `Sum32` finishes the hash. A bug there could make `Writer` give a file a checksum that other programs reject, or `Reader`
+reject a good file or miss a damaged one. go2lean cannot translate `Write` yet.
+
 **Compressing with a dictionary is proved only for HC's main loop**, `compressBlockHC`. The block that it writes decodes to `src`, given the
 dictionary, if the tables that it starts from have only positions in the dictionary. A block made with the end of a dictionary also decodes
 with all of it, `Enc.Valid.longer`, as `CompressBlockWithDict` needs, which uses only the last 64 KiB. Nothing is proved about
@@ -62,9 +69,9 @@ with all of it, `Enc.Valid.longer`, as `CompressBlockWithDict` needs, which uses
 there, a block could decode to the wrong data, or not at all, and HC's assembly could read outside `src`. `check/Statements.lean` does not
 list what is proved of `compressBlockHC`, because what it asks of the tables is not in the files to trust below.
 
-Also not covered: the pure-Go codec that other systems and build tags use, `CompressorCCompat` and
-`CompressorCCompatHC`, the package's functions around these, xxHash, the 32-bit arm decoder, the time that anything takes, Go's assembler
-for other versions of Go than the one that `check.py` ran with, and faults in Lean or in the processor.
+Also not covered: the pure-Go codec that other systems and build tags use, `CompressorCCompat` and `CompressorCCompatHC`, the package's
+functions around these, the pure-Go checksum, the 32-bit arm assembly, the time that anything takes, Go's assembler for other versions of
+Go than the one that `check.py` ran with, and faults in Lean or in the processor.
 
 ## What to trust
 
@@ -76,7 +83,7 @@ how they read by mistake: with a coercion or another instance, a `notation` or `
 - `check/`, which says what is proved. `check/Statements.lean` has the statements in full, and fails if one of them says something with a
   definition that is not in the next two. `check.py` compares the proved listings byte for byte with the machine code that Go links for
   Linux, in Verified Garbage's encoding of each instruction. Go's assembler spells two x86-64 instructions in another way, which
-  `spellings` in `check/match.py` has. `check.py` refuses conditions and macros in the assembly, and checks that all other amd64 and
+  `spellings` in `check/match.py` has. `check.py` refuses conditions in the assembly, and checks that all other amd64 and
   arm64 systems build the same files, Go files included. It does not compare what a plugin or a Go shared library links, which has
   other bytes on amd64. It names the commits of Verified Garbage and go2lean that it fetches. What it runs also depends on `lakefile.toml`,
   `lean-toolchain` and the `proofs` job in `.github/workflows/ci.yml`.
@@ -93,6 +100,7 @@ how they read by mistake: with a coercion or another instance, a `notation` or `
 | `Asm.lean` | That a Go call of an assembly function is a run of its machine code, with Go's values where the code looks for them: `decodeBlock.IsAsm`, `compressBlockChunk.IsAsm`, `hcNext16.IsAsm` and `hcNext32.IsAsm`. |
 | `Vars.lean`, `Go.lean`, `Seq.lean` | What Go's values are, as lists and numbers. |
 | `Call.lean` | Where a call finds them in memory: `FPre`, `Enc.Vars.At` and `Hc.Vars.At`. Also that a call leaves all other memory, and the registers that Go must have back, as they were, `Call.Keeps`, and what the decoder's calls of Go's `memmove` do, `Call.Moved`. |
+| `XXH32.lean` | The same for `ChecksumZero` and `update`: where a call finds its arguments, `Zero.At` and `Update.At`, and what it does, `Zero.Done` and `Update.Done`. Also four instructions that Verified Garbage lacks: a 32-bit `IMUL` by a constant on x86-64, and on arm64 `LDP` and `STP` of 32-bit registers and a 32-bit `STR` to the stack. |
 | `AMD64.lean`, `ARM64.lean` | An architecture's stack frame and arguments. Also three instructions that Verified Garbage lacks on x86-64: `PREFETCHW`, and Go's test of each of two feature flags. |
 | `Cpu.lean` | The rules for jumps, and that a run ends. |
 
@@ -100,10 +108,11 @@ From `Asm.lean`, `Lz4/Go/Contracts.lean` proves the contracts of the Go function
 and what their `//lean:reads` lines say, that a call leaves `src` as it was. So nobody has to compare those comments with what is proved of
 the assembly, or read the contracts between the two, in `Lz4/Contract.lean` and `Lz4/Contract/`, or `internal/lz4block/proof_lean.go`.
 
-`Call.lean` assumes that no memory the function writes overlaps anything else that it is given, so
-`dst` overlaps neither `src` nor the dictionary, that one load may read from both if `dst` comes right after the dictionary, and
-that addresses are ones that an operating system gives a program: `dst` is not in the first 32 bytes, and `src`, `dst` and the
-dictionary end below 2^48. The last of these is false of memory from C that has tagged addresses, as on arm64 Android.
+`Call.lean` assumes that no memory the function writes overlaps anything else that it is given, so `dst` overlaps neither `src` nor the
+dictionary, that one load may read from both if `dst` comes right after the dictionary, and that addresses are ones that an operating system
+gives a program: `dst` is not in the first 32 bytes, and `src`, `dst` and the dictionary end below 2^48. `XXH32.lean` assumes only that
+`input` ends below 2^48. The bound of 2^48 does
+not hold for memory from C that has tagged addresses, as on arm64 Android.
 
 These have to be true too, and are not ours or not in Lean:
 
@@ -137,17 +146,19 @@ starts with `go2lean:` is about Go that it cannot translate.
 `check.py` fails if the module has an assembly function that is neither proved nor named in its list `OTHERS`: add a proof, or a
 line to that list, which says in review that the function has none.
 
-`check.py` generates the listings anew on each run, so it is about the assembly as it is now, and fails when a change breaks a
-proof. Repair the proofs until Lean accepts them. The statements above must stay as they are, so a change that only makes the
-code faster needs no review of its correctness beyond a passing `check.py`. A change to one of the files above does.
+`check.py` generates the listings of the block codec anew on each run, so it is about the assembly as it is now, and fails when a change
+breaks a proof. Those of the checksum are written by hand, in the two `XXH32/Listing.lean`. Change them with the assembly: `check.py` fails
+if they differ from the machine code. Repair the proofs until Lean accepts them. The statements above must stay as they are, so a change
+that only makes the code faster needs no review of its correctness beyond a passing `check.py`. A change to one of the files above does.
 
 If only one architecture's listing breaks a proof that the two share, split that proof with `cases arch`. A step that `gen.py` does
 not know needs a case there, in `Machine.lean`, and in the `Vg.lean` and `Link.lean` of the architecture.
 
-The proofs are of steps on one small machine, `Lz4/Machine.lean`, which all four functions share on both architectures: a step is what
-an instruction does, or a few that belong together, and a number has a name in place of a register. `gen.py` prints the assembly in
-those steps. `Vg.lean` says which instructions each step is on an architecture, and `Link.lean` proves that they do it on Verified
-Garbage's machine. So nothing about the small machine has to be trusted.
+The proofs about the block codec are of steps on one small machine, `Lz4/Machine.lean`, which its four functions share on both
+architectures: a step is what an instruction does, or a few that belong together, and a number has a name in place of a register. `gen.py`
+prints the assembly in those steps. `Vg.lean` says which instructions each step is on an architecture, and `Link.lean` proves that they do
+it on Verified Garbage's machine. So nothing about the small machine has to be trusted. The proofs about the checksum are shorter, and work
+on Verified Garbage's machines directly.
 
 | Part of `Lz4/` | About |
 |---|---|
@@ -157,4 +168,5 @@ Garbage's machine. So nothing about the small machine has to be trusted.
 | `Go` | The proofs about the Go code, and those that join the two |
 | `Machine`, `Memory`, `Link` | The small machine, how memory holds its state, and how a proof on it becomes one on another machine |
 | `Decode`, `Fast`, `HC` | The proofs about `decodeBlock`, `compressBlockChunk`, and `hcNext16` and `hcNext32`, each for both architectures |
+| `XXH32` | Facts about xxHash-32 that `AMD64/XXH32` and `ARM64/XXH32` share, which have its listing and theorems for each architecture |
 | `AMD64`, `ARM64` | `Vg.lean` and `Link.lean`, and for each function the listing `Code.lean`, which is not in git, and `Theorem.lean`, which has the theorems of the table at the top |

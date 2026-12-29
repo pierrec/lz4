@@ -124,9 +124,9 @@ README describes the package itself.
   committed assembly differs from the generator's output. The rest is
   hand-written: the arm decoder `internal/lz4block/decode_arm.s` and the
   xxHash32 kernels in `internal/xxh32/xxh32zero_{amd64,arm64,arm}.s`.
-- `proofs/` proves, in Lean, that the assembly of the block codec is correct on
-  amd64 and arm64, and so is the Go code around it, whose contracts are its
-  `//lean:` comments. The CI `proofs` job fails when a change to either breaks
+- `proofs/` proves, in Lean, that the assembly of the block codec and of
+  xxHash32 is correct on amd64 and arm64, and so is the Go code around the
+  codec, whose contracts are its `//lean:` comments. The CI `proofs` job fails when a change to either breaks
   a proof, or adds an assembly function that has none: run
   `proofs/check/check.py` and repair the proof, as `proofs/README.md` says.
   All that has to be trusted is in the files that it lists under "What to

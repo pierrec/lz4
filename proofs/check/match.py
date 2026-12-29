@@ -27,8 +27,8 @@ i32=lambda b:int.from_bytes(b,'little',signed=True)
 class Arm64:
     NOPS=[bytes.fromhex('1f2003d5')]
     # STR X30,[SP,#-n]!; STUR X29,[SP,#-8]; SUB X29,SP,#8. A function that calls nothing keeps X30 on return.
-    PRO={128:'fe0f18f8 fd831ff8 fd2300d1',80:'fe0f1bf8 fd831ff8 fd2300d1'}
-    EPI={128:'fd835ff8 fe0748f8 c0035fd6',80:'fd230191 ff430191 c0035fd6'}
+    PRO={0:'',128:'fe0f18f8 fd831ff8 fd2300d1',80:'fe0f1bf8 fd831ff8 fd2300d1'}
+    EPI={0:'c0035fd6',128:'fd835ff8 fe0748f8 c0035fd6',80:'fd230191 ff430191 c0035fd6'}
     @staticmethod
     def spellings(p): return [p]
     @staticmethod
@@ -36,14 +36,15 @@ class Arm64:
         """The kind of jump that c starts with, its condition, where it goes from its start, and its length."""
         w=int.from_bytes(c[:4],'little'); rel=lambda v,b:4*(v-(v>>(b-1)<<b))
         if w>>24==0x54 and not w&16: return 'jcc',w&15,rel(w>>5&0x7ffff,19),4
+        if w>>24==0xb4: return 'jcc',16+(w&31),rel(w>>5&0x7ffff,19),4   # CBZ
         if w>>26 in(5,0x25): return 'jmp' if w>>26==5 else 'call',None,rel(w&0x3ffffff,26),4
 
 class Amd64:
     # As Go's assembler pads.
     NOPS=[bytes.fromhex(x) for x in('90','6690','0f1f00','0f1f4000','0f1f440000','660f1f440000','0f1f8000000000','0f1f840000000000','660f1f840000000000')]
     # PUSHQ BP; MOVQ SP, BP; SUBQ $n, SP, and back.
-    PRO={n:f'55 4889e5 4883ec{n:02x}' for n in(0x68,0x40)}
-    EPI={n:f'4883c4{n:02x} 5d c3' for n in(0x68,0x40)}
+    PRO={0:''}|{n:f'55 4889e5 4883ec{n:02x}' for n in(0x68,0x40)}
+    EPI={0:'c3'}|{n:f'4883c4{n:02x} 5d c3' for n in(0x68,0x40)}
     @staticmethod
     def spellings(p):
         """The proved instruction p, and what Go's assembler has in its place. MOVBQZX and MOVWQZX from memory have a REX.W, to say that
@@ -58,9 +59,9 @@ class Amd64:
         if c[0]==0xeb: return 'jmp',None,2+i32(c[1:2]),2
         if c[0] in(0xe9,0xe8): return 'jmp' if c[0]==0xe9 else 'call',None,5+i32(c[1:5]),5
 
-def match(A,B,symbols,fn,frame):
+def match(A,B,symbols,pkg,fn,frame):
     """Returns the numbers of labels and of instructions that agree, or raises Mismatch."""
-    pkg='github.com/pierrec/lz4/v4/internal/lz4block.'; base,code=symbols[pkg+fn+'.abi0']; used={}
+    pkg=f'github.com/pierrec/lz4/v4/internal/{pkg}.'; base,code=symbols[pkg+fn+'.abi0']; used={}
     def nop(a): return max((len(x) for x in A.NOPS if code.startswith(x,a)),default=0)
     def take(a,n): used[a]=n; return a+n
     def whole(a,h,what):
@@ -104,6 +105,7 @@ def match(A,B,symbols,fn,frame):
             if n>len(B): raise Mismatch(l,'the listing loops here, and the code does not')
     a,n=0,0
     while a<len(code):
+        if a not in used and len(code)-a<16 and not any(code[a:]): break   # what fills an arm64 function up to 16 bytes
         if a not in used and not nop(a): raise Mismatch('linked but not proved',hex(base+a),code[a:a+16].hex())
         n+=a in used; a+=used.get(a) or nop(a)
     if n!=len(used): raise Mismatch('two ways to read the same bytes')

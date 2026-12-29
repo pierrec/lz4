@@ -45,10 +45,6 @@ namespace Fmt
 set_option linter.deprecated false
 open Lz4.Block (Byte)
 
-/-- NOT in the format: at least one sequence, and the block stops right after a match. -/
-def StopsAfterMatch (dict block out : List Byte) : Prop :=
-  block ≠ [] ∧ Seqs dict [] block out
-
 open Lz4.Block
 
 theorem b_toNat {n} (h : n < 256) : (b n).toNat = n := by simp [b]; omega

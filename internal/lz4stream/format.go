@@ -24,6 +24,9 @@ const (
 
 // parser says what the bytes of a file are. It does no I/O: the Frame reads
 // what comes next, and passes it to the method for it.
+//
+// go2lean translates the functions marked //lean: here, and
+// proofs/Lz4/Go/Reader.lean proves what files they accept.
 type parser struct {
 	Descriptor FrameDescriptor
 	next       next
@@ -35,11 +38,14 @@ type parser struct {
 }
 
 // mayEnd reports whether a file can end here.
+//
+//lean:ensures true
 func (p *parser) mayEnd() bool {
 	// Legacy frames have no end mark.
 	return p.next == atMagic || p.legacy && (p.next == atBlock || p.next == atPeek)
 }
 
+//lean:ensures true
 func (p *parser) magic(x uint32) error {
 	switch {
 	case x == frameMagic:
@@ -58,9 +64,12 @@ func (p *parser) magic(x uint32) error {
 	return nil
 }
 
+//lean:ensures true
 func (p *parser) skipped() { p.next = atMagic }
 
 // descriptorLen is the length of a descriptor with these flags.
+//
+//lean:ensures true
 func (x DescriptorFlags) descriptorLen() int {
 	n := 3
 	if x.Size() {
@@ -73,6 +82,8 @@ func (x DescriptorFlags) descriptorLen() int {
 }
 
 // descriptor takes the descriptorLen bytes of a descriptor.
+//
+//lean:ensures true
 func (p *parser) descriptor(b []byte) error {
 	p.legacy = false // only now, as magic may have ended a legacy frame
 	p.size = 0
@@ -105,6 +116,7 @@ func (p *parser) descriptor(b []byte) error {
 	return nil
 }
 
+//lean:ensures true
 func (p *parser) block(x uint32) error {
 	switch {
 	case !p.legacy:
@@ -126,6 +138,8 @@ func (p *parser) block(x uint32) error {
 }
 
 // peek takes whether there is more after a size that may be a kernel image's.
+//
+//lean:ensures true
 func (p *parser) peek(more bool) error {
 	if !more {
 		p.next = atMagic
@@ -148,10 +162,13 @@ func (p *parser) data(x uint32) error {
 	return nil
 }
 
+//lean:ensures true
 func (p *parser) dataRead() { p.next = atBlock }
 
 // end takes the checksum that the frame ends with, and that of its output. Both
 // are 0 if the frame has none.
+//
+//lean:ensures true
 func (p *parser) end(want, got uint32) error {
 	if want != got {
 		return fmt.Errorf("%w: got %x; expected %x", lz4errors.ErrInvalidFrameChecksum, got, want)

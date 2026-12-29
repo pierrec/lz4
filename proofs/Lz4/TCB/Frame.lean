@@ -81,11 +81,16 @@ def outSum (d : Desc) (out : List Byte) : List Byte := if d.contentSum then le 4
 def window (d : Desc) (dict out : List Byte) : List Byte := if d.linked then dict ++ out else dict
 end Desc
 
+/-- `data` is a compressed block that can be read as `out`.
+CHOICE: the format has rules for how a block ends, and none of them are here, because `UncompressBlock` does not check them. `Block` needs only
+that literals come last, and this allows a block that stops after a match too. -/
+def Reading (dict data out : List Byte) : Prop := Block dict data out ∨ StopsAfterMatch dict data out
+
 /-- The bytes `enc` are blocks that take the output from `out` to `fin`. Neither the data of a block nor what it decodes to is longer than
 the maximum. An uncompressed block may be empty: its size then is not 0, which is the end mark. -/
 inductive Blocks (d : Desc) (dict : List Byte) : List Byte → List Byte → List Byte → Prop
   | nil (out) : Blocks d dict out [] out
-  | compressed {out data new enc fin} : Block (d.window dict out) data new → data.length ≤ d.max → new.length ≤ d.max →
+  | compressed {out data new enc fin} : Reading (d.window dict out) data new → data.length ≤ d.max → new.length ≤ d.max →
       Blocks d dict (out ++ new) enc fin → Blocks d dict out (le 4 data.length ++ (data ++ (d.blockSum data ++ enc))) fin
   | uncompressed {out data enc fin} : data.length ≤ d.max →
       Blocks d dict (out ++ data) enc fin → Blocks d dict out (le 4 (2 ^ 31 + data.length) ++ (data ++ (d.blockSum data ++ enc))) fin
@@ -96,34 +101,43 @@ def Frame (dict frame out : List Byte) : Prop :=
   ∃ (d : Desc) (enc : List Byte), d.Ok ∧ Blocks d dict [] enc out ∧ (∀ n ∈ d.size, n = out.length ∨ n = 0) ∧
     frame = d.header ++ (enc ++ (le 4 0 ++ d.outSum out))
 
-/-! ### A legacy frame -/
+/-! ### A file -/
+/-- What a block of a legacy frame decodes to is no longer than this. Its data is no longer than a compressor can make that, which is less than
+any magic number. So a decoder can tell the next frame from another block. -/
 def legacyMax : Nat := 2 ^ 23
-/-- The bytes `enc` are blocks of a legacy frame that stand for `out`. They are independent, and no longer than a compressor can make them,
-which is less than any magic number. So a decoder can tell the next frame from another block.
-CHOICE: the format says that all but the last decode to 8 MB. Here each may be shorter. -/
-inductive LegacyBlocks : List Byte → List Byte → Prop
-  | nil : LegacyBlocks [] []
-  | compressed {data new enc out} : Block [] data new → data.length ≤ Lz4.Enc.bound legacyMax → new.length ≤ legacyMax →
-      LegacyBlocks enc out → LegacyBlocks (le 4 data.length ++ (data ++ enc)) (new ++ out)
+/-- `s` is not a number of bytes that is `m` modulo 2^32. -/
+def Apart (s : Option Nat) (m : Nat) : Prop := ∀ n ∈ s, n % 2 ^ 32 ≠ m
+
+/-- `file` is frames one after another that can be read as `out`, and skippable ones, which add nothing. The format leaves that to decoders,
+and lz4's own tool reads all of them. A legacy frame has no end mark. It ends where the file does, or where the next frame starts.
+
+`s` says where `file` starts: at a frame if it is `none`, and if it is `some n` in a legacy frame, after `n` bytes of its output. Legacy frames
+with nothing between them count as one here. Their blocks are independent, so that matters only for `size`.
+
+If `strict`, what follows a legacy frame does not start with the size of its output, modulo 2^32. See `Clear`. -/
+inductive Frames (strict : Prop) (dict : List Byte) : Option Nat → List Byte → List Byte → Prop
+  | nil {s} : Frames strict dict s [] []
+  | frame {s f new file out} : Frame dict f new → (strict → Apart s 0x184D2204) → Frames strict dict none file out →
+      Frames strict dict s (f ++ file) (new ++ out)
+  | skippable {s k data file out} : k < 16 → data.length < 2 ^ 32 → (strict → Apart s (0x184D2A50 + k)) → Frames strict dict none file out →
+      Frames strict dict s (le 4 (0x184D2A50 + k) ++ (le 4 data.length ++ (data ++ file))) out
+  | legacy {s file out} : Frames strict dict (some (s.getD 0)) file out → Frames strict dict s (le 4 0x184C2102 ++ file) out
+  /-- CHOICE: the format says that all blocks but the last decode to 8 MB. Here each may be shorter. -/
+  | compressed {n data new file out} : Reading [] data new → data.length ≤ Lz4.Enc.bound legacyMax → new.length ≤ legacyMax →
+      Frames strict dict (some (n + new.length)) file out → Frames strict dict (some n) (le 4 data.length ++ (data ++ file)) (new ++ out)
   /-- CHOICE: the format has no uncompressed blocks in a legacy frame, and lz4's own library reads none. They are allowed here because old
   releases of this package wrote data that does not compress like this, marked as in other frames, and `Reader` still reads it. -/
-  | uncompressed {data enc out} : 0 < data.length → data.length ≤ legacyMax →
-      LegacyBlocks enc out → LegacyBlocks (le 4 (2 ^ 31 + data.length) ++ (data ++ enc)) (data ++ out)
-
-/-! ### A file -/
-/-- `file` is frames one after another that can be read as `out`, and skippable ones, which add nothing. The format leaves that to decoders,
-and lz4's own tool reads all of them. A legacy frame has no end mark. It ends where the file does, or where the next frame starts. -/
-inductive Frames (dict : List Byte) : List Byte → List Byte → Prop
-  | nil : Frames dict [] []
-  | frame {f new file out} : Frame dict f new → Frames dict file out → Frames dict (f ++ file) (new ++ out)
-  | legacy {enc new file out} : LegacyBlocks enc new → Frames dict file out → Frames dict (le 4 0x184C2102 ++ (enc ++ file)) (new ++ out)
-  | skippable {k data file out} : k < 16 → data.length < 2 ^ 32 → Frames dict file out →
-      Frames dict (le 4 (0x184D2A50 + k) ++ (le 4 data.length ++ (data ++ file))) out
-
-/-- `file` is what a Linux kernel image holds: one legacy frame, and after it the size of `out`, modulo 2^32.
-CHOICE: the format does not have that size. It is allowed here because the kernel's build appends it, and `Reader` reads such files. -/
-def KernelImage (file out : List Byte) : Prop := ∃ enc, LegacyBlocks enc out ∧ file = le 4 0x184C2102 ++ (enc ++ le 4 out.length)
+  | uncompressed {n data file out} : 0 < data.length → data.length ≤ legacyMax →
+      Frames strict dict (some (n + data.length)) file out → Frames strict dict (some n) (le 4 (2 ^ 31 + data.length) ++ (data ++ file)) (data ++ out)
+  /-- CHOICE: the format has no blocks without data in a legacy frame. `Reader` skips them, unless it takes one for `size`. -/
+  | empty {n m file out} : m = 0 ∨ m = 2 ^ 31 → n % 2 ^ 32 ≠ m → Frames strict dict (some n) file out → Frames strict dict (some n) (le 4 m ++ file) out
+  /-- CHOICE: the format does not have the size of a legacy frame's output, modulo 2^32, at the end of a file. It is allowed here because the
+  build of the Linux kernel appends it to an image, and `Reader` reads such files. -/
+  | size {n} : Frames strict dict (some n) (le 4 n) []
 
 /-- `file` can be read as `out`. -/
-def File (dict file out : List Byte) : Prop := Frames dict file out ∨ KernelImage file out
+def File (dict file out : List Byte) : Prop := Frames False dict none file out
+/-- And no legacy frame in it has output whose size, modulo 2^32, is the magic number that comes next. `Reader` takes that number for the size at
+the end of a kernel image, and then rejects the file. The least such size is 407,708,164 bytes. -/
+def Clear (dict file out : List Byte) : Prop := Frames True dict none file out
 end Fmt

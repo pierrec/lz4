@@ -3,6 +3,7 @@ import Lz4.Go.HCBlock
 import Lz4.Go.DictFast
 import Lz4.Go.HCDict
 import Lz4.Go.Hash
+import Lz4.Go.Reader
 import Lz4.Go.Contracts
 import Lz4.Frame
 import Lz4.AMD64.XXH32.Theorem
@@ -87,7 +88,7 @@ elab_rules : command
       let some i := env.getModuleIdxFor? c | throwError "{c} is of no module"
       let m := env.header.moduleNames[i]!
       if [`Init, `Std, `Lean, `Go2Lean, `VerifiedGarbage].contains m.getRoot then continue
-      if [`internal.lz4block.lz4block_gen, `internal.lz4errors.lz4errors_gen, `internal.xxh32.xxh32_gen].contains m then
+      if [`internal.lz4block.lz4block_gen, `internal.lz4errors.lz4errors_gen, `internal.xxh32.xxh32_gen, `internal.lz4stream.lz4stream_gen].contains m then
         -- go2lean's comment says which file the Go is in.
         let doc := (← findDocString? env c).getD ""
         let has (t : String) : Bool := (doc.splitOn t).length > 1
@@ -165,6 +166,7 @@ proved Compressor.zero : ready (some {}) ∧ readyDict (some {})
 proved CompressorHC.zero : readyHC (some {}) ∧ readyDictHC (some {})
 section
 open internal.xxh32
+proved ChecksumZero.contract : ChecksumZero.IsAsm → ChecksumZero.spec
 proved update.contract : update.IsAsm → update.spec
 proved XXHZero.Reset.correct : XXHZero.Reset.spec
 proved XXHZero.Write.correct : XXHZero.Write.spec given update.trusted
@@ -178,7 +180,7 @@ proved Enc.Valid.decode : ∀ dict src block, Enc.Valid dict src block → ∀ c
 proved Enc.Valid.longer : ∀ dict src block, Enc.Valid dict src block → ∀ before, Enc.Valid (before ++ dict) src block
 
 /-! ### The format
-A block has one reading, and it is what `Block.decode` gives. A file has one too. Nothing here says that the Go code reads or writes a file. -/
+A block has one reading, and it is what `Block.decode` gives. A file has one too. -/
 proved Fmt.Block.unique : ∀ dict block o1 o2, Fmt.Block dict block o1 → Fmt.Block dict block o2 → o1 = o2
 proved Fmt.valid_accepted : ∀ dict cap block out, Fmt.Block dict block out → out.length ≤ cap → Block.decode dict cap block = some out
 proved Fmt.File.unique : ∀ dict file o1 o2, Fmt.File dict file o1 → Fmt.File dict file o2 → o1 = o2
@@ -191,23 +193,34 @@ proved Fmt.File.example : Fmt.File [9] [
     0x53, 0x2A, 0x4D, 0x18, 2, 0, 0, 0, 1, 2,
     0x02, 0x21, 0x4C, 0x18, 4, 0, 0, 0, 0x30, 97, 98, 99]
     [97, 98, 99, 97, 98, 99, 97, 98, 99, 97, 100, 101, 102, 103, 104, 97, 98, 99]
--- This one has the two things in legacy frames that the format does not have and `Fmt.File` allows. Go's `Reader` reads it so.
-proved Fmt.File.legacy_example : Fmt.File [] [0x02, 0x21, 0x4C, 0x18, 4, 0, 0, 0, 0x30, 97, 98, 99, 2, 0, 0, 0x80, 100, 101, 5, 0, 0, 0]
-  [97, 98, 99, 100, 101]
+-- This one has what the format does not have and `Fmt.File` allows. Go's `Reader` reads it so.
+proved Fmt.File.legacy_example : Fmt.File [] [0x50, 0x2A, 0x4D, 0x18, 1, 0, 0, 0, 9, 0x02, 0x21, 0x4C, 0x18, 6, 0, 0, 0, 0x31, 97, 98, 99, 2, 0,
+    0x02, 0x21, 0x4C, 0x18, 2, 0, 0, 0x80, 100, 101, 0, 0, 0, 0x80, 10, 0, 0, 0] [97, 98, 99, 98, 99, 98, 99, 98, 100, 101]
+proved Fmt.Clear.file : ∀ dict file out, Fmt.Clear dict file out → Fmt.File dict file out
 -- xxHash-32 of "abc", and of 26 bytes, which has a stripe of 16.
 example : Fmt.xxh32 [97, 98, 99] = 0x32D153FF := by decide
 example : Fmt.xxh32 ((List.range 26).map fun i => .ofNat 8 (97 + i)) = 0x63A14D5F := by decide +kernel
+
+/-! ### `Reader`
+`Reads dict p [] file out` is that `Reader`, with this dictionary, reads all of `file` without an error and returns `out`. The `parser` may
+have read other files before, as after a `Reset`. No output has 2^64 bytes. -/
+section
+open internal.lz4stream
+proved Reads.clear : ∀ dict file out p, Reads dict p [] file out → p.next = 0 → out.length < 2 ^ 64 → Fmt.Clear dict file out given internal.xxh32.ChecksumZero.trusted
+proved Reads.of_clear : ∀ dict file out p, Fmt.Clear dict file out → p.next = 0 → Reads dict p [] file out given internal.xxh32.ChecksumZero.trusted
+end
 
 /-! ### What has to be trusted -/
 -- check.py compares the listings, which are the names after `but for`, with the machine code.
 trusted decodeBlock.IsAsm, compressBlockChunk.IsAsm, hcNext16.IsAsm, hcNext32.IsAsm, UncompressBlock.spec, Compressor.CompressBlock.spec,
   CompressorHC.CompressBlock.spec, Compressor.CompressBlockWithDict.spec, CompressorHC.CompressBlockWithDict.spec, Enc.Valid, Block.decode,
-  Fmt.Block, Fmt.File, Call.Keeps, XXH32.Zero.At, XXH32.Zero.Done, XXH32.Update.At, XXH32.Update.Done, internal.xxh32.update.IsAsm,
+  Fmt.Block, Fmt.File, Fmt.Clear, internal.lz4stream.Reads, Call.Keeps, XXH32.Zero.At, XXH32.Zero.Done, XXH32.Update.At, XXH32.Update.Done, internal.xxh32.update.IsAsm,
+  internal.xxh32.ChecksumZero.IsAsm, internal.xxh32.ChecksumZero.spec,
   internal.xxh32.XXHZero.Reset.spec, internal.xxh32.XXHZero.Write.spec, internal.xxh32.XXHZero.Sum32.spec, internal.xxh32.XXHZero.Sum.spec,
   internal.xxh32.fresh, AMD64.XXH32.cpu, AMD64.XXH32.call, ARM64.XXH32.cpu, ARM64.XXH32.call
   but for AMD64.Decode.vcode, ARM64.Decode.vcode, Decode.Lab, AMD64.Fast.vcode, ARM64.Fast.vcode, Fast.Lab,
     AMD64.HC.vcode16, AMD64.HC.vcode32, ARM64.HC.vcode16, ARM64.HC.vcode32, HC.Lab,
-    AMD64.XXH32.update, ARM64.XXH32.update, AMD64.XXH32.ULab, ARM64.XXH32.ULab
+    AMD64.XXH32.zero, ARM64.XXH32.zero, AMD64.XXH32.update, ARM64.XXH32.update, AMD64.XXH32.ZLab, ARM64.XXH32.ZLab, AMD64.XXH32.ULab, ARM64.XXH32.ULab
 -- No `spec` says that a call leaves all other memory as it was, so this is that the first theorems do.
 example {S v t dst src dict dlen slen klen} (h : FDone S v t dst src dict dlen slen klen) : v.Keeps S t := h.keeps
 example {v t dst src tab use dlen slen stop} (h : EDone v t dst src tab use dlen slen stop) : v.Keeps 0 t := h.keeps

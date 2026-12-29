@@ -106,12 +106,23 @@ theorem lanes_nums {m : VG.Mem} {a : Addr} {v : Slice UInt32} (h : Lz4.nums 4 m 
   simp only [Nat.mul_zero, BitVec.add_zero] at h0
   unfold lanesAt lanesOf; rw [h0, ← at_ 1 (by omega), ← at_ 2 (by omega), ← at_ 3 (by omega)]; rfl
 /-- What a call may not write is as it was. -/
-theorem kept {c t : Call} {r a : VG.Addr} {n : Nat} (k : c.Keeps 0 t) (w : c.wr = [⟨a, 16⟩]) (d : VG.Region.Disjoint ⟨r, n⟩ ⟨a, 16⟩) (l : n < 2 ^ 64) :
+theorem kept {c t : Call} {r a : VG.Addr} {n m : Nat} (k : c.Keeps 0 t) (w : c.wr = [⟨a, m⟩]) (d : VG.Region.Disjoint ⟨r, n⟩ ⟨a, m⟩) (l : n < 2 ^ 64) :
     bytes t.mem r n = bytes c.mem r n := by
   refine List.map_congr_left fun i hi => k.mem _ ?_ (by unfold Call.Below; omega)
   have hi := List.mem_range.1 hi
   rw [w]; intro q hq; rw [List.mem_singleton.1 hq]
   exact d _ (by show (r + BitVec.ofNat 64 i - r).toNat + 1 ≤ n; bv_omega)
+theorem ChecksumZero.contract (h : ChecksumZero.IsAsm) : ChecksumZero.spec := by
+  refine fun input => internal.lz4block.io_triple fun r w => ?_
+  have r : input.data.size < 281474976710656 := Int.ofNat_lt.1 r
+  obtain ⟨c, t, p, at_, ran, d, e1, e⟩ := h input w r
+  have D : Lz4.XXH32.Zero.Done c t p input.data.size := by
+    cases ran with
+    | amd64 n => exact n _ (Lz4.AMD64.XXH32.ChecksumZero_vg _ _ _ at_)
+    | arm64 n => exact n _ (Lz4.ARM64.XXH32.ChecksumZero_vg _ _ _ at_)
+  refine ⟨_, e (kept D.keeps at_.wr d (by omega)), ?_⟩
+  have := D.ret
+  rw [e1] at this; exact this
 theorem update.contract (h : update.IsAsm) : update.spec := by
   refine fun v buf input => internal.lz4block.io_triple fun ⟨⟨hn, z, zb⟩, r⟩ w => ?_
   obtain ⟨v, rfl⟩ := Option.ne_none_iff_exists'.1 hn

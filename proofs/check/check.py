@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Checks that the assembly of lz4's block codec and checksum is what the proofs in this directory are about, and that the proofs hold.
+"""Checks that lz4's assembly, and the Go code around it, is what the proofs in this directory are about, and that the proofs hold.
 
   0. Fetches Verified Garbage's instruction models and go2lean, at the commits that REPOS names, into .lake.
   1. Writes the listings of the block codec, the files Code.lean, from ../internal/lz4block/*.s, and has go2lean write models in Lean of the
-     Go code there and in ../internal/xxh32 into .lake/model. Git keeps neither. Every amd64 and arm64 system builds the Go files that go2lean reads.
+     Go code there and in ../internal/xxh32 and ../internal/lz4stream into .lake/model. Git keeps neither. Every amd64 and arm64 system builds the Go files that go2lean reads.
   2. The proofs cover every assembly function in the module, for any system or build tag, but for those in OTHERS.
   3. Lean accepts every proof, and so does leanchecker, which gives each one to Lean's kernel again. The theorems state what
      Statements.lean says. They use only Lean's three standard axioms, and for the Go code those that its trusted functions keep
@@ -20,7 +20,7 @@ def die(*a): print('FAIL:',*a); sys.exit(1)
 
 # The files that it uses of each repository. Git names a commit by a hash of its files, so this fixes what they say.
 REPOS={'verified-garbage':('https://github.com/pyca/verified-garbage','22a08b42f3c6193fc57487ef86cad3b5109b4d3b',['/lean/VerifiedGarbage/TCB/','/LICENSE*']),
-  'go2lean':('https://github.com/lizthegrey/go2lean','2294bfa6964c742f48fc31e381fe95f79dbdc024',['/lean/','/cmd/','/internal/','/std/','/go.*','/.gitignore','/LICENSE*'])}
+  'go2lean':('https://github.com/lizthegrey/go2lean','e8f4fc08a413ea21c33a7985135048e1e581584b',['/lean/','/cmd/','/internal/','/std/','/go.*','/.gitignore','/LICENSE*'])}
 for name,(url,commit,files) in REPOS.items():
     repo='.lake/'+name
     def git(*a): return subprocess.run(['git','-C',repo,*a],check=True,capture_output=True,text=True).stdout.strip()
@@ -46,8 +46,8 @@ for arch in('amd64','arm64'):
         open(out,'w').write(r.stdout); print('wrote',out,'from',asm)
 print('listings: up to date with the assembly')
 
-# The models of lz4block, of the package with the errors that it returns, and of xxh32.
-MODELS=['internal/lz4block/lz4block_gen.lean','internal/lz4errors/lz4errors_gen.lean','internal/xxh32/xxh32_gen.lean']
+# The models of lz4block, of the package with the errors that it returns, of xxh32, and of lz4stream.
+MODELS=['internal/lz4block/lz4block_gen.lean','internal/lz4errors/lz4errors_gen.lean','internal/xxh32/xxh32_gen.lean','internal/lz4stream/lz4stream_gen.lean']
 with tempfile.TemporaryDirectory() as T:
     subprocess.run(['go','build','-o',T+'/go2lean','./cmd/go2lean'],cwd='.lake/go2lean',check=True)
     models={}
@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory() as T:
         # A copy, because go2lean writes its other files into the module.
         shutil.copytree('../internal',f'{T}/{arch}/internal',ignore=lambda d,fs:[f for f in fs if f in('testdata','_gen') or f.endswith('_test.go')])
         shutil.copy('../go.mod',f'{T}/{arch}/go.mod'); open(f'{T}/{arch}/lakefile.toml','w').write('[[lean_lib]]\nroots = [\n]\n')
-        r=subprocess.run([T+'/go2lean','gen','./internal/lz4block','./internal/xxh32'],cwd=f'{T}/{arch}',env=dict(os.environ,GOOS='linux',GOARCH=arch,CGO_ENABLED='0',GOFLAGS='-tags=lean'),capture_output=True,text=True)
+        r=subprocess.run([T+'/go2lean','gen','./internal/lz4block','./internal/xxh32','./internal/lz4stream'],cwd=f'{T}/{arch}',env=dict(os.environ,GOOS='linux',GOARCH=arch,CGO_ENABLED='0',GOFLAGS='-tags=lean'),capture_output=True,text=True)
         if r.returncode: die('go2lean:',(r.stdout+r.stderr)[-4000:])
         # xxh32 declares its assembly in one file for each, which comments name.
         models[arch]=[open(f'{T}/{arch}/{m}').read().replace(f'(xxh32zero_{arch}.go:','(xxh32zero_ARCH.go:') for m in MODELS]

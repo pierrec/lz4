@@ -45,3 +45,8 @@ func appends(xxh XXHZero, b, r []byte) bool { return true }
 //
 //lean:def xxh ≠ none ∧ (xxh.getD default).v.data.size = 4 ∧ (xxh.getD default).buf.data.size = 16
 func sized(xxh *XXHZero) bool { return true }
+
+// checks is that sum is the xxHash-32 of input.
+//
+//lean:def sum.toNat = Fmt.xxh32 (Bridge.bytes input)
+func checks(input []byte, sum uint32) bool { return true }

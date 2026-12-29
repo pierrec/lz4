@@ -2,10 +2,10 @@ import Lz4.TCB.Frame
 import Lz4.TCB.Go
 import internal.lz4stream.lz4stream_gen
 /-! **Trusted**: what the code around the block compressors and `header` does with them: `Writer`, `CompressingReader`, their options, and `Frame`
-and `FrameDataBlock`, which do the I/O. This is about a frame that they have written all of, up to a `Close` with no error. It says that they
-write the blocks in the order of the input, with goroutines or without, that nothing changes the data of a block before it is written, and
-that `f.checksum` is the hash of all blocks. It leaves out the levels that reproduce the C library's output, `CCompatFast` and
-`CCompatLevel2` to `CCompatLevel12`, whose compressors have no proof. -/
+and `FrameDataBlock`, which do the I/O. This is about a frame that they have written all of, up to a `Close` with no error, with options given
+only to `Apply`, which rejects them once a frame has begun. It says that they write the blocks in the order of the input, with goroutines or
+without, that nothing changes the data of a block before it is written, and that `f.checksum` is the hash of all blocks. It leaves out the
+levels that reproduce the C library's output, `CCompatFast` and `CCompatLevel2` to `CCompatLevel12`, whose compressors have no proof. -/
 open Go2Lean (Slice Err World)
 open Lz4.Block (Byte)
 open Fmt (le)
@@ -13,9 +13,9 @@ namespace internal.lz4stream
 open internal.lz4block (Compressor CompressorHC DictCompressor ready readyHC readyBoth)
 
 /-- `initW` makes `fd` into `fd'`. -/
-def Inits (fd fd' : FrameDescriptor) : Prop := ∃ r g r' f, DescriptorFlags.VersionSet (some fd.Flags) 1 = .ok (r, some g) ∧
-  DescriptorFlags.BlockIndependenceSet (some g) true = .ok (r', some f) ∧ fd' = { fd with Flags := f }
-/-- What a descriptor can be after options, and after other frames of the same `Writer`. -/
+def Inits (fd fd' : FrameDescriptor) : Prop := FrameDescriptor.initW (some fd) = .ok (some fd')
+/-- What a descriptor can be after options, and after other frames of the same `Writer`. The setters are the Go code, but which of them an
+option calls, and with what, is said here by hand. -/
 inductive Configured : FrameDescriptor → Prop
   | new : Configured {}
   /-- `BlockSizeOption`, which rejects a size with the index 0. -/

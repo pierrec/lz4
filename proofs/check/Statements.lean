@@ -230,7 +230,8 @@ end
 
 /-! ### `Writer`
 `Writes legacy dict src file` is that `Writer`, with this dictionary and any other options but the `CCompat` levels, writes `file` for the
-input `src`, in one frame. `CompressingReader` does too. `Reader` keeps the last 64 KiB of its dictionary. -/
+input `src`, in one frame, up to a `Close` with no error. `CompressingReader` does too. `Reader` keeps the last 64 KiB of its dictionary.
+`Reads` leaves out its check of a dictionary ID. -/
 section
 open internal.lz4stream
 proved Writes.clear : ∀ legacy dict src file, Writes legacy dict src file → src.length < 2 ^ 64 → Fmt.Clear (Bridge.bytes dict) file src

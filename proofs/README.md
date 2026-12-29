@@ -66,12 +66,13 @@ With the proofs about the compressors, that gives the round trip, for `Writer` a
 
 | What | What is proved, in `Lz4/Go/Writer.lean` |
 |---|---|
-| `Writes.clear` | What `Writer` writes, with any options but the levels `CCompatFast` and `CCompatLevel2` to `CCompatLevel12`, is an `.lz4` file by `Fmt.File`, and what it can be read as is `Writer`'s input. |
-| `Writes.reads` | `Reader`, with the same dictionary and ID, reads all of it and returns that input. |
+| `Writes.clear` | What `Writer` writes up to a `Close` with no error, with any options given to `Apply` but the levels `CCompatFast` and `CCompatLevel2` to `CCompatLevel12`, is an `.lz4` file by `Fmt.File`, and what it can be read as is `Writer`'s input. |
+| `Writes.reads` | `Reader`, with the same dictionary, reads all of it and returns that input. |
 | `Writes.total` | There is such a file for every input. So the other two are not true only because no file is one that `Writer` writes. |
 
-They are about one frame, and an input of less than 2^64 bytes. `Lz4/TCB/Writer.lean` says what the code that does the I/O does with
-`header`, the options and the compressors, and that has to be trusted.
+They are about one frame, and an input of less than 2^64 bytes. If the frame has a dictionary ID, `Reader` has to be given the same one:
+`Reads` leaves that check out, so it is not proved. `Lz4/TCB/Writer.lean` says what the options do, and what the code that does the I/O does
+with `header` and the compressors, and that has to be trusted.
 
 [go2lean](https://github.com/kitproj/go2lean) makes a model in Lean of the Go code, and `check.py` has it make a new one on each run, so
 the proofs are about the code as it is now. The contracts are the comments that start with `//lean:`. The Go compiler takes them
@@ -108,10 +109,11 @@ those. The block checksums, the content checksum and the content size, where a f
 
 **The code around the compressors is trusted too, and not proved.** That is `Writer`, `CompressingReader`, `Frame` and `FrameDataBlock`, which
 cut the input into blocks, compress each with a compressor that is new or has been used before, store data that does not compress, and write
-the size of each block, the checksums and the end mark, with goroutines or without. `Writes` says what they should do. The functions that set
-the flags and the size of a block are not trusted: `Writes` has the Go code of each, and the proofs are about that. A bug in the rest, such
-as blocks in the wrong order, could still make `Writer` write a file that decodes to other data or not at all. Tests, the race detector and
-the fuzzers look for those.
+the size of each block, the checksums and the end mark, with goroutines or without. `Writes` says what they should do. The setters of the
+flags and of the size of a block, and `initW`, are not trusted: `Writes` has the Go code of each, and the proofs are about that. The options
+are trusted: `Configured` says by hand which setter each one calls, and with what, so `check.py` does not notice a change there. A bug in
+an option or in the rest, such as blocks in the wrong order, could still make `Writer` write a file that decodes to other data or not at
+all. Tests, the race detector and the fuzzers look for those.
 
 **The checksum is proved, but not always that it is of the right data.** The checksums of a block and of a frame's header are each one call of
 `ChecksumZero`. That of a frame's content comes from `Write` and `Sum32`. That `Reader` compares the header's is proved, and so is that it

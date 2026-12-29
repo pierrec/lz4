@@ -83,9 +83,9 @@ theorem keeps' {f m : UInt16} (h : f &&& 36610 = 0) : (f &&& m) &&& 36610 = 0 :=
 theorem keeps {f m v : UInt16} (h : f &&& 36610 = 0) (hv : v &&& 36610 = 0) : (f &&& m ||| v) &&& 36610 = 0 := by
   rw [or_and16, hv, keeps' h, UInt16.or_zero]
 theorem Inits.flags {fd fd' : FrameDescriptor} (h : Inits fd fd') : fd' = { fd with Flags := ((fd.Flags &&& 65343 ||| 64) &&& 65503) ||| 32 } := by
-  obtain ⟨r, g, r', f, h1, h2, rfl⟩ := h
-  setter h1; setter h2
-  rw [← h2.2, ← h1.2]
+  unfold Inits FrameDescriptor.initW at h
+  setter h
+  exact h.symm
 /-- A block size of the format, or that of legacy frames. -/
 theorem index_mem {size : UInt32} {i : internal.lz4block.BlockSizeIndex} (h : internal.lz4block.Index size = .ok i) (z : i ≠ 0) : i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by
   unfold internal.lz4block.Index at h
@@ -348,7 +348,7 @@ theorem Writes.total (legacy : Bool) (dict : Slice UInt8) (src : List Byte) (h :
     exact ⟨_, _, _, b, b', _, _, w', 3, _, enc, _, _, ⟨.new, h rfl, rfl⟩, rfl, z, e, he, rfl, nofun, rfl, rfl⟩
   | false =>
     have c0 : Configured { ({} : FrameDescriptor) with Flags := 16384 } := .blockSize (size := 65536) .new rfl (by decide) rfl
-    have hi : Inits { ({} : FrameDescriptor) with Flags := 16384 } { ({} : FrameDescriptor) with Flags := 16480 } := ⟨_, _, _, _, rfl, rfl, rfl⟩
+    have hi : Inits { ({} : FrameDescriptor) with Flags := 16384 } { ({} : FrameDescriptor) with Flags := 16480 } := rfl
     obtain ⟨fit, _⟩ := Inits.fits c0 hi rfl rfl
     obtain ⟨n, c, b', w', e, _⟩ := FrameDescriptor.header.correct { ({} : FrameDescriptor) with Flags := 16480 } (descOf 16480 0 0) b default (fits_le fit).symm
       (by intro n; simp [descOf]) (by intro n; simp [descOf]) (by omega)

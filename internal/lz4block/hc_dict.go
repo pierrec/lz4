@@ -10,13 +10,16 @@ import (
 // hcDict holds a dictionary and the HC tables with its positions inserted,
 // copied into the working tables for each block.
 type hcDict struct {
-	dict   []byte
+	dict   []byte //lean:reads
 	tables hcTables[int32]
 	buf    []byte // the dictionary followed by the block being compressed
 }
 
 // initDict indexes dict, which has 1 to winSize bytes, unless it is the
 // dictionary already indexed.
+//
+//lean:requires readyHC(c) && readyDictHC(c) && 0 < len(dict) && len(dict) <= 65536
+//lean:ensures readyHC(c) && readyDictHC(c) && holdsDictHC(c, dict)
 func (c *CompressorHC) initDict(dict []byte) {
 	if c.dict == nil {
 		c.dict = new(hcDict)
@@ -29,6 +32,8 @@ func (c *CompressorHC) initDict(dict []byte) {
 	// later positions are written when they are inserted.
 	t := &d.tables
 	t.hashTable = [htSize]int32{}
+	//lean:invariant 0 <= j && (j == 0 || j+3 <= len(dict)) && readyHC(c) && indexing(c, dict, j)
+	//lean:decreases len(dict) - j
 	for j := 0; j+minMatch <= len(dict); j++ {
 		h := blockHashHC(binary.LittleEndian.Uint32(dict[j:]))
 		t.chainTable[j&winMask] = t.hashTable[h]
@@ -39,6 +44,13 @@ func (c *CompressorHC) initDict(dict []byte) {
 // CompressBlockWithDict is like CompressBlock, but matches may also refer to
 // the last 64 KiB of dict, as for UncompressBlock with the same dict.
 // Calling it again with the same dict slice reuses the dictionary's index.
+//
+//lean:requires readyHC(c) && readyDictHC(c) && len(src) < 281474976710656 && len(dst) < 281474976710656
+//lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && same(dict, old(dict)) && readyHC(c) && readyDictHC(c)
+//lean:ensures result0 >= 0 && (result1 != nil ==> result0 == 0)
+//lean:ensures result1 == nil && result0 > 0 ==> blockWith(dst, src, old(dict), result0)
+//lean:ensures result1 == nil && result0 <= 0 ==> short(dst, src)
+//lean:ensures result1 != nil ==> short(dst, src) || len(src) > 2147483647-65536
 func (c *CompressorHC) CompressBlockWithDict(src, dst, dict []byte, depth CompressionLevel) (int, error) {
 	if len(dict) == 0 {
 		return c.CompressBlock(src, dst, depth)

@@ -22,15 +22,17 @@ That the two tables in a `Compressor` or an `hcTables` are apart from each other
 
 The Go functions that call the assembly are proved from those contracts, as they are in the Go files:
 
-| Go | What is proved, in `Lz4/Go/Block.lean` and `Lz4/Go/HCBlock.lean` |
+| Go | What is proved, in `Lz4/Go/Block.lean`, `HCBlock.lean`, `DictFast.lean` and `HCDict.lean` |
 |---|---|
 | `UncompressBlock` | It writes what the block decodes to and returns its length, or returns an error if the block is invalid or `dst` is too short. For an empty `src` it returns 0 and no error. |
 | `(*Compressor).CompressBlock` | A block that it returns decodes to `src`. It returns none only if `dst` is smaller than `CompressBlockBound`. |
 | `(*CompressorHC).CompressBlock` | The same, for every level, except that it also returns none for a `src` of 2 GiB or more. |
+| `(*Compressor).CompressBlockWithDict` | As `CompressBlock`, but the block decodes to `src` given the dictionary. |
+| `(*CompressorHC).CompressBlockWithDict` | The same, for every level, except that it also returns none for a `src` of more than 2 GiB less 64 KiB. |
 
 Each also says that no panic leaves the function, that it returns, that it gives each call of the assembly what its contract asks for,
-that the length it returns is not negative, and is 0 with an error, and that `src`, the dictionary and the compressor's fields for one
-are as they were, also when it recovers from a panic.
+that the length it returns is not negative, and is 0 with an error, and that `src` and the dictionary are as they were, also when it
+recovers from a panic. The `CompressBlock`s also leave the compressor's fields for a dictionary as they were.
 
 The hash of data that comes in parts is Go code around `update`:
 
@@ -73,12 +75,12 @@ right output. Content and block checksums, where a file has them, would show mos
 result, has no proof. A bug there could make `Writer` give a file a checksum that other programs reject, or `Reader` reject a good file or
 miss a damaged one. The proofs of `Write` are about less than 2^63 bytes in all, and less than 2^48 in one call.
 
-**Compressing with a dictionary is proved only for HC's main loop**, `compressBlockHC`. The block that it writes decodes to `src`, given the
-dictionary, if the tables that it starts from have only positions in the dictionary. A block made with the end of a dictionary also decodes
-with all of it, `Enc.Valid.longer`, as `CompressBlockWithDict` needs, which uses only the last 64 KiB. Nothing is proved about
-`CompressBlockWithDict` itself, about `initDict`, which makes those tables, or about the loop that `Fast` has for dictionaries. With a bug
-there, a block could decode to the wrong data, or not at all, and HC's assembly could read outside `src`. `check/Statements.lean` does not
-list what is proved of `compressBlockHC`, because what it asks of the tables is not in the files to trust below.
+**Compressing with a dictionary is proved for the two methods, and not for what calls them.** The block that `CompressBlockWithDict` writes
+decodes to `src`, given all of the dictionary, although it uses only the last 64 KiB: `Enc.Valid.longer`. A compressor keeps an index of the
+last dictionary for the next call. What the methods ask for, and leave, is only that this index has positions in the dictionary, and not
+that the bytes there are as they were. So a caller may change those between two calls and get a larger block at worst, but not a wrong one.
+Nothing is proved about the package's function `CompressBlockWithDict`, which takes a `Compressor` from a pool, or about `DictCompressor`,
+which `internal/lz4stream` uses.
 
 Also not covered: the pure-Go codec that other systems and build tags use, `CompressorCCompat` and `CompressorCCompatHC`, the package's
 functions around these, the pure-Go checksum, the 32-bit arm assembly, the time that anything takes, Go's assembler for other versions of
@@ -101,8 +103,9 @@ how they read by mistake: with a coercion or another instance, a `notation` or `
 - `internal/xxh32/contract_lean.go`, and the `//lean:requires` and `//lean:ensures` lines of `Write`, `Sum32`, `Sum` and `Reset` in
   `internal/xxh32/xxh32zero.go`: what these promise. `Holds` in `Lz4/TCB/Hash.lean` says what the fields of an `XXHZero` are.
 - `internal/lz4block/contract_lean.go` and the `//lean:requires` and `//lean:ensures` lines of `UncompressBlock` and the two
-  `CompressBlock`s, in `internal/lz4block/block.go`: what the Go functions promise. They assume sizes that fit in a program's memory:
-  for the decoder and `Fast`, `src`, `dst` and the dictionary together under 2^48-32 bytes, and for HC, `src` and `dst` each under 2^48.
+  `CompressBlock`s, in `internal/lz4block/block.go`, and of the two `CompressBlockWithDict`s, in `block_dict.go` and `hc_dict.go` there: what
+  the Go functions promise. They assume sizes that fit in a program's memory: for the decoder, `src`, `dst` and the dictionary together
+  under 2^48-32 bytes, for `Fast`, `src` and `dst` together under that, and for HC, `src` and `dst` each under 2^48.
 - `Lz4/TCB/`, the trusted computing base:
 
 | File | What it says |

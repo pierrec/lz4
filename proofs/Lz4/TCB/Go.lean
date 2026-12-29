@@ -25,3 +25,15 @@ def vars {T : Type} [Go2Lean.GoInteger T] (src : Slice UInt8) (hash chain : Opti
 def Ready {T : Type} [Inhabited T] [Go2Lean.GoInteger T] (hash chain : Slice T) (start : Int) (dirty : Bool) : Prop :=
   hash.data.size = 65536 ∧ chain.data.size = 65536 ∧ start = 0 ∧ (dirty = false → ∀ h : Nat, h < 65536 → entry hash.data[h]! = 0)
 end HcGo
+
+/-! What the two compressors keep of a dictionary of `n` bytes from one call to the next: only which positions its index has. The bytes there
+may change, because a compressor compares them before it uses a match. -/
+namespace DictGo
+/-- `Fast`: each entry of `table` in use is a position with 8 bytes from there on. -/
+def Indexed (table : Slice UInt16) (inUse : Slice UInt32) (n : Nat) : Prop := table.data.size = 65536 ∧ inUse.data.size = 2048 ∧
+  (n ≠ 0 → ∀ h : Nat, h < 65536 → (inUse.data[h / 32]!).toNat.testBit (h % 32) = true → (table.data[h]!).toNat + 8 ≤ n)
+/-- HC: each entry of `hash` is 0 or a position with 4 bytes from there on, and the entry in `chain` of each such position is 0 or an earlier one. -/
+def IndexedHC (hash chain : Slice Int32) (n : Nat) : Prop := hash.data.size = 65536 ∧ chain.data.size = 65536 ∧
+  (∀ h : Nat, h < 65536 → HcGo.entry hash.data[h]! = 0 ∨ HcGo.entry hash.data[h]! + 4 ≤ n) ∧
+  ∀ p : Nat, p + 4 ≤ n → HcGo.entry chain.data[p]! = 0 ∨ HcGo.entry chain.data[p]! < p
+end DictGo

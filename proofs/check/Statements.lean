@@ -1,5 +1,7 @@
 import Lz4.Go.Block
 import Lz4.Go.HCBlock
+import Lz4.Go.DictFast
+import Lz4.Go.HCDict
 import Lz4.Go.Hash
 import Lz4.Go.Contracts
 import Lz4.Frame
@@ -156,6 +158,11 @@ proved hcNext32.contract : hcNext32.IsAsm → hcNext32.spec
 proved UncompressBlock.correct : UncompressBlock.spec given decodeBlock.trusted
 proved Compressor.CompressBlock.correct : Compressor.CompressBlock.spec given compressBlockChunk.trusted
 proved CompressorHC.CompressBlock.correct : CompressorHC.CompressBlock.spec given hcNext16.trusted, hcNext32.trusted
+proved Compressor.CompressBlockWithDict.correct : Compressor.CompressBlockWithDict.spec given compressBlockChunk.trusted
+proved CompressorHC.CompressBlockWithDict.correct : CompressorHC.CompressBlockWithDict.spec given hcNext16.trusted, hcNext32.trusted
+-- The zero values are what these ask for.
+proved Compressor.zero : ready (some {}) ∧ readyDict (some {})
+proved CompressorHC.zero : readyHC (some {}) ∧ readyDictHC (some {})
 section
 open internal.xxh32
 proved update.contract : update.IsAsm → update.spec
@@ -194,9 +201,10 @@ example : Fmt.xxh32 ((List.range 26).map fun i => .ofNat 8 (97 + i)) = 0x63A14D5
 /-! ### What has to be trusted -/
 -- check.py compares the listings, which are the names after `but for`, with the machine code.
 trusted decodeBlock.IsAsm, compressBlockChunk.IsAsm, hcNext16.IsAsm, hcNext32.IsAsm, UncompressBlock.spec, Compressor.CompressBlock.spec,
-  CompressorHC.CompressBlock.spec, Enc.Valid, Block.decode, Fmt.Block, Fmt.File, Call.Keeps, XXH32.Zero.At, XXH32.Zero.Done,
-  XXH32.Update.At, XXH32.Update.Done, internal.xxh32.update.IsAsm, internal.xxh32.XXHZero.Reset.spec, internal.xxh32.XXHZero.Write.spec,
-  internal.xxh32.XXHZero.Sum32.spec, internal.xxh32.XXHZero.Sum.spec, internal.xxh32.fresh, AMD64.XXH32.cpu, AMD64.XXH32.call, ARM64.XXH32.cpu, ARM64.XXH32.call
+  CompressorHC.CompressBlock.spec, Compressor.CompressBlockWithDict.spec, CompressorHC.CompressBlockWithDict.spec, Enc.Valid, Block.decode,
+  Fmt.Block, Fmt.File, Call.Keeps, XXH32.Zero.At, XXH32.Zero.Done, XXH32.Update.At, XXH32.Update.Done, internal.xxh32.update.IsAsm,
+  internal.xxh32.XXHZero.Reset.spec, internal.xxh32.XXHZero.Write.spec, internal.xxh32.XXHZero.Sum32.spec, internal.xxh32.XXHZero.Sum.spec,
+  internal.xxh32.fresh, AMD64.XXH32.cpu, AMD64.XXH32.call, ARM64.XXH32.cpu, ARM64.XXH32.call
   but for AMD64.Decode.vcode, ARM64.Decode.vcode, Decode.Lab, AMD64.Fast.vcode, ARM64.Fast.vcode, Fast.Lab,
     AMD64.HC.vcode16, AMD64.HC.vcode32, ARM64.HC.vcode16, ARM64.HC.vcode32, HC.Lab,
     AMD64.XXH32.update, ARM64.XXH32.update, AMD64.XXH32.ULab, ARM64.XXH32.ULab

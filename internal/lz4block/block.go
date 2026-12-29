@@ -85,13 +85,16 @@ type Compressor struct {
 	inUse [htSize / 32]uint32
 
 	// Dictionary state, used only by CompressBlockWithDict (see block_dict.go).
-	dict     []byte
+	dict     []byte //lean:reads
 	dictData *dictData
 }
 
 // Get returns the position of a presumptive match for the hash h.
 // The match may be a false positive due to a hash collision or an old entry.
 // If si < winSize, the return value may be negative.
+//
+//lean:requires ready(c) && 0 <= si && si < space
+//lean:ensures result < si && si-65536 <= result
 func (c *Compressor) get(h uint32, si int) int {
 	h &= htSize - 1
 	i := 0
@@ -106,6 +109,8 @@ func (c *Compressor) get(h uint32, si int) int {
 	return i
 }
 
+//lean:requires ready(c)
+//lean:ensures ready(c) && keepsDict(c, old(c))
 func (c *Compressor) put(h uint32, si int) {
 	h &= htSize - 1
 	c.table[h] = uint16(si)
@@ -523,8 +528,13 @@ func (t *hcTables[T]) nextGo(src []byte, seqs []hcSeq, from, si, low, sn, longes
 
 // matchLength returns the length of the match between src[cand:] and
 // src[si:], comparing 8 bytes at a time while fewer than sn-si bytes match.
+//
+//lean:requires 0 <= cand && cand <= si && si < space && sn+7 <= len(src) && len(src) < space && -14 <= sn
+//lean:ensures 0 <= result && equal(src, cand, si, result) && (result == 0 || si+result <= sn+7)
 func matchLength(src []byte, cand, si, sn int) int {
 	ml := 0
+	//lean:invariant 0 <= ml && equal(src, cand, si, ml) && (ml == 0 || si+ml <= sn+7)
+	//lean:decreases sn - si - ml + 8
 	for ml < sn-si {
 		x := binary.LittleEndian.Uint64(src[cand+ml:]) ^ binary.LittleEndian.Uint64(src[si+ml:])
 		if x != 0 {

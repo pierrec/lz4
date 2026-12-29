@@ -69,6 +69,18 @@ systems=re.findall(r'^(\w+)/(amd64|arm64)$',subprocess.run(['go','tool','dist','
 for goos,arch in systems:
     model,built=re.sub(r' (contract|proof)_lean\.go|\b(contract|proof)_lean\.go ','',files('linux',arch,'0','-tags=lean')),files(goos,arch,'1')
     if model!=built: die(f'the model is not of the files that {goos}/{arch} builds. It is of\n{model}and not of\n{built}')
+# Other tags choose files too, and no build above sets them: a level of a CPU, as amd64.v3, a version of Go, or race. So a file may use only
+# these. The README says which of them the proofs do not cover.
+TAGS={'amd64','arm64','arm','gc','noasm','nounsafe','purego','lz4contract','lean','ignore'}
+# These lines would take back that a function does not panic, or that it returns. All that the README promises that of are exported.
+WEAK=r'^//lean:(?:may_panic|on_panic|may_block)\b.*'
+for d in map(os.path.dirname,MODELS):
+    for f in sorted(os.listdir('../'+d)):
+        if not f.endswith(('.go','.s')) or f.endswith('_test.go'): continue
+        text=open(f'../{d}/{f}').read()
+        if x:={t for l in re.findall(r'^\s*//\s*(?:go:|\+)build\b(.*)',text,re.M) for t in re.findall(r'[\w.]+',l)}-TAGS: die(f'{d}/{f}','has a build tag that is not in TAGS in check/check.py:',*sorted(x))
+        for doc,name in re.findall(r'((?:^//.*\n)+)^func (?:\([^)]*\) )?([A-Z]\w*)',text,re.M):
+            if x:=re.findall(WEAK,doc,re.M): die(f'{d}/{f}:',name,'has',*x)
 print(f'Go files: the model and the listings are of those that all {len(systems)} amd64 and arm64 systems build')
 
 # Each function, its package, and the size of its frame, with what arm64 saves there.

@@ -69,6 +69,10 @@ theorem Block.pos {dict data out} (h : Block dict data out) : 0 < data.length :=
   cases data with
   | nil => exact absurd h (no_empty_block _ _)
   | cons => simp
+theorem Reading.pos {dict data out} (h : Reading dict data out) : 0 < data.length := Or.elim h Block.pos fun h => List.length_pos_iff.2 h.1
+theorem Reading.unique {dict data o1 o2} (h1 : Reading dict data o1) (h2 : Reading dict data o2) : o1 = o2 := by
+  have a := (decode_iff dict (max o1.length o2.length) data o1).2 ⟨by omega, h1⟩
+  rw [(decode_iff ..).2 ⟨by omega, h2⟩] at a; exact (Option.some.inj a).symm
 /-- The data of a block, and what follows it, from what has its size, its data, its checksum and the rest. -/
 theorem data_inj {d : Desc} {x y r s : List Byte} (l : x.length = y.length) (h : x ++ (d.blockSum x ++ r) = y ++ (d.blockSum y ++ s)) : x = y ∧ r = s := by
   have ⟨e, h⟩ := parts l h
@@ -124,141 +128,130 @@ theorem Frame.unique {dict f1 f2 o1 o2 r s} (h1 : Frame dict f1 o1) (h2 : Frame 
 
 theorem legacy_bound : Lz4.Enc.bound legacyMax < 0x184C2102 := by decide
 theorem legacy_max : legacyMax = 8388608 := rfl
-/-- What can follow the blocks of a legacy frame: nothing that starts with another block. -/
-def Ends (r : List Byte) : Prop := ∀ n rest, n ≤ Lz4.Enc.bound legacyMax ∨ 2 ^ 31 ≤ n ∧ n ≤ 2 ^ 31 + legacyMax → rest ≠ [] → r ≠ le 4 n ++ rest
-/-- Frames that are not empty start with a magic number. -/
-theorem Frames.magic {dict file out} (h : Frames dict file out) : file = [] ∨ ∃ m rest, 0x184C2102 ≤ m ∧ m < 2 ^ 31 ∧ file = le 4 m ++ rest := by
-  cases h with
-  | nil => exact .inl rfl
-  | frame h _ => obtain ⟨d, e, _, _, _, rfl⟩ := h; exact .inr ⟨0x184D2204, _, by decide, by decide, by simp only [Desc.header, List.append_assoc]; rfl⟩
-  | legacy _ _ => exact .inr ⟨0x184C2102, _, by decide, by decide, rfl⟩
-  | skippable k _ _ => exact .inr ⟨_, _, by omega, by omega, rfl⟩
-theorem Frames.ends {dict file out} (h : Frames dict file out) : Ends file := by
-  intro n rest l _ e
+/-- A size in 4 bytes is that size modulo 2^32. -/
+theorem le_mod (k n : Nat) : le k (n % 256 ^ k) = le k n := by
+  induction k generalizing n with
+  | zero => rfl
+  | succ k ih =>
+    have e : n % 256 ^ (k + 1) / 256 = n / 256 % 256 ^ k := by rw [Nat.pow_succ, Nat.mul_comm, Nat.mod_mul_right_div_self]
+    have e' : b (n % 256 ^ (k + 1)) = b n := by
+      apply BitVec.eq_of_toNat_eq; simp only [b, BitVec.toNat_ofNat]; exact Nat.mod_mod_of_dvd _ (Nat.dvd_mul_left _ _)
+    simp only [le]; rw [e', e, ih]
+theorem Frame.magic {dict f out} (h : Frame dict f out) : ∃ t, 0 < t.length ∧ f = le 4 0x184D2204 ++ t := by
+  obtain ⟨d, e, _, _, _, rfl⟩ := h; exact ⟨d.fields ++ [b (xxh32 d.fields / 256)] ++ (e ++ (le 4 0 ++ d.outSum out)), by simp only [List.length_append, List.length_singleton]; omega, by simp only [Desc.header, List.append_assoc]⟩
+/-- What can start `file`, by its first four bytes. All of these differ, but for a size. -/
+inductive Starts (dict : List Byte) (s : Option Nat) : Nat → List Byte → List Byte → Prop
+  | frame {f new t file out} : Frame dict f new → 0 < t.length → f = le 4 0x184D2204 ++ t → File dict file out → Starts dict s 0x184D2204 (t ++ file) (new ++ out)
+  | skippable {k data file out} : k < 16 → data.length < 2 ^ 32 → File dict file out → Starts dict s (0x184D2A50 + k) (le 4 data.length ++ (data ++ file)) out
+  | legacy {file out} : Frames False dict (some (s.getD 0)) file out → Starts dict s 0x184C2102 file out
+  | compressed {n data new file out} : s = some n → Reading [] data new → data.length ≤ Lz4.Enc.bound legacyMax →
+      Frames False dict (some (n + new.length)) file out → Starts dict s data.length (data ++ file) (new ++ out)
+  | uncompressed {n data file out} : s = some n → 0 < data.length → data.length ≤ legacyMax →
+      Frames False dict (some (n + data.length)) file out → Starts dict s (2 ^ 31 + data.length) (data ++ file) (data ++ out)
+  | empty {n m file out} : s = some n → m = 0 ∨ m = 2 ^ 31 → Frames False dict (some n) file out → Starts dict s m file out
+  | size {n} : s = some n → Starts dict s (n % 2 ^ 32) [] []
+theorem Frames.starts {dict s file out} (h : Frames False dict s file out) : file = [] ∧ out = [] ∨ ∃ m rest, m < 2 ^ 32 ∧ file = le 4 m ++ rest ∧ Starts dict s m rest out := by
   have B := legacy_bound; have M := legacy_max
-  rcases h.magic with rfl | ⟨m, r, h1, h2, rfl⟩
+  cases h with
+  | nil => exact .inl ⟨rfl, rfl⟩
+  | frame f _ h => obtain ⟨t, l, e⟩ := f.magic; exact .inr ⟨_, _, by decide, by rw [e, List.append_assoc], .frame f l e h⟩
+  | skippable k l _ h => exact .inr ⟨_, _, by omega, rfl, .skippable k l h⟩
+  | legacy h => exact .inr ⟨_, _, by decide, rfl, .legacy h⟩
+  | compressed b l _ h => exact .inr ⟨_, _, by omega, rfl, .compressed rfl b l h⟩
+  | uncompressed p l h => exact .inr ⟨_, _, by omega, rfl, .uncompressed rfl p l h⟩
+  | empty m _ h => exact .inr ⟨_, _, by omega, rfl, .empty rfl m h⟩
+  | size => exact .inr ⟨_, [], Nat.mod_lt _ (by decide), by rw [List.append_nil]; exact (le_mod 4 _).symm, .size rfl⟩
+theorem Frames.none_left {dict s out} (h : Frames False dict s [] out) : out = [] := by
+  rcases h.starts with h | ⟨m, r, _, e, _⟩
+  · exact h.2
   · have := congrArg List.length e; simp [le_length] at this; omega
-  · have := (le4 (by omega) (by omega) e).1; omega
-/-- Four bytes are too few for a block, whose data is not empty. -/
-theorem ends_le (n : Nat) : Ends (le 4 n) := by
-  intro m rest _ ne e
-  have := congrArg List.length e; simp only [List.length_append, le_length] at this
-  exact ne (List.length_eq_zero_iff.1 (by omega))
-theorem ne_nil {a b : List Byte} (h : 0 < a.length) : a ++ b ≠ [] := by intro e; have := congrArg List.length e; simp at this; simp [this.1] at h
-/-- The blocks of a legacy frame, up to what ends it, have one reading. -/
-theorem LegacyBlocks.unique {e1 o1} (h1 : LegacyBlocks e1 o1) : ∀ {e2 o2 r s}, LegacyBlocks e2 o2 → Ends r → Ends s →
-    e1 ++ r = e2 ++ s → e1 = e2 ∧ o1 = o2 ∧ r = s := by
-  have B := legacy_bound; have M := legacy_max
-  induction h1 with
-  | nil =>
-    intro e2 o2 r s h2 hr hs h
-    cases h2 with
-    | nil => exact ⟨rfl, rfl, h⟩
-    | compressed b l => simp only [List.append_assoc, List.nil_append] at h; exact absurd h (hr _ _ (.inl l) (ne_nil b.pos))
-    | uncompressed p l => simp only [List.append_assoc, List.nil_append] at h; exact absurd h (hr _ _ (.inr ⟨by omega, by omega⟩) (ne_nil p))
-  | compressed b l l' _ ih =>
-    intro e2 o2 r s h2 hr hs h
-    simp only [List.append_assoc] at h
-    cases h2 with
-    | nil => exact absurd h.symm (hs _ _ (.inl l) (ne_nil b.pos))
-    | compressed b2 l2 l2' h2 =>
-      simp only [List.append_assoc] at h
-      have ⟨e, h⟩ := le4 (by omega) (by omega) h
-      have ⟨e, h'⟩ := parts e h
-      subst e; have e := b.unique b2; subst e
-      have ⟨e, e', h⟩ := ih h2 hr hs h'
-      exact ⟨by rw [e], by rw [e'], h⟩
-    | uncompressed _ l2 => simp only [List.append_assoc] at h; have := (le4 (by omega) (by omega) h).1; omega
-  | uncompressed p l _ ih =>
-    intro e2 o2 r s h2 hr hs h
-    simp only [List.append_assoc] at h
-    cases h2 with
-    | nil => exact absurd h.symm (hs _ _ (.inr ⟨by omega, by omega⟩) (ne_nil p))
-    | compressed _ l2 => simp only [List.append_assoc] at h; have := (le4 (by omega) (by omega) h).1; omega
-    | uncompressed _ l2 h2 =>
-      simp only [List.append_assoc] at h
-      have ⟨e, h⟩ := le4 (by omega) (by omega) h
-      have ⟨e, h'⟩ := parts (by omega) h
-      subst e; have ⟨e, e', h⟩ := ih h2 hr hs h'
-      exact ⟨by rw [e], by rw [e'], h⟩
-
-theorem Frames.unique {dict file o1 o2} (h1 : Frames dict file o1) (h2 : Frames dict file o2) : o1 = o2 := by
-  suffices ∀ {f1 o1}, Frames dict f1 o1 → ∀ {f2 o2}, Frames dict f2 o2 → f1 = f2 → o1 = o2 from this h1 h2 rfl
-  clear h1 h2
-  have H (d : Desc) (r : List Byte) : d.header ++ r = le 4 0x184D2204 ++ (d.fields ++ [b (xxh32 d.fields / 256)] ++ r) := by simp only [Desc.header, List.append_assoc]
-  intro f1 o1 h1
-  induction h1 with
-  | nil =>
-    intro f2 o2 h2 h
-    cases h2 with
-    | nil => rfl
-    | frame f _ => obtain ⟨d, _, _, _, _, rfl⟩ := f; have := congrArg List.length h; simp [Desc.header, le_length] at this
-    | legacy _ _ => have := congrArg List.length h; simp [le_length] at this; omega
-    | skippable _ _ _ => have := congrArg List.length h; simp [le_length] at this; omega
-  | frame f1 _ ih =>
-    intro f2 o2 h2 h
-    cases h2 with
-    | nil => obtain ⟨d, _, _, _, _, rfl⟩ := f1; have := congrArg List.length h; simp [Desc.header, le_length] at this
-    | frame f2 h2 => have ⟨_, e, h⟩ := f1.unique f2 h; rw [e, ih h2 h]
-    | legacy _ _ => obtain ⟨d, _, _, _, _, rfl⟩ := f1; rw [List.append_assoc, H] at h; have := (le4 (by decide) (by decide) h).1; omega
-    | skippable _ _ _ => obtain ⟨d, _, _, _, _, rfl⟩ := f1; rw [List.append_assoc, H] at h; have := (le4 (by decide) (by omega) h).1; omega
-  | legacy b1 f1 ih =>
-    intro f2 o2 h2 h
-    cases h2 with
-    | nil => have := congrArg List.length h; simp [le_length] at this
-    | frame f _ => obtain ⟨d, _, _, _, _, rfl⟩ := f; rw [List.append_assoc, H] at h; have := (le4 (by decide) (by decide) h).1; omega
-    | legacy b2 f2 => have ⟨_, e, h⟩ := b1.unique b2 f1.ends f2.ends (le4 (by decide) (by decide) h).2; rw [e, ih f2 h]
-    | skippable _ _ _ => have := (le4 (by decide) (by omega) h).1; omega
-  | skippable k1 l1 _ ih =>
-    intro f2 o2 h2 h
-    cases h2 with
-    | nil => have := congrArg List.length h; simp [le_length] at this
-    | frame f _ => obtain ⟨d, _, _, _, _, rfl⟩ := f; rw [List.append_assoc, H] at h; have := (le4 (by omega) (by decide) h).1; omega
-    | legacy _ _ => have := (le4 (by omega) (by decide) h).1; omega
-    | skippable k2 l2 h2 =>
-      have ⟨_, h⟩ := le4 (by omega) (by omega) h
-      have ⟨e, h⟩ := le4 (by omega) (by omega) h
-      exact ih h2 (parts e h).2
-
-/-- Four bytes are too few for frames that have data. -/
-theorem Frames.short {dict n x} (h : Frames dict (le 4 n) x) : x = [] := by
-  generalize e : le 4 n = f at h
-  have e := congrArg List.length e; rw [le_length] at e
+/-- With nothing after its first four bytes, a file has no output. -/
+theorem Starts.none_left {dict s m out} (h : Starts dict s m [] out) : out = [] := by
+  generalize e : ([] : List Byte) = r at h
+  have e := congrArg List.length e; rw [List.length_nil] at e
   cases h with
-  | nil => rfl
-  | frame h _ => obtain ⟨d, _, _, _, _, rfl⟩ := h; simp [Desc.header, le_length] at e
-  | legacy b h =>
-    simp only [List.length_append, le_length] at e
-    cases b with
-    | nil => cases h with
-      | nil => rfl
-      | frame h _ => obtain ⟨d, _, _, _, _, rfl⟩ := h; simp [Desc.header, le_length] at e
-      | legacy _ _ => simp [le_length] at e
-      | skippable _ _ _ => simp [le_length] at e
-    | compressed _ _ _ _ => simp [le_length] at e
-    | uncompressed _ _ _ => simp [le_length] at e
-  | skippable _ _ _ => simp [le_length] at e
-
-/-- A kernel image that is also frames has the same reading as those. -/
-theorem KernelImage.frames {dict file o1 o2} (h1 : KernelImage file o1) (h2 : Frames dict file o2) : o1 = o2 := by
-  obtain ⟨enc, b1, rfl⟩ := h1
-  generalize e : le 4 0x184C2102 ++ (enc ++ le 4 o1.length) = f at h2
-  cases h2 with
-  | nil => have := congrArg List.length e; simp [le_length] at this
-  | frame f _ => obtain ⟨d, _, _, _, _, rfl⟩ := f; simp only [Desc.header, List.append_assoc] at e; have := (le4 (by decide) (by decide) e).1; omega
-  | legacy b2 h2 =>
-    have ⟨_, e, h⟩ := b1.unique b2 (ends_le _) h2.ends (le4 (by decide) (by decide) e).2
-    rw [← h] at h2; rw [h2.short, List.append_nil]; exact e
-  | skippable _ _ _ => have := (le4 (by decide) (by omega) e).1; omega
-
+  | frame _ l _ _ => rw [List.length_append] at e; omega
+  | skippable _ _ _ => simp [le_length] at e; omega
+  | legacy h => have z := List.length_eq_zero_iff.1 e.symm; subst z; exact h.none_left
+  | compressed _ b _ _ => have := b.pos; rw [List.length_append] at e; omega
+  | uncompressed _ p _ _ => rw [List.length_append] at e; omega
+  | empty _ _ h => have z := List.length_eq_zero_iff.1 e.symm; subst z; exact h.none_left
+  | size _ => rfl
+theorem Frames.unique {dict s file o1 o2} (h1 : Frames False dict s file o1) (h2 : Frames False dict s file o2) : o1 = o2 := by
+  have B := legacy_bound; have M := legacy_max
+  induction hn : file.length using Nat.strongRecOn generalizing s file o1 o2 with
+  | ind n ih =>
+  have ih {s r o1 o2} (l : r.length < file.length) (h1 : Frames False dict s r o1) (h2 : Frames False dict s r o2) : o1 = o2 := ih _ (hn ▸ l) h1 h2 rfl
+  rcases h1.starts with ⟨rfl, rfl⟩ | ⟨m, r, lm, rfl, s1⟩
+  · exact h2.none_left.symm
+  rcases h2.starts with ⟨e, _⟩ | ⟨m', r', lm', e, s2⟩
+  · have := congrArg List.length e; simp [le_length] at this
+  obtain ⟨rfl, rfl⟩ := le4 lm lm' e
+  clear e
+  simp only [List.length_append, le_length] at ih
+  by_cases z : r = []
+  · subst z; rw [s1.none_left, s2.none_left]
+  generalize em : m = m' at s2
+  generalize er : r = r' at s2
+  cases s1 with
+  | frame f l e h =>
+    cases s2 with
+    | frame f' l' e' h' =>
+      subst e e'; have er := congrArg (le 4 0x184D2204 ++ ·) er; simp only [← List.append_assoc] at er
+      obtain ⟨_, rfl, rfl⟩ := f.unique f' er; rw [ih (by simp only [List.length_append]; omega) h h']
+    | size _ => exact absurd er z
+    | _ => omega
+  | skippable k l h =>
+    cases s2 with
+    | skippable k' l' h' =>
+      have ⟨e, h2⟩ := le4 (by omega) (by omega) er
+      have ⟨_, e⟩ := parts e h2
+      subst e; exact ih (by simp only [List.length_append]; omega) h h'
+    | size _ => exact absurd er z
+    | _ => omega
+  | legacy h =>
+    cases s2 with
+    | legacy h' => subst er; exact ih (by omega) h h'
+    | size _ => exact absurd er z
+    | _ => omega
+  | compressed e b l h =>
+    have := b.pos; subst e
+    cases s2 with
+    | compressed e' b' l' h' =>
+      cases e'; obtain ⟨rfl, rfl⟩ := parts em er
+      have e := b.unique b'; subst e; rw [ih (by simp only [List.length_append]; omega) h h']
+    | size _ => exact absurd er z
+    | _ => omega
+  | uncompressed e p l h =>
+    subst e
+    cases s2 with
+    | uncompressed e' p' l' h' =>
+      cases e'; obtain ⟨rfl, rfl⟩ := parts (by omega) er
+      rw [ih (by simp only [List.length_append]; omega) h h']
+    | compressed _ b' _ _ => have := b'.pos; omega
+    | size _ => exact absurd er z
+    | _ => omega
+  | empty e m1 h =>
+    subst e
+    cases s2 with
+    | empty e' m2 h' => cases e'; subst er; exact ih (by omega) h h'
+    | compressed _ b' _ _ => have := b'.pos; omega
+    | size _ => exact absurd er z
+    | _ => omega
+  | size => exact absurd rfl z
 /-- A file has at most one reading, given the dictionary. -/
-theorem File.unique {dict file o1 o2} (h1 : File dict file o1) (h2 : File dict file o2) : o1 = o2 := by
-  rcases h1 with h1 | h1 <;> rcases h2 with h2 | h2
-  · exact h1.unique h2
-  · exact (h2.frames h1).symm
-  · exact h1.frames h2
-  · obtain ⟨_, b1, rfl⟩ := h1; obtain ⟨_, b2, e⟩ := h2
-    exact (b1.unique b2 (ends_le _) (ends_le _) (le4 (by decide) (by decide) e).2).2.1
+theorem File.unique {dict file o1 o2} (h1 : File dict file o1) (h2 : File dict file o2) : o1 = o2 := Frames.unique h1 h2
+theorem Frames.mono {S T : Prop} {dict s file out} (i : T → S) (h : Frames S dict s file out) : Frames T dict s file out := by
+  induction h with
+  | nil => exact .nil
+  | frame f a _ ih => exact .frame f (a ∘ i) ih
+  | skippable k l a _ ih => exact .skippable k l (a ∘ i) ih
+  | legacy _ ih => exact .legacy ih
+  | compressed b l l' _ ih => exact .compressed b l l' ih
+  | uncompressed p l _ ih => exact .uncompressed p l ih
+  | empty m a _ ih => exact .empty m a ih
+  | size => exact .size
+theorem Clear.file {dict file out} (h : Clear dict file out) : File dict file out := h.mono False.elim
 
 /-- A file that can be read. Its first frame has linked blocks, one of them uncompressed, and all that is optional but a dictionary ID. The match
 in the second refers to the first, and not to the dictionary. After it come a skippable frame and a legacy one. -/
@@ -276,13 +269,17 @@ theorem File.example : File [9] [
       .cons (lits := []) (m := [97, 98, 99, 97, 98, 99, 97]) (rest := []) (by decide) (by decide) (by decide) (by decide) (by unfold IsMatch; decide) (.nil _), by decide, rfl⟩
   have b3 : Block [] [0x30, 97, 98, 99] [97, 98, 99] := ⟨[], [], [97, 98, 99], 0, by decide, .nil _, by decide, rfl⟩
   have f : Frame [9] _ _ := ⟨d, _, ⟨by simp [d], by simp [d], by decide, by decide⟩,
-    .uncompressed (data := [97, 98, 99]) (by decide) (.compressed b2 (by decide) (by decide) (.nil _)), by simp [d], rfl⟩
-  have F := Frames.frame f (.skippable (k := 3) (data := [1, 2]) (by decide) (by decide) (.legacy (.compressed b3 (by decide) (by decide) .nil) .nil))
-  have e : ∀ {f g o : List Byte}, Frames [9] f o → f = g → File [9] g o := fun h e => .inl (e ▸ h)
+    .uncompressed (data := [97, 98, 99]) (by decide) (.compressed (.inl b2) (by decide) (by decide) (.nil _)), by simp [d], rfl⟩
+  have F := Frames.frame (strict := False) (s := none) f (fun h => h.elim) (.skippable (k := 3) (data := [1, 2]) (by decide) (by decide) (fun h => h.elim) (.legacy (.compressed (.inl b3) (by decide) (by decide) .nil)))
+  have e : ∀ {f g o : List Byte}, File [9] f o → f = g → File [9] g o := fun h e => e ▸ h
   exact e F (by decide +kernel)
 
-/-- One with what the format does not have and is allowed: a legacy frame with an uncompressed block, and then its size, as in a kernel image. -/
-theorem File.legacy_example : File [] [0x02, 0x21, 0x4C, 0x18, 4, 0, 0, 0, 0x30, 97, 98, 99, 2, 0, 0, 0x80, 100, 101, 5, 0, 0, 0] [97, 98, 99, 100, 101] := by
-  have b : Block [] [0x30, 97, 98, 99] [97, 98, 99] := ⟨[], [], [97, 98, 99], 0, by decide, .nil _, by decide, rfl⟩
-  exact .inr ⟨_, .compressed b (by decide) (by decide) (.uncompressed (data := [100, 101]) (by decide) (by decide) .nil), rfl⟩
+/-- One with what the format does not have and is allowed: a block that stops after a match, an uncompressed one in a legacy frame, one with no
+data, and then the size of the output, as in a kernel image. A skippable frame comes first, and the output is that of two legacy frames. -/
+theorem File.legacy_example : File [] [0x50, 0x2A, 0x4D, 0x18, 1, 0, 0, 0, 9, 0x02, 0x21, 0x4C, 0x18, 6, 0, 0, 0, 0x31, 97, 98, 99, 2, 0,
+    0x02, 0x21, 0x4C, 0x18, 2, 0, 0, 0x80, 100, 101, 0, 0, 0, 0x80, 10, 0, 0, 0] [97, 98, 99, 98, 99, 98, 99, 98, 100, 101] := by
+  have b : StopsAfterMatch [] [0x31, 97, 98, 99, 2, 0] [97, 98, 99, 98, 99, 98, 99, 98] :=
+    ⟨by decide, .cons (lits := [97, 98, 99]) (m := [98, 99, 98, 99, 98]) (rest := []) (off := 2) (by decide) (by decide) (by decide) (by decide) (by unfold IsMatch; decide) (.nil _)⟩
+  exact .skippable (k := 0) (data := [9]) (by decide) (by decide) (fun h => h.elim) (.legacy (.compressed (.inr b) (by decide) (by decide) (.legacy
+    (.uncompressed (data := [100, 101]) (by decide) (by decide) (.empty (m := 2 ^ 31) (.inr rfl) (by decide) .size)))))
 end Fmt

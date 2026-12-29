@@ -4,6 +4,10 @@ package xxh32
 
 // ChecksumZero returns the 32-bit hash of input.
 //
+//lean:trusted
+//lean:reads input
+//lean:requires len(input) < 1<<48
+//lean:ensures checks(input, result)
 //go:noescape
 func ChecksumZero(input []byte) uint32
 

@@ -10,7 +10,7 @@ import Lz4.AMD64.XXH32.Theorem
 import Lz4.ARM64.XXH32.Theorem
 import internal.xxh32.xxh32_gen
 /-! **Trusted**: that a Go call of an assembly function is a run of its machine code, with Go's values in memory where `Call.lean` says. The
-listings, each `vcode` and `XXH32.update`, are not trusted: check/ compares them with the machine code. -/
+listings, each `vcode`, `XXH32.zero` and `XXH32.update`, are not trusted: check/ compares them with the machine code. -/
 open Go2Lean
 open VG (Addr)
 open Lz4 (Call bytes FPre)
@@ -32,6 +32,9 @@ inductive HC.Ran : Nat → Call → Call → Prop
   | arm64_16 {v t} : EndsIn ARM64.cpu ARM64.HC.vcode16 .L_entry v t → Ran 2 (ARM64.call v) (ARM64.call t)
   | amd64_32 {v t} : EndsIn AMD64.cpu AMD64.HC.vcode32 .L_entry v t → Ran 4 (AMD64.call v) (AMD64.call t)
   | arm64_32 {v t} : EndsIn ARM64.cpu ARM64.HC.vcode32 .L_entry v t → Ran 4 (ARM64.call v) (ARM64.call t)
+inductive XXH32.ZeroRan : Call → Call → Prop
+  | amd64 {v t} : EndsIn AMD64.XXH32.cpu AMD64.XXH32.zero .L_entry v t → ZeroRan (AMD64.XXH32.call v) (AMD64.XXH32.call t)
+  | arm64 {v t} : EndsIn ARM64.XXH32.cpu ARM64.XXH32.zero .L_entry v t → ZeroRan (ARM64.XXH32.call v) (ARM64.XXH32.call t)
 inductive XXH32.Ran : Call → Call → Prop
   | amd64 {v t} : EndsIn AMD64.XXH32.cpu AMD64.XXH32.update .L_entry v t → Ran (AMD64.XXH32.call v) (AMD64.XXH32.call t)
   | arm64 {v t} : EndsIn ARM64.XXH32.cpu ARM64.XXH32.update .L_entry v t → Ran (ARM64.XXH32.call v) (ARM64.XXH32.call t)
@@ -80,6 +83,13 @@ def hcNext32.IsAsm : Prop := ∀ src hash chain seqs start si low sn longest dep
 end internal.lz4block
 
 namespace internal.xxh32
+/-- `ChecksumZero` is its machine code. `input` is apart from the result. As for `update`, this says what the call returns only if `input` is as it
+was, which `ChecksumZero.contract` proves. -/
+def ChecksumZero.IsAsm : Prop := ∀ input w, input.data.size < 281474976710656 →
+  ∃ c t p, Lz4.XXH32.Zero.At c p input.data.size ∧ Lz4.XXH32.ZeroRan c t ∧ VG.Region.Disjoint ⟨p, input.data.size⟩ ⟨c.fp 24, 4⟩ ∧
+    bytes c.mem p input.data.size = Bridge.bytes input ∧
+    (bytes t.mem p input.data.size = bytes c.mem p input.data.size → ChecksumZero input w = .ok (.ofBitVec (t.mem.readW (t.fp 24) 32), w))
+
 /-- `update` is its machine code. `v` is apart from `buf` and `input`. With `//lean:reads`, its result does not say what those two are after the
 call. So this says what the call returns only if they are as they were, which `update.contract` proves. -/
 def update.IsAsm : Prop := ∀ v buf input w, v.data.size = 4 → (∀ b ∈ buf, b.data.size = 16) → input.data.size < 281474976710656 →

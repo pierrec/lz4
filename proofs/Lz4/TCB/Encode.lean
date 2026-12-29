@@ -40,6 +40,9 @@ inductive Seqs (dict : List Byte) : List Byte → List Byte → List Byte → Pr
 out, so this has every block of the format and more. `Fmt.Block.unique` proves that no block can be read in two ways. -/
 def Block (dict block out : List Byte) : Prop :=
   ∃ enc pre lits low, low < 16 ∧ Seqs dict [] enc pre ∧ block = enc ++ encLast lits low ∧ out = pre ++ lits
+/-- NOT in the format: at least one sequence, and the block stops right after a match. -/
+def StopsAfterMatch (dict block out : List Byte) : Prop :=
+  block ≠ [] ∧ Seqs dict [] block out
 end Fmt
 
 namespace Lz4.Enc

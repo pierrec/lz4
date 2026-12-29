@@ -1,4 +1,4 @@
-# Proofs of the block codec and the checksum
+# Proofs of the block codec, the checksum and the frame parser
 
 These are machine-checked proofs, in [Lean](https://lean-lang.org), that the amd64 and arm64 assembly in `internal/lz4block` and
 `internal/xxh32`, and the Go code around it, do what LZ4 needs of them, for every input and not only those that a test or a fuzzer
@@ -45,14 +45,20 @@ The hash of data that comes in parts is Go code around `update`:
 
 These do not panic, and they return.
 
+What an `.lz4` file has around its blocks is read by the `parser` in `internal/lz4stream/format.go`, which does no I/O:
+
+| What | What is proved, in `Lz4/Go/Reader.lean` |
+|---|---|
+| `Reads.clear` | If `Reader` reads all of a file without an error, that is an `.lz4` file by `Fmt.File`, which allows a little more than the format, and what `Reader` returned is what it can be read as. |
+| `Reads.of_clear` | `Reader` reads all of every such file, but for the two exceptions below, and returns that. |
+
+`Lz4/TCB/Reader.lean` says what the code that does the I/O does with a `parser`, and that has to be trusted.
+
 [go2lean](https://github.com/kitproj/go2lean) makes a model in Lean of the Go code, and `check.py` has it make a new one on each run, so
 the proofs are about the code as it is now. The contracts are the comments that start with `//lean:`. The Go compiler takes them
 for comments, and the functions that they name are in `contract_lean.go` and `proof_lean.go`, which no build has.
 
 ## Where the proofs stop
-
-What is proved of the code is about blocks, not frames, which are what an `.lz4` file has. Frames have a definition here, but nothing is
-proved yet of the Go code that reads or writes them.
 
 **A block has one reading.** `Lz4/TCB` states the block format twice: as a function that decodes a block, `Block.decode`, and as a relation
 between a block and what it can be read as, `Fmt.Block`. `Lz4/Format.lean` proves that no block can be read in two ways with the same
@@ -63,17 +69,30 @@ dictionary, `Fmt.Block.unique`, and that `Block.decode` gives the one reading if
 blocks, uncompressed blocks, end mark, content size and checksums, and skippable and legacy frames, one after another. `Lz4/Frame.lean`
 proves that no file can be read in two ways with the same dictionary, `Fmt.File.unique`. A frame can have an ID for its dictionary, but the
 format does not say which one that is, so two decoders with other dictionaries may read other data. The checksums are xxHash-32, also
-defined there. Two things in legacy frames are allowed although the format does not have them, because `Reader` reads them: uncompressed
-blocks, which old releases of this package wrote, and the size of the data after a single legacy frame, which Linux kernel images have.
+defined there.
 
-**Nothing is proved of `Reader`, `Writer` or `internal/lz4stream`.** A bug there could write a file that decodes to other data or not at all,
-or read one wrong. A linked block is proved only as a block whose dictionary is the output before it, and not that `Reader` passes the
-right output. Content and block checksums, where a file has them, would show most such mistakes in what is read.
+**`Fmt.File` allows more than the format does,** because `Reader` reads it. The format has rules for the end of a block that has a match:
+the last 5 bytes are literals, and the last match starts at least 12 bytes before the end. `UncompressBlock` does not check them, so they
+are left out, and a block may even stop right after a match. A content size of 0 may mean one that is not known, as in lz4's own library. In
+legacy frames, `Fmt.File` also allows blocks that decode to less than 8 MB before the last, uncompressed blocks, which old releases of this
+package wrote, blocks with no data, and at the end of the file the size of the last legacy frame's output, which Linux kernel images have.
+For that size, legacy frames with nothing between them count as one.
 
-**The checksum is proved, but not that it is of the right data.** The checksums of a block and of a frame's header are each one call of
-`ChecksumZero`. That of a frame's content comes from `Write` and `Sum32`. What `internal/lz4stream` gives them, and what it does with the
-result, has no proof. A bug there could make `Writer` give a file a checksum that other programs reject, or `Reader` reject a good file or
-miss a damaged one. The proofs of `Write` are about less than 2^63 bytes in all, and less than 2^48 in one call.
+**`Reader` rejects two kinds of valid file.** One has a frame with a dictionary ID, if `Reader` has no dictionary or one with another
+ID. The other has a legacy frame whose output has a size that is, modulo 2^32, the magic number of the frame that comes next, so 407,708,164
+bytes at least. `Reader` takes that number for the size at the end of a kernel image. `Fmt.Clear` leaves these files out.
+
+**The code around the parser is trusted, and not proved.** That is `Frame`, `FrameDataBlock` and `Reader`, which read the file, give each
+block its dictionary, decode it, and add up and return the output, with goroutines or without. `Reads` says what they should do. A bug there,
+such as a wrong dictionary for a linked block, could still make `Reader` return wrong data. Tests, the race detector and `FuzzReader` look for
+those. The block checksums, the content checksum and the content size, where a file has them, would show most such mistakes.
+
+**Nothing is proved of `Writer`.** A bug there could write a file that decodes to other data or not at all.
+
+**The checksum is proved, but not always that it is of the right data.** The checksums of a block and of a frame's header are each one call of
+`ChecksumZero`. That of a frame's content comes from `Write` and `Sum32`. That `Reader` compares the header's is proved, and so is that it
+compares the content's with the one that it is given. The rest is up to the code around the parser. The proofs of `Write` are about less than
+2^63 bytes in all, and less than 2^48 in one call.
 
 **Compressing with a dictionary is proved for the two methods, and not for what calls them.** The block that `CompressBlockWithDict` writes
 decodes to `src`, given all of the dictionary, although it uses only the last 64 KiB: `Enc.Valid.longer`. A compressor keeps an index of the
@@ -83,15 +102,15 @@ Nothing is proved about the package's function `CompressBlockWithDict`, which ta
 which `internal/lz4stream` uses.
 
 Also not covered: the pure-Go codec that other systems and build tags use, `CompressorCCompat` and `CompressorCCompatHC`, the package's
-functions around these, the pure-Go checksum, the 32-bit arm assembly, the time that anything takes, Go's assembler for other versions of
-Go than the one that `check.py` ran with, and faults in Lean or in the processor.
+functions around these, the pure-Go checksum, the 32-bit arm assembly, the time and memory that anything takes, Go's assembler for other
+versions of Go than the one that `check.py` ran with, and faults in Lean or in the processor.
 
 ## What to trust
 
-A proof is worth no more than the statement it proves. Lean checks everything but what the statements mean, and all that they mean is in
-these files. A change to any other needs no review of its correctness beyond a passing `check.py`, unless it adds code that Lean runs, as
-`elab` and `initialize` do. `TCB/Asm.lean` and `check/Statements.lean` import proofs, so `check.py` also fails if a proof file could change
-how they read by mistake: with a coercion or another instance, a `notation` or `macro` that is not for a tactic, or an `export`.
+A proof is worth no more than the statement it proves. Lean checks everything but what the statements mean, and all that they mean is in these
+files. A change to any other needs no review of its correctness beyond a passing `check.py`, unless it adds code that Lean runs, as `elab` and
+`initialize` do. `TCB/Asm.lean`, `TCB/Reader.lean` and `check/Statements.lean` import proofs, so `check.py` also fails if a proof file could
+change how they read by mistake: with a coercion or another instance, a `notation` or `macro` that is not for a tactic, or an `export`.
 
 - `check/`, which says what is proved. `check/Statements.lean` has the statements in full, and fails if one of them says something with a
   definition that is not in the next two. `check.py` compares the proved listings byte for byte with the machine code that Go links for
@@ -111,10 +130,11 @@ how they read by mistake: with a coercion or another instance, a `notation` or `
 | File | What it says |
 |---|---|
 | `Block.lean` | What a block decodes to. |
-| `Frame.lean` | What an `.lz4` file can be read as, `Fmt.File`, and xxHash-32. |
+| `Frame.lean` | What an `.lz4` file can be read as, `Fmt.File`, which of these `Reader` reads, `Fmt.Clear`, and xxHash-32. |
+| `Reader.lean` | What `Reader` and the code that it calls do with a `parser`, `Reads`. |
 | `Hash.lean` | What the fields of an `XXHZero` are once it has taken in some bytes, `Holds`. |
 | `Encode.lean` | What a block can be read as, `Fmt.Block`, and what block a compressor may write, `Enc.Valid`. `Enc.Valid.decode` proves that the latter decodes to `src`, so `Enc.Valid` needs reading only for the format's rules about the end of a block. |
-| `Asm.lean` | That a Go call of an assembly function is a run of its machine code, with Go's values where the code looks for them: `decodeBlock.IsAsm`, `compressBlockChunk.IsAsm`, `hcNext16.IsAsm`, `hcNext32.IsAsm` and `update.IsAsm`. |
+| `Asm.lean` | That a Go call of an assembly function is a run of its machine code, with Go's values where the code looks for them: `decodeBlock.IsAsm`, `compressBlockChunk.IsAsm`, `hcNext16.IsAsm`, `hcNext32.IsAsm`, `ChecksumZero.IsAsm` and `update.IsAsm`. |
 | `Vars.lean`, `Go.lean`, `Seq.lean` | What Go's values are, as lists and numbers. |
 | `Call.lean` | Where a call finds them in memory: `FPre`, `Enc.Vars.At` and `Hc.Vars.At`. Also that a call leaves all other memory, and the registers that Go must have back, as they were, `Call.Keeps`, and what the decoder's calls of Go's `memmove` do, `Call.Moved`. |
 | `XXH32.lean` | The same for `ChecksumZero` and `update`: where a call finds its arguments, `Zero.At` and `Update.At`, and what it does, `Zero.Done` and `Update.Done`. Also four instructions that Verified Garbage lacks: a 32-bit `IMUL` by a constant on x86-64, and on arm64 `LDP` and `STP` of 32-bit registers and a 32-bit `STR` to the stack. |
@@ -128,8 +148,8 @@ the assembly, or read the contracts between the two, in `Lz4/Contract.lean` and 
 `Call.lean` assumes that no memory the function writes overlaps anything else that it is given, so `dst` overlaps neither `src` nor the
 dictionary, that one load may read from both if `dst` comes right after the dictionary, and that addresses are ones that an operating system
 gives a program: `dst` is not in the first 32 bytes, and `src`, `dst` and the dictionary end below 2^48. `XXH32.lean` assumes only that
-`input` ends below 2^48, and `update.IsAsm` also that `input` does not overlap the hash itself. The bound of 2^48 does not hold for
-memory from C that has tagged addresses, as on arm64 Android.
+`input` ends below 2^48, and `Asm.lean` also that `input` does not overlap the hash itself, or the place of the result. The bound of 2^48 does
+not hold for memory from C that has tagged addresses, as on arm64 Android.
 
 These have to be true too, and are not ours or not in Lean:
 
@@ -154,7 +174,7 @@ opening the proofs in an editor, and again after changing the assembly or the Go
 
 ## Changing the Go code
 
-A change to the functions in the table, or to those that they call, that breaks a contract fails `check.py`. One that keeps it can too,
+A change to the functions in the tables, or to those that they call, that breaks a contract fails `check.py`. One that keeps it can too,
 if the proof in `Lz4/Go` has to follow it: repair the proof, and leave the `requires` and `ensures` lines as they are. An error that
 starts with `go2lean:` is about Go that it cannot translate.
 
@@ -182,7 +202,7 @@ on Verified Garbage's machines directly.
 | `TCB` | What has to be trusted, as above |
 | `Format`, `Frame` | Proofs that a block and a file have one reading, and that `TCB/Block.lean` and `TCB/Encode.lean` agree on it |
 | `Contract` | What the proofs about the assembly promise those about the Go code, in memory and in Go's terms |
-| `Go` | The proofs about the Go code, and those that join the two |
+| `Go` | The proofs about the Go code, and those that join the two. `Parser`, `Descriptor` and `Reader` are about `internal/lz4stream` |
 | `Machine`, `Memory`, `Link` | The small machine, how memory holds its state, and how a proof on it becomes one on another machine |
 | `Decode`, `Fast`, `HC` | The proofs about `decodeBlock`, `compressBlockChunk`, and `hcNext16` and `hcNext32`, each for both architectures |
 | `XXH32` | Facts about xxHash-32, of data that comes in parts too, that `Go` and `AMD64/XXH32` and `ARM64/XXH32` use. Those two have its listing and theorems for each architecture |

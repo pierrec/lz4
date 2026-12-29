@@ -66,3 +66,8 @@ func readyDict(c *Compressor) bool { return true }
 
 //lean:def ∀ d, (c.getD default).dict = some d → d.dict.data.size ≤ 65536 ∧ DictGo.IndexedHC d.tables.hashTable d.tables.chainTable d.dict.data.size
 func readyDictHC(c *CompressorHC) bool { return true }
+
+// readyBoth is that c is what its two compressors ask for. It has no hc until a level needs that.
+//
+//lean:def c ≠ none ∧ ready (some (c.getD default).fast) ∧ readyDict (some (c.getD default).fast) ∧ ∀ h, (c.getD default).hc = some h → readyHC (some h) ∧ readyDictHC (some h)
+func readyBoth(c *DictCompressor) bool { return true }

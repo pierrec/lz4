@@ -2,8 +2,10 @@ import Lz4.Go.Block
 import Lz4.Go.HCBlock
 import Lz4.Go.DictFast
 import Lz4.Go.HCDict
+import Lz4.Go.DictBoth
 import Lz4.Go.Hash
 import Lz4.Go.Reader
+import Lz4.Go.Header
 import Lz4.Go.Contracts
 import Lz4.Frame
 import Lz4.AMD64.XXH32.Theorem
@@ -161,9 +163,11 @@ proved Compressor.CompressBlock.correct : Compressor.CompressBlock.spec given co
 proved CompressorHC.CompressBlock.correct : CompressorHC.CompressBlock.spec given hcNext16.trusted, hcNext32.trusted
 proved Compressor.CompressBlockWithDict.correct : Compressor.CompressBlockWithDict.spec given compressBlockChunk.trusted
 proved CompressorHC.CompressBlockWithDict.correct : CompressorHC.CompressBlockWithDict.spec given hcNext16.trusted, hcNext32.trusted
+proved DictCompressor.CompressBlock.correct : DictCompressor.CompressBlock.spec given compressBlockChunk.trusted, hcNext16.trusted, hcNext32.trusted
 -- The zero values are what these ask for.
 proved Compressor.zero : ready (some {}) ∧ readyDict (some {})
 proved CompressorHC.zero : readyHC (some {}) ∧ readyDictHC (some {})
+proved DictCompressor.zero : readyBoth (some {})
 section
 open internal.xxh32
 proved ChecksumZero.contract : ChecksumZero.IsAsm → ChecksumZero.spec
@@ -210,11 +214,24 @@ proved Reads.clear : ∀ dict file out p, Reads dict p [] file out → p.next = 
 proved Reads.of_clear : ∀ dict file out p, Fmt.Clear dict file out → p.next = 0 → Reads dict p [] file out given internal.xxh32.ChecksumZero.trusted
 end
 
+/-! ### The header that `Writer` writes
+If the fields of `fd` are those of the descriptor `d`, `header` writes `d.header`, and returns its length. No header is longer than 19 bytes. -/
+section
+open internal.lz4stream
+open Fmt (le)
+proved FrameDescriptor.header.correct : ∀ (fd : FrameDescriptor) (d : Fmt.Desc) b w, le 2 fd.Flags.toNat = [Fmt.b d.flg, Fmt.b (16 * d.maxCode)] →
+  (∀ n ∈ d.size, n = fd.ContentSize.toNat) → (∀ n ∈ d.dictID, n = fd.DictID.toNat) → 19 ≤ b.data.size →
+  ∃ n c b' u, FrameDescriptor.header (some fd) b false w = .ok ((n, some { fd with Checksum := c }, b'), u) ∧ n.toInt = d.header.length ∧
+    b'.data.size = b.data.size ∧ (Bridge.bytes b').take d.header.length = d.header given internal.xxh32.ChecksumZero.trusted
+proved FrameDescriptor.header.legacy : ∀ fd b w, 4 ≤ b.data.size →
+  ∃ b' u, FrameDescriptor.header (some fd) b true w = .ok ((4, some fd, b'), u) ∧ b'.data.size = b.data.size ∧ (Bridge.bytes b').take 4 = le 4 0x184C2102
+end
+
 /-! ### What has to be trusted -/
 -- check.py compares the listings, which are the names after `but for`, with the machine code.
 trusted decodeBlock.IsAsm, compressBlockChunk.IsAsm, hcNext16.IsAsm, hcNext32.IsAsm, UncompressBlock.spec, Compressor.CompressBlock.spec,
-  CompressorHC.CompressBlock.spec, Compressor.CompressBlockWithDict.spec, CompressorHC.CompressBlockWithDict.spec, Enc.Valid, Block.decode,
-  Fmt.Block, Fmt.File, Fmt.Clear, internal.lz4stream.Reads, Call.Keeps, XXH32.Zero.At, XXH32.Zero.Done, XXH32.Update.At, XXH32.Update.Done, internal.xxh32.update.IsAsm,
+  CompressorHC.CompressBlock.spec, Compressor.CompressBlockWithDict.spec, CompressorHC.CompressBlockWithDict.spec, DictCompressor.CompressBlock.spec,
+  Enc.Valid, Block.decode, Fmt.Block, Fmt.File, Fmt.Clear, Bridge.bytes, internal.lz4stream.Reads, Call.Keeps, XXH32.Zero.At, XXH32.Zero.Done, XXH32.Update.At, XXH32.Update.Done, internal.xxh32.update.IsAsm,
   internal.xxh32.ChecksumZero.IsAsm, internal.xxh32.ChecksumZero.spec,
   internal.xxh32.XXHZero.Reset.spec, internal.xxh32.XXHZero.Write.spec, internal.xxh32.XXHZero.Sum32.spec, internal.xxh32.XXHZero.Sum.spec,
   internal.xxh32.fresh, AMD64.XXH32.cpu, AMD64.XXH32.call, ARM64.XXH32.cpu, ARM64.XXH32.call

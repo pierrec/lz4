@@ -192,6 +192,29 @@ func (fd *FrameDescriptor) initW() {
 	fd.Flags.BlockIndependenceSet(true)
 }
 
+// SetBlockSize sets the size of the blocks. Only a frame that can be legacy
+// can have Block8Mb.
+func (fd *FrameDescriptor) SetBlockSize(size uint32, legacy bool) error {
+	i := lz4block.Index(size)
+	if !i.IsValid() && !(legacy && lz4block.IsValid(size)) {
+		return fmt.Errorf("%w: %d", lz4errors.ErrOptionInvalidBlockSize, size)
+	}
+	fd.Flags.BlockSizeIndexSet(i)
+	return nil
+}
+
+// SetSize sets the size of the content, which 0 leaves out of the header.
+func (fd *FrameDescriptor) SetSize(size uint64) {
+	fd.Flags.SizeSet(size > 0)
+	fd.ContentSize = size
+}
+
+// SetDictID sets the ID of the dictionary, which 0 leaves out of the header.
+func (fd *FrameDescriptor) SetDictID(id uint32) {
+	fd.Flags.DictIDSet(id != 0)
+	fd.DictID = id
+}
+
 func (fd *FrameDescriptor) Write(f *Frame, dst io.Writer) error {
 	if fd.Checksum > 0 {
 		// Header already written.

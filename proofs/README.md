@@ -126,6 +126,8 @@ change how they read by mistake: with a coercion or another instance, a `notatio
   `CompressBlock`s, in `internal/lz4block/block.go`, and of the two `CompressBlockWithDict`s, in `block_dict.go` and `hc_dict.go` there: what
   the Go functions promise. They assume sizes that fit in a program's memory: for the decoder, `src`, `dst` and the dictionary together
   under 2^48-32 bytes, for `Fast`, `src` and `dst` together under that, and for HC, `src` and `dst` each under 2^48.
+- In the same places, a line `//lean:may_panic`, `//lean:on_panic` or `//lean:may_block` would take back that a function does not panic, or
+  that it returns, and leave its `requires` and `ensures` lines as they are. `check.py` refuses these lines on all exported functions.
 - `Lz4/TCB/`, the trusted computing base:
 
 | File | What it says |

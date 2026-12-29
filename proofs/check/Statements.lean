@@ -4,6 +4,7 @@ import Lz4.Go.DictFast
 import Lz4.Go.HCDict
 import Lz4.Go.DictBoth
 import Lz4.Go.Hash
+import Lz4.Go.HashGo
 import Lz4.Go.Reader
 import Lz4.Go.Header
 import Lz4.Go.Writer
@@ -173,6 +174,10 @@ section
 open internal.xxh32
 proved ChecksumZero.contract : ChecksumZero.IsAsm → ChecksumZero.spec
 proved update.contract : update.IsAsm → update.spec
+-- They keep the same contracts where they call the Go code in place of the assembly, as `xxh32zero_other.go` has it.
+proved checksumZeroGo.correct : checksumZeroGo.spec
+proved ChecksumZero.goContract : (∀ input w, ChecksumZero input w = (checksumZeroGo input).map (·, w)) → ChecksumZero.spec
+proved update.goContract : (∀ v buf input w, update v buf input w = (updateGo v buf input).map (·, w)) → update.spec
 proved XXHZero.Reset.correct : XXHZero.Reset.spec
 proved XXHZero.Write.correct : XXHZero.Write.spec given update.trusted
 proved XXHZero.Sum32.correct : XXHZero.Sum32.spec
@@ -249,7 +254,7 @@ end
 trusted decodeBlock.IsAsm, compressBlockChunk.IsAsm, hcNext16.IsAsm, hcNext32.IsAsm, UncompressBlock.spec, Compressor.CompressBlock.spec,
   CompressorHC.CompressBlock.spec, Compressor.CompressBlockWithDict.spec, CompressorHC.CompressBlockWithDict.spec, DictCompressor.CompressBlock.spec,
   Enc.Valid, Block.decode, Fmt.Block, Fmt.File, Fmt.Clear, Bridge.bytes, internal.lz4stream.Reads, internal.lz4stream.Writes, Call.Keeps, XXH32.Zero.At, XXH32.Zero.Done, XXH32.Update.At, XXH32.Update.Done, internal.xxh32.update.IsAsm,
-  internal.xxh32.ChecksumZero.IsAsm, internal.xxh32.ChecksumZero.spec,
+  internal.xxh32.ChecksumZero.IsAsm, internal.xxh32.ChecksumZero.spec, internal.xxh32.checksumZeroGo.spec,
   internal.xxh32.XXHZero.Reset.spec, internal.xxh32.XXHZero.Write.spec, internal.xxh32.XXHZero.Sum32.spec, internal.xxh32.XXHZero.Sum.spec,
   internal.xxh32.fresh, AMD64.XXH32.cpu, AMD64.XXH32.call, ARM64.XXH32.cpu, ARM64.XXH32.call
   but for AMD64.Decode.vcode, ARM64.Decode.vcode, Decode.Lab, AMD64.Fast.vcode, ARM64.Fast.vcode, Fast.Lab,

@@ -28,12 +28,18 @@ type XXHZero struct {
 
 // Sum appends the current hash to b and returns the resulting slice.
 // It does not change the underlying hash state.
+//
+//lean:requires heldValue(xxh) && len(b) < 1<<48
+//lean:ensures appends(xxh, old(b), result)
 func (xxh XXHZero) Sum(b []byte) []byte {
 	h32 := xxh.Sum32()
 	return append(b, byte(h32), byte(h32>>8), byte(h32>>16), byte(h32>>24))
 }
 
 // Reset resets the Hash to its initial state.
+//
+//lean:requires sized(xxh)
+//lean:ensures fresh(xxh)
 func (xxh *XXHZero) Reset() {
 	xxh.v[0] = prime1plus2
 	xxh.v[1] = prime2
@@ -55,6 +61,9 @@ func (xxh *XXHZero) BlockSize() int {
 
 // Write adds input bytes to the Hash.
 // It never returns an error.
+//
+//lean:requires held(xxh) && len(input) < 1<<48
+//lean:ensures adds(old(xxh), xxh, input) && result0 == len(input) && result1 == nil
 func (xxh *XXHZero) Write(input []byte) (int, error) {
 	if xxh.totalLen == 0 {
 		xxh.Reset()
@@ -108,6 +117,9 @@ func updateGo(v *[4]uint32, buf *[16]byte, input []byte) {
 }
 
 // Sum32 returns the 32 bits Hash value.
+//
+//lean:requires held(xxh)
+//lean:ensures sums(xxh, result)
 func (xxh *XXHZero) Sum32() uint32 {
 	// The length term is taken modulo 2^32, but whether the accumulator lanes
 	// are folded in depends on the true length: a 4 GiB input is not a short
@@ -122,10 +134,14 @@ func (xxh *XXHZero) Sum32() uint32 {
 	p := 0
 	n := xxh.bufused
 	buf := xxh.buf
+	//lean:invariant 0 <= p && p <= xxh.bufused && mixes(xxh, p, h32)
+	//lean:decreases n - p + 1
 	for n := n - 4; p <= n; p += 4 {
 		h32 += binary.LittleEndian.Uint32(buf[p:p+4]) * prime3
 		h32 = rol17(h32) * prime4
 	}
+	//lean:invariant 0 <= p && p <= n && n < p+4 && mixes(xxh, p, h32)
+	//lean:decreases n - p
 	for ; p < n; p++ {
 		h32 += uint32(buf[p]) * prime5
 		h32 = rol11(h32) * prime1

@@ -1,5 +1,6 @@
 import Lz4.Go.Block
 import Lz4.Go.HCBlock
+import Lz4.Go.Hash
 import Lz4.Go.Contracts
 import Lz4.Frame
 import Lz4.AMD64.XXH32.Theorem
@@ -84,7 +85,7 @@ elab_rules : command
       let some i := env.getModuleIdxFor? c | throwError "{c} is of no module"
       let m := env.header.moduleNames[i]!
       if [`Init, `Std, `Lean, `Go2Lean, `VerifiedGarbage].contains m.getRoot then continue
-      if [`internal.lz4block.lz4block_gen, `internal.lz4errors.lz4errors_gen].contains m then
+      if [`internal.lz4block.lz4block_gen, `internal.lz4errors.lz4errors_gen, `internal.xxh32.xxh32_gen].contains m then
         -- go2lean's comment says which file the Go is in.
         let doc := (← findDocString? env c).getD ""
         let has (t : String) : Bool := (doc.splitOn t).length > 1
@@ -155,6 +156,16 @@ proved hcNext32.contract : hcNext32.IsAsm → hcNext32.spec
 proved UncompressBlock.correct : UncompressBlock.spec given decodeBlock.trusted
 proved Compressor.CompressBlock.correct : Compressor.CompressBlock.spec given compressBlockChunk.trusted
 proved CompressorHC.CompressBlock.correct : CompressorHC.CompressBlock.spec given hcNext16.trusted, hcNext32.trusted
+section
+open internal.xxh32
+proved update.contract : update.IsAsm → update.spec
+proved XXHZero.Reset.correct : XXHZero.Reset.spec
+proved XXHZero.Write.correct : XXHZero.Write.spec given update.trusted
+proved XXHZero.Sum32.correct : XXHZero.Sum32.spec
+proved XXHZero.Sum.correct : XXHZero.Sum.spec
+-- The zero value of an XXHZero needs no Reset.
+proved XXHZero.zero : fresh (some {})
+end
 proved Enc.Valid.decode : ∀ dict src block, Enc.Valid dict src block → ∀ cap, src.length ≤ cap → Block.decode dict cap block = some src
 -- A compressor may use only the end of a dictionary.
 proved Enc.Valid.longer : ∀ dict src block, Enc.Valid dict src block → ∀ before, Enc.Valid (before ++ dict) src block
@@ -184,9 +195,11 @@ example : Fmt.xxh32 ((List.range 26).map fun i => .ofNat 8 (97 + i)) = 0x63A14D5
 -- check.py compares the listings, which are the names after `but for`, with the machine code.
 trusted decodeBlock.IsAsm, compressBlockChunk.IsAsm, hcNext16.IsAsm, hcNext32.IsAsm, UncompressBlock.spec, Compressor.CompressBlock.spec,
   CompressorHC.CompressBlock.spec, Enc.Valid, Block.decode, Fmt.Block, Fmt.File, Call.Keeps, XXH32.Zero.At, XXH32.Zero.Done,
-  XXH32.Update.At, XXH32.Update.Done, AMD64.XXH32.cpu, AMD64.XXH32.call, ARM64.XXH32.cpu, ARM64.XXH32.call
+  XXH32.Update.At, XXH32.Update.Done, internal.xxh32.update.IsAsm, internal.xxh32.XXHZero.Reset.spec, internal.xxh32.XXHZero.Write.spec,
+  internal.xxh32.XXHZero.Sum32.spec, internal.xxh32.XXHZero.Sum.spec, internal.xxh32.fresh, AMD64.XXH32.cpu, AMD64.XXH32.call, ARM64.XXH32.cpu, ARM64.XXH32.call
   but for AMD64.Decode.vcode, ARM64.Decode.vcode, Decode.Lab, AMD64.Fast.vcode, ARM64.Fast.vcode, Fast.Lab,
-    AMD64.HC.vcode16, AMD64.HC.vcode32, ARM64.HC.vcode16, ARM64.HC.vcode32, HC.Lab
+    AMD64.HC.vcode16, AMD64.HC.vcode32, ARM64.HC.vcode16, ARM64.HC.vcode32, HC.Lab,
+    AMD64.XXH32.update, ARM64.XXH32.update, AMD64.XXH32.ULab, ARM64.XXH32.ULab
 -- No `spec` says that a call leaves all other memory as it was, so this is that the first theorems do.
 example {S v t dst src dict dlen slen klen} (h : FDone S v t dst src dict dlen slen klen) : v.Keeps S t := h.keeps
 example {v t dst src tab use dlen slen stop} (h : EDone v t dst src tab use dlen slen stop) : v.Keeps 0 t := h.keeps

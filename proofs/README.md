@@ -1,8 +1,8 @@
 # Proofs of the block codec and the checksum
 
-These are machine-checked proofs, in [Lean](https://lean-lang.org), that the amd64 and arm64 assembly in `internal/lz4block`, the Go
-code around it, and the assembly in `internal/xxh32` do what LZ4 needs of them, for every input and not only those that a test or a
-fuzzer tries. The directory has its own `go.mod` so that `go get` does not download it.
+These are machine-checked proofs, in [Lean](https://lean-lang.org), that the amd64 and arm64 assembly in `internal/lz4block` and
+`internal/xxh32`, and the Go code around it, do what LZ4 needs of them, for every input and not only those that a test or a fuzzer
+tries. The directory has its own `go.mod` so that `go get` does not download it.
 
 | Assembly | What is proved | Statement |
 |---|---|---|
@@ -32,6 +32,17 @@ Each also says that no panic leaves the function, that it returns, that it gives
 that the length it returns is not negative, and is 0 with an error, and that `src`, the dictionary and the compressor's fields for one
 are as they were, also when it recovers from a panic.
 
+The hash of data that comes in parts is Go code around `update`:
+
+| Go, in `internal/xxh32` | What is proved, in `Lz4/Go/Hash.lean` |
+|---|---|
+| `(*XXHZero).Write` | It adds all of `input` to what the hash has taken in, and returns `len(input)` and no error. |
+| `(*XXHZero).Sum32` | It returns the xxHash-32 of all that the hash has taken in, in whatever parts that came. |
+| `XXHZero.Sum` | It appends the four bytes of that to `b`. |
+| `(*XXHZero).Reset` | The hash has then taken in nothing. The zero value has not either. |
+
+These do not panic, and they return.
+
 [go2lean](https://github.com/kitproj/go2lean) makes a model in Lean of the Go code, and `check.py` has it make a new one on each run, so
 the proofs are about the code as it is now. The contracts are the comments that start with `//lean:`. The Go compiler takes them
 for comments, and the functions that they name are in `contract_lean.go` and `proof_lean.go`, which no build has.
@@ -57,10 +68,10 @@ blocks, which old releases of this package wrote, and the size of the data after
 or read one wrong. A linked block is proved only as a block whose dictionary is the output before it, and not that `Reader` passes the
 right output. Content and block checksums, where a file has them, would show most such mistakes in what is read.
 
-**Of the checksum, only the assembly is proved.** The checksums of a block and of a frame's header are each one call of `ChecksumZero`. That
-of a frame's content goes through Go code that has no proof, in `internal/xxh32/xxh32zero.go`: `Write` keeps what is left of a stripe until
-the next call, and `Sum32` finishes the hash. A bug there could make `Writer` give a file a checksum that other programs reject, or `Reader`
-reject a good file or miss a damaged one. go2lean cannot translate `Write` yet.
+**The checksum is proved, but not that it is of the right data.** The checksums of a block and of a frame's header are each one call of
+`ChecksumZero`. That of a frame's content comes from `Write` and `Sum32`. What `internal/lz4stream` gives them, and what it does with the
+result, has no proof. A bug there could make `Writer` give a file a checksum that other programs reject, or `Reader` reject a good file or
+miss a damaged one. The proofs of `Write` are about less than 2^63 bytes in all, and less than 2^48 in one call.
 
 **Compressing with a dictionary is proved only for HC's main loop**, `compressBlockHC`. The block that it writes decodes to `src`, given the
 dictionary, if the tables that it starts from have only positions in the dictionary. A block made with the end of a dictionary also decodes
@@ -87,17 +98,20 @@ how they read by mistake: with a coercion or another instance, a `notation` or `
   arm64 systems build the same files, Go files included. It does not compare what a plugin or a Go shared library links, which has
   other bytes on amd64. It names the commits of Verified Garbage and go2lean that it fetches. What it runs also depends on `lakefile.toml`,
   `lean-toolchain` and the `proofs` job in `.github/workflows/ci.yml`.
-- `internal/lz4block/contract_lean.go` and the `//lean:requires` and `//lean:ensures` lines of the three functions in the last table, in
-  `internal/lz4block/block.go`: what the Go functions promise. They assume sizes that fit in a program's memory: for the decoder and
-  `Fast`, `src`, `dst` and the dictionary together under 2^48-32 bytes, and for HC, `src` and `dst` each under 2^48.
+- `internal/xxh32/contract_lean.go`, and the `//lean:requires` and `//lean:ensures` lines of `Write`, `Sum32`, `Sum` and `Reset` in
+  `internal/xxh32/xxh32zero.go`: what these promise. `Holds` in `Lz4/TCB/Hash.lean` says what the fields of an `XXHZero` are.
+- `internal/lz4block/contract_lean.go` and the `//lean:requires` and `//lean:ensures` lines of `UncompressBlock` and the two
+  `CompressBlock`s, in `internal/lz4block/block.go`: what the Go functions promise. They assume sizes that fit in a program's memory:
+  for the decoder and `Fast`, `src`, `dst` and the dictionary together under 2^48-32 bytes, and for HC, `src` and `dst` each under 2^48.
 - `Lz4/TCB/`, the trusted computing base:
 
 | File | What it says |
 |---|---|
 | `Block.lean` | What a block decodes to. |
 | `Frame.lean` | What an `.lz4` file can be read as, `Fmt.File`, and xxHash-32. |
+| `Hash.lean` | What the fields of an `XXHZero` are once it has taken in some bytes, `Holds`. |
 | `Encode.lean` | What a block can be read as, `Fmt.Block`, and what block a compressor may write, `Enc.Valid`. `Enc.Valid.decode` proves that the latter decodes to `src`, so `Enc.Valid` needs reading only for the format's rules about the end of a block. |
-| `Asm.lean` | That a Go call of an assembly function is a run of its machine code, with Go's values where the code looks for them: `decodeBlock.IsAsm`, `compressBlockChunk.IsAsm`, `hcNext16.IsAsm` and `hcNext32.IsAsm`. |
+| `Asm.lean` | That a Go call of an assembly function is a run of its machine code, with Go's values where the code looks for them: `decodeBlock.IsAsm`, `compressBlockChunk.IsAsm`, `hcNext16.IsAsm`, `hcNext32.IsAsm` and `update.IsAsm`. |
 | `Vars.lean`, `Go.lean`, `Seq.lean` | What Go's values are, as lists and numbers. |
 | `Call.lean` | Where a call finds them in memory: `FPre`, `Enc.Vars.At` and `Hc.Vars.At`. Also that a call leaves all other memory, and the registers that Go must have back, as they were, `Call.Keeps`, and what the decoder's calls of Go's `memmove` do, `Call.Moved`. |
 | `XXH32.lean` | The same for `ChecksumZero` and `update`: where a call finds its arguments, `Zero.At` and `Update.At`, and what it does, `Zero.Done` and `Update.Done`. Also four instructions that Verified Garbage lacks: a 32-bit `IMUL` by a constant on x86-64, and on arm64 `LDP` and `STP` of 32-bit registers and a 32-bit `STR` to the stack. |
@@ -106,13 +120,13 @@ how they read by mistake: with a coercion or another instance, a `notation` or `
 
 From `Asm.lean`, `Lz4/Go/Contracts.lean` proves the contracts of the Go functions marked `//lean:trusted`, which go2lean takes for axioms,
 and what their `//lean:reads` lines say, that a call leaves `src` as it was. So nobody has to compare those comments with what is proved of
-the assembly, or read the contracts between the two, in `Lz4/Contract.lean` and `Lz4/Contract/`, or `internal/lz4block/proof_lean.go`.
+the assembly, or read the contracts between the two, in `Lz4/Contract.lean` and `Lz4/Contract/`, or the two files `proof_lean.go`.
 
 `Call.lean` assumes that no memory the function writes overlaps anything else that it is given, so `dst` overlaps neither `src` nor the
 dictionary, that one load may read from both if `dst` comes right after the dictionary, and that addresses are ones that an operating system
 gives a program: `dst` is not in the first 32 bytes, and `src`, `dst` and the dictionary end below 2^48. `XXH32.lean` assumes only that
-`input` ends below 2^48. The bound of 2^48 does
-not hold for memory from C that has tagged addresses, as on arm64 Android.
+`input` ends below 2^48, and `update.IsAsm` also that `input` does not overlap the hash itself. The bound of 2^48 does not hold for
+memory from C that has tagged addresses, as on arm64 Android.
 
 These have to be true too, and are not ours or not in Lean:
 
@@ -130,7 +144,7 @@ Go code. It is also up to the callers of the package. Tests and fuzzers with the
     proofs/check/check.py
 
 needs [elan](https://github.com/leanprover/elan) (or the Lean of `lean-toolchain`) and Go 1.24 or later. It fetches Verified Garbage's
-models and go2lean (the first time only), generates the listings from the assembly and the model from the Go code, has Lean check the
+models and go2lean (the first time only), generates the listings from the assembly and the models from the Go code, has Lean check the
 proofs twice, allowing only its three standard axioms and the trusted contracts above, and compares the listings with the linked
 functions. The second time is `leanchecker`, which catches a proof that a compiler option let through. Run `check.py` once before
 opening the proofs in an editor, and again after changing the assembly or the Go code: the models and the listings are not in git.
@@ -168,5 +182,5 @@ on Verified Garbage's machines directly.
 | `Go` | The proofs about the Go code, and those that join the two |
 | `Machine`, `Memory`, `Link` | The small machine, how memory holds its state, and how a proof on it becomes one on another machine |
 | `Decode`, `Fast`, `HC` | The proofs about `decodeBlock`, `compressBlockChunk`, and `hcNext16` and `hcNext32`, each for both architectures |
-| `XXH32` | Facts about xxHash-32 that `AMD64/XXH32` and `ARM64/XXH32` share, which have its listing and theorems for each architecture |
+| `XXH32` | Facts about xxHash-32, of data that comes in parts too, that `Go` and `AMD64/XXH32` and `ARM64/XXH32` use. Those two have its listing and theorems for each architecture |
 | `AMD64`, `ARM64` | `Vg.lean` and `Link.lean`, and for each function the listing `Code.lean`, which is not in git, and `Theorem.lean`, which has the theorems of the table at the top |

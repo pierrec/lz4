@@ -27,11 +27,14 @@ def p5 : BitVec 32 := 0x165667B1
 def word (s : List Byte) : BitVec 32 := s.foldr (fun x n => n <<< 8 ||| x.setWidth 32) 0
 def round (acc lane : BitVec 32) : BitVec 32 := (acc + lane * p2).rotateLeft 13 * p1
 
+structure Lanes where (v1 v2 v3 v4 : BitVec 32)
+def start : Lanes := ⟨p1 + p2, p2, 0, 0 - p1⟩
 /-- All stripes of 16 bytes, with what is left after them. `fuel` is at least their number. -/
-def stripes : Nat → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → List Byte → BitVec 32 × List Byte
-  | fuel + 1, v1, v2, v3, v4, a0 :: a1 :: a2 :: a3 :: b0 :: b1 :: b2 :: b3 :: c0 :: c1 :: c2 :: c3 :: d0 :: d1 :: d2 :: d3 :: s =>
-    stripes fuel (round v1 (word [a0, a1, a2, a3])) (round v2 (word [b0, b1, b2, b3])) (round v3 (word [c0, c1, c2, c3])) (round v4 (word [d0, d1, d2, d3])) s
-  | _, v1, v2, v3, v4, s => (v1.rotateLeft 1 + v2.rotateLeft 7 + v3.rotateLeft 12 + v4.rotateLeft 18, s)
+def stripes : Nat → Lanes → List Byte → Lanes × List Byte
+  | fuel + 1, v, a0 :: a1 :: a2 :: a3 :: b0 :: b1 :: b2 :: b3 :: c0 :: c1 :: c2 :: c3 :: d0 :: d1 :: d2 :: d3 :: s =>
+    stripes fuel ⟨round v.v1 (word [a0, a1, a2, a3]), round v.v2 (word [b0, b1, b2, b3]), round v.v3 (word [c0, c1, c2, c3]), round v.v4 (word [d0, d1, d2, d3])⟩ s
+  | _, v, s => (v, s)
+def merge (v : Lanes) : BitVec 32 := v.v1.rotateLeft 1 + v.v2.rotateLeft 7 + v.v3.rotateLeft 12 + v.v4.rotateLeft 18
 
 /-- The last 15 bytes or fewer. -/
 def tail (acc : BitVec 32) : List Byte → BitVec 32
@@ -46,7 +49,7 @@ def avalanche (h : BitVec 32) : BitVec 32 :=
 end XXH32
 open XXH32 in
 def xxh32 (s : List Byte) : Nat :=
-  let (acc, rest) := if s.length < 16 then (p5, s) else stripes s.length (p1 + p2) p2 0 (0 - p1) s
+  let (acc, rest) := if s.length < 16 then (p5, s) else let (v, rest) := stripes s.length start s; (merge v, rest)
   (avalanche (tail (acc + BitVec.ofNat 32 s.length) rest)).toNat
 
 /-! ### A frame -/

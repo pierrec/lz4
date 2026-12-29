@@ -116,7 +116,8 @@ change how they read by mistake: with a coercion or another instance, a `notatio
   definition that is not in the next two. `check.py` compares the proved listings byte for byte with the machine code that Go links for
   Linux, in Verified Garbage's encoding of each instruction. Go's assembler spells two x86-64 instructions in another way, which
   `spellings` in `check/match.py` has. `check.py` refuses conditions in the assembly, and checks that all other amd64 and
-  arm64 systems build the same files, Go files included. It does not compare what a plugin or a Go shared library links, which has
+  arm64 systems build the same files, Go files included. Those files may use only the build tags in its list `TAGS`, so none can be for
+  one version of Go or one level of a CPU, such as `amd64.v3`. It does not compare what a plugin or a Go shared library links, which has
   other bytes on amd64. It names the commits of Verified Garbage and go2lean that it fetches. What it runs also depends on `lakefile.toml`,
   `lean-toolchain` and the `proofs` job in `.github/workflows/ci.yml`.
 - `internal/xxh32/contract_lean.go`, and the `//lean:requires` and `//lean:ensures` lines of `Write`, `Sum32`, `Sum` and `Reset` in

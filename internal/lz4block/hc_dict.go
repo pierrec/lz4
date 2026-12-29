@@ -15,22 +15,15 @@ type hcDict struct {
 	buf    []byte // the dictionary followed by the block being compressed
 }
 
-// initDict indexes the last winSize bytes of dict, unless it is the
-// dictionary already indexed, and returns them.
-func (c *CompressorHC) initDict(dict []byte) []byte {
-	if len(dict) > winSize {
-		dict = dict[len(dict)-winSize:]
-	}
-	if len(dict) == 0 {
-		return nil
+// initDict indexes dict, which has 1 to winSize bytes, unless it is the
+// dictionary already indexed.
+func (c *CompressorHC) initDict(dict []byte) {
+	if c.dict == nil {
+		c.dict = new(hcDict)
+	} else if len(c.dict.dict) == len(dict) && &c.dict.dict[0] == &dict[0] {
+		return
 	}
 	d := c.dict
-	if d == nil {
-		d = new(hcDict)
-		c.dict = d
-	} else if len(d.dict) == len(dict) && &d.dict[0] == &dict[0] {
-		return dict
-	}
 	d.dict = dict
 	// Insert every position, like LZ4_loadDictHC. The chain entries of
 	// later positions are written when they are inserted.
@@ -41,17 +34,19 @@ func (c *CompressorHC) initDict(dict []byte) []byte {
 		t.chainTable[j&winMask] = t.hashTable[h]
 		t.hashTable[h] = int32(j)
 	}
-	return dict
 }
 
 // CompressBlockWithDict is like CompressBlock, but matches may also refer to
 // the last 64 KiB of dict, as for UncompressBlock with the same dict.
 // Calling it again with the same dict slice reuses the dictionary's index.
 func (c *CompressorHC) CompressBlockWithDict(src, dst, dict []byte, depth CompressionLevel) (int, error) {
-	dict = c.initDict(dict)
 	if len(dict) == 0 {
 		return c.CompressBlock(src, dst, depth)
 	}
+	if len(dict) > winSize {
+		dict = dict[len(dict)-winSize:]
+	}
+	c.initDict(dict)
 	if int64(len(src)) > math.MaxInt32-winSize {
 		return 0, lz4errors.ErrInvalidSourceShortBuffer
 	}
@@ -62,7 +57,9 @@ func (c *CompressorHC) CompressBlockWithDict(src, dst, dict []byte, depth Compre
 	*c.large = c.dict.tables
 	c.largeDirty = true
 	d := c.dict
-	d.buf = append(append(d.buf[:0], dict...), src...)
+	d.buf = d.buf[:0]
+	d.buf = append(d.buf, dict...)
+	d.buf = append(d.buf, src...)
 	c.large.start = len(dict)
 	n, err := compressBlockHC(c.large, d.buf, dst, depth)
 	if len(d.buf) > 2*winSize {

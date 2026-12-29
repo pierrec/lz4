@@ -144,7 +144,8 @@ func (c *Compressor) compressBlockDict(src, dst []byte) (_ int, err error) {
 		// Incompressible.
 		return 0, nil
 	}
-	return di + copy(dst[di:di+lLen], src[anchor:]), nil
+	n := copy(dst[di:di+lLen], src[anchor:])
+	return di + n, nil
 }
 
 // writeSequence writes the literals lit and a match of length mLen+minMatch

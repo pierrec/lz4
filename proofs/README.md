@@ -48,7 +48,8 @@ dictionary, `Fmt.Block.unique`, and that `Block.decode` gives the one reading if
 blocks, uncompressed blocks, end mark, content size and checksums, and skippable and legacy frames, one after another. `Lz4/Frame.lean`
 proves that no file can be read in two ways with the same dictionary, `Fmt.File.unique`. A frame can have an ID for its dictionary, but the
 format does not say which one that is, so two decoders with other dictionaries may read other data. The checksums are xxHash-32, also
-defined there.
+defined there. Two things in legacy frames are allowed although the format does not have them, because `Reader` reads them: uncompressed
+blocks, which old releases of this package wrote, and the size of the data after a single legacy frame, which Linux kernel images have.
 
 **Nothing is proved of `Reader`, `Writer` or `internal/lz4stream`.** A bug there could write a file that decodes to other data or not at all,
 or read one wrong. A linked block is proved only as a block whose dictionary is the output before it, and not that `Reader` passes the

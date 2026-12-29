@@ -161,6 +161,9 @@ proved Fmt.File.example : Fmt.File [9] [
     0x53, 0x2A, 0x4D, 0x18, 2, 0, 0, 0, 1, 2,
     0x02, 0x21, 0x4C, 0x18, 4, 0, 0, 0, 0x30, 97, 98, 99]
     [97, 98, 99, 97, 98, 99, 97, 98, 99, 97, 100, 101, 102, 103, 104, 97, 98, 99]
+-- This one has the two things in legacy frames that the format does not have and `Fmt.File` allows. Go's `Reader` reads it so.
+proved Fmt.File.legacy_example : Fmt.File [] [0x02, 0x21, 0x4C, 0x18, 4, 0, 0, 0, 0x30, 97, 98, 99, 2, 0, 0, 0x80, 100, 101, 5, 0, 0, 0]
+  [97, 98, 99, 100, 101]
 -- xxHash-32 of "abc", and of 26 bytes, which has a stripe of 16.
 example : Fmt.xxh32 [97, 98, 99] = 0x32D153FF := by decide
 example : Fmt.xxh32 ((List.range 26).map fun i => .ofNat 8 (97 + i)) = 0x63A14D5F := by decide +kernel

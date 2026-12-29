@@ -95,21 +95,32 @@ def Frame (dict frame out : List Byte) : Prop :=
 
 /-! ### A legacy frame -/
 def legacyMax : Nat := 2 ^ 23
-/-- The bytes `enc` are blocks of a legacy frame that stand for `out`. They are independent, always compressed, and no longer than a
-compressor can make them, which is less than any magic number. So a decoder can tell the next frame from another block.
+/-- The bytes `enc` are blocks of a legacy frame that stand for `out`. They are independent, and no longer than a compressor can make them,
+which is less than any magic number. So a decoder can tell the next frame from another block.
 CHOICE: the format says that all but the last decode to 8 MB. Here each may be shorter. -/
 inductive LegacyBlocks : List Byte → List Byte → Prop
   | nil : LegacyBlocks [] []
-  | cons {data new enc out} : Block [] data new → data.length ≤ Lz4.Enc.bound legacyMax → new.length ≤ legacyMax →
+  | compressed {data new enc out} : Block [] data new → data.length ≤ Lz4.Enc.bound legacyMax → new.length ≤ legacyMax →
       LegacyBlocks enc out → LegacyBlocks (le 4 data.length ++ (data ++ enc)) (new ++ out)
+  /-- CHOICE: the format has no uncompressed blocks in a legacy frame, and lz4's own library reads none. They are allowed here because old
+  releases of this package wrote data that does not compress like this, marked as in other frames, and `Reader` still reads it. -/
+  | uncompressed {data enc out} : 0 < data.length → data.length ≤ legacyMax →
+      LegacyBlocks enc out → LegacyBlocks (le 4 (2 ^ 31 + data.length) ++ (data ++ enc)) (data ++ out)
 
 /-! ### A file -/
-/-- `file` can be read as `out`: it is frames one after another, and skippable ones, which add nothing. The format leaves that to decoders,
+/-- `file` is frames one after another that can be read as `out`, and skippable ones, which add nothing. The format leaves that to decoders,
 and lz4's own tool reads all of them. A legacy frame has no end mark. It ends where the file does, or where the next frame starts. -/
-inductive File (dict : List Byte) : List Byte → List Byte → Prop
-  | nil : File dict [] []
-  | frame {f new file out} : Frame dict f new → File dict file out → File dict (f ++ file) (new ++ out)
-  | legacy {enc new file out} : LegacyBlocks enc new → File dict file out → File dict (le 4 0x184C2102 ++ (enc ++ file)) (new ++ out)
-  | skippable {k data file out} : k < 16 → data.length < 2 ^ 32 → File dict file out →
-      File dict (le 4 (0x184D2A50 + k) ++ (le 4 data.length ++ (data ++ file))) out
+inductive Frames (dict : List Byte) : List Byte → List Byte → Prop
+  | nil : Frames dict [] []
+  | frame {f new file out} : Frame dict f new → Frames dict file out → Frames dict (f ++ file) (new ++ out)
+  | legacy {enc new file out} : LegacyBlocks enc new → Frames dict file out → Frames dict (le 4 0x184C2102 ++ (enc ++ file)) (new ++ out)
+  | skippable {k data file out} : k < 16 → data.length < 2 ^ 32 → Frames dict file out →
+      Frames dict (le 4 (0x184D2A50 + k) ++ (le 4 data.length ++ (data ++ file))) out
+
+/-- `file` is what a Linux kernel image holds: one legacy frame, and after it the size of `out`, modulo 2^32.
+CHOICE: the format does not have that size. It is allowed here because the kernel's build appends it, and `Reader` reads such files. -/
+def KernelImage (file out : List Byte) : Prop := ∃ enc, LegacyBlocks enc out ∧ file = le 4 0x184C2102 ++ (enc ++ le 4 out.length)
+
+/-- `file` can be read as `out`. -/
+def File (dict file out : List Byte) : Prop := Frames dict file out ∨ KernelImage file out
 end Fmt

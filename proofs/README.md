@@ -62,6 +62,18 @@ The header that a `Writer` starts a frame with comes from the same file:
 | `FrameDescriptor.header.correct` | If the fields of a `FrameDescriptor` are those of a descriptor by `Fmt.Desc`, `header` writes the magic number, that descriptor and its checksum, and returns their length. |
 | `FrameDescriptor.header.legacy` | For a legacy frame it writes the magic number, and returns 4. |
 
+With the proofs about the compressors, that gives the round trip, for `Writer` and `CompressingReader`:
+
+| What | What is proved, in `Lz4/Go/Writer.lean` |
+|---|---|
+| `Writes.clear` | What `Writer` writes up to a `Close` with no error, with any options given to `Apply` but the levels `CCompatFast` and `CCompatLevel2` to `CCompatLevel12`, is an `.lz4` file by `Fmt.File`, and what it can be read as is `Writer`'s input. |
+| `Writes.reads` | `Reader`, with the same dictionary, reads all of it and returns that input. |
+| `Writes.total` | There is such a file for every input. So the other two are not true only because no file is one that `Writer` writes. |
+
+They are about one frame, and an input of less than 2^64 bytes. If the frame has a dictionary ID, `Reader` has to be given the same one:
+`Reads` leaves that check out, so it is not proved. `Lz4/TCB/Writer.lean` says what the options do, and what the code that does the I/O does
+with `header` and the compressors, and that has to be trusted.
+
 [go2lean](https://github.com/kitproj/go2lean) makes a model in Lean of the Go code, and `check.py` has it make a new one on each run, so
 the proofs are about the code as it is now. The contracts are the comments that start with `//lean:`. The Go compiler takes them
 for comments, and the functions that they name are in `contract_lean.go` and `proof_lean.go`, which no build has.
@@ -95,11 +107,13 @@ block its dictionary, decode it, and add up and return the output, with goroutin
 such as a wrong dictionary for a linked block, could still make `Reader` return wrong data. Tests, the race detector and `FuzzReader` look for
 those. The block checksums, the content checksum and the content size, where a file has them, would show most such mistakes.
 
-**Of `Writer`, only two parts are proved:** what `header` writes, and that with a dictionary a block that `DictCompressor` writes decodes to
-`src`. Without a dictionary, `Writer` calls functions that take a compressor from a pool, and of these only the compressors' own methods are
-proved. Not proved either are that the options give `header` valid flags, and the code that writes the size of each block, stores data that
-does not compress, adds the checksums and the end mark, and does the I/O, with goroutines or without. A bug there could write a file that
-decodes to other data or not at all.
+**The code around the compressors is trusted too, and not proved.** That is `Writer`, `CompressingReader`, `Frame` and `FrameDataBlock`, which
+cut the input into blocks, compress each with a compressor that is new or has been used before, store data that does not compress, and write
+the size of each block, the checksums and the end mark, with goroutines or without. `Writes` says what they should do. The setters of the
+flags and of the size of a block, and `initW`, are not trusted: `Writes` has the Go code of each, and the proofs are about that. The options
+are trusted: `Configured` says by hand which setter each one calls, and with what, so `check.py` does not notice a change there. A bug in
+an option or in the rest, such as blocks in the wrong order, could still make `Writer` write a file that decodes to other data or not at
+all. Tests, the race detector and the fuzzers look for those.
 
 **The checksum is proved, but not always that it is of the right data.** The checksums of a block and of a frame's header are each one call of
 `ChecksumZero`. That of a frame's content comes from `Write` and `Sum32`. That `Reader` compares the header's is proved, and so is that it
@@ -121,8 +135,9 @@ versions of Go than the one that `check.py` ran with, and faults in Lean or in t
 
 A proof is worth no more than the statement it proves. Lean checks everything but what the statements mean, and all that they mean is in these
 files. A change to any other needs no review of its correctness beyond a passing `check.py`, unless it adds code that Lean runs, as `elab` and
-`initialize` do. `TCB/Asm.lean`, `TCB/Reader.lean` and `check/Statements.lean` import proofs, so `check.py` also fails if a proof file could
-change how they read by mistake: with a coercion or another instance, a `notation` or `macro` that is not for a tactic, or an `export`.
+`initialize` do. `TCB/Asm.lean`, `TCB/Reader.lean`, `TCB/Writer.lean` and `check/Statements.lean` import proofs, so `check.py` also fails if a
+proof file could change how they read by mistake: with a coercion or another instance, a `notation` or `macro` that is not for a tactic, or
+an `export`.
 
 - `check/`, which says what is proved. `check/Statements.lean` has the statements in full, and fails if one of them says something with a
   definition that is not in the next two. `check.py` compares the proved listings byte for byte with the machine code that Go links for
@@ -148,6 +163,7 @@ change how they read by mistake: with a coercion or another instance, a `notatio
 | `Block.lean` | What a block decodes to. |
 | `Frame.lean` | What an `.lz4` file can be read as, `Fmt.File`, which of these `Reader` reads, `Fmt.Clear`, and xxHash-32. |
 | `Reader.lean` | What `Reader` and the code that it calls do with a `parser`, `Reads`. |
+| `Writer.lean` | What `Writer`, `CompressingReader`, their options and the code that they call do with `header` and the compressors, `Writes`. |
 | `Hash.lean` | What the fields of an `XXHZero` are once it has taken in some bytes, `Holds`. |
 | `Encode.lean` | What a block can be read as, `Fmt.Block`, and what block a compressor may write, `Enc.Valid`. `Enc.Valid.decode` proves that the latter decodes to `src`, so `Enc.Valid` needs reading only for the format's rules about the end of a block. |
 | `Asm.lean` | That a Go call of an assembly function is a run of its machine code, with Go's values where the code looks for them: `decodeBlock.IsAsm`, `compressBlockChunk.IsAsm`, `hcNext16.IsAsm`, `hcNext32.IsAsm`, `ChecksumZero.IsAsm` and `update.IsAsm`. |
@@ -218,7 +234,7 @@ on Verified Garbage's machines directly.
 | `TCB` | What has to be trusted, as above |
 | `Format`, `Frame` | Proofs that a block and a file have one reading, and that `TCB/Block.lean` and `TCB/Encode.lean` agree on it |
 | `Contract` | What the proofs about the assembly promise those about the Go code, in memory and in Go's terms |
-| `Go` | The proofs about the Go code, and those that join the two. `Parser`, `Descriptor`, `Reader` and `Header` are about `internal/lz4stream` |
+| `Go` | The proofs about the Go code, and those that join the two. `Parser`, `Descriptor`, `Reader`, `Header` and `Writer` are about `internal/lz4stream` |
 | `Machine`, `Memory`, `Link` | The small machine, how memory holds its state, and how a proof on it becomes one on another machine |
 | `Decode`, `Fast`, `HC` | The proofs about `decodeBlock`, `compressBlockChunk`, and `hcNext16` and `hcNext32`, each for both architectures |
 | `XXH32` | Facts about xxHash-32, of data that comes in parts too, that `Go` and `AMD64/XXH32` and `ARM64/XXH32` use. Those two have its listing and theorems for each architecture |

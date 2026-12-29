@@ -6,6 +6,7 @@ import Lz4.Go.DictBoth
 import Lz4.Go.Hash
 import Lz4.Go.Reader
 import Lz4.Go.Header
+import Lz4.Go.Writer
 import Lz4.Go.Contracts
 import Lz4.Frame
 import Lz4.AMD64.XXH32.Theorem
@@ -227,11 +228,27 @@ proved FrameDescriptor.header.legacy : ∀ fd b w, 4 ≤ b.data.size →
   ∃ b' u, FrameDescriptor.header (some fd) b true w = .ok ((4, some fd, b'), u) ∧ b'.data.size = b.data.size ∧ (Bridge.bytes b').take 4 = le 4 0x184C2102
 end
 
+/-! ### `Writer`
+`Writes legacy dict src file` is that `Writer`, with this dictionary and any other options but the `CCompat` levels, writes `file` for the
+input `src`, in one frame, up to a `Close` with no error. `CompressingReader` does too. `Reader` keeps the last 64 KiB of its dictionary.
+`Reads` leaves out its check of a dictionary ID. -/
+section
+open internal.lz4stream
+proved Writes.clear : ∀ legacy dict src file, Writes legacy dict src file → src.length < 2 ^ 64 → Fmt.Clear (Bridge.bytes dict) file src
+  given internal.xxh32.ChecksumZero.trusted, compressBlockChunk.trusted, hcNext16.trusted, hcNext32.trusted
+proved Writes.reads : ∀ legacy dict src file out p, Writes legacy dict src file → src.length < 2 ^ 64 → p.next = 0 → out.length < 2 ^ 64 →
+  (Reads ((Bridge.bytes dict).drop (dict.data.size - 65536)) p [] file out ↔ out = src)
+  given internal.xxh32.ChecksumZero.trusted, compressBlockChunk.trusted, hcNext16.trusted, hcNext32.trusted
+-- There is such a file for every input.
+proved Writes.total : ∀ legacy dict src, (legacy = true → dict.data.size = 0) → ∃ file, Writes legacy dict src file
+  given internal.xxh32.ChecksumZero.trusted, compressBlockChunk.trusted, hcNext16.trusted, hcNext32.trusted
+end
+
 /-! ### What has to be trusted -/
 -- check.py compares the listings, which are the names after `but for`, with the machine code.
 trusted decodeBlock.IsAsm, compressBlockChunk.IsAsm, hcNext16.IsAsm, hcNext32.IsAsm, UncompressBlock.spec, Compressor.CompressBlock.spec,
   CompressorHC.CompressBlock.spec, Compressor.CompressBlockWithDict.spec, CompressorHC.CompressBlockWithDict.spec, DictCompressor.CompressBlock.spec,
-  Enc.Valid, Block.decode, Fmt.Block, Fmt.File, Fmt.Clear, Bridge.bytes, internal.lz4stream.Reads, Call.Keeps, XXH32.Zero.At, XXH32.Zero.Done, XXH32.Update.At, XXH32.Update.Done, internal.xxh32.update.IsAsm,
+  Enc.Valid, Block.decode, Fmt.Block, Fmt.File, Fmt.Clear, Bridge.bytes, internal.lz4stream.Reads, internal.lz4stream.Writes, Call.Keeps, XXH32.Zero.At, XXH32.Zero.Done, XXH32.Update.At, XXH32.Update.Done, internal.xxh32.update.IsAsm,
   internal.xxh32.ChecksumZero.IsAsm, internal.xxh32.ChecksumZero.spec,
   internal.xxh32.XXHZero.Reset.spec, internal.xxh32.XXHZero.Write.spec, internal.xxh32.XXHZero.Sum32.spec, internal.xxh32.XXHZero.Sum.spec,
   internal.xxh32.fresh, AMD64.XXH32.cpu, AMD64.XXH32.call, ARM64.XXH32.cpu, ARM64.XXH32.call

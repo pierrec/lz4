@@ -140,7 +140,7 @@ change how they read by mistake: with a coercion or another instance, a `notatio
 | `Asm.lean` | That a Go call of an assembly function is a run of its machine code, with Go's values where the code looks for them: `decodeBlock.IsAsm`, `compressBlockChunk.IsAsm`, `hcNext16.IsAsm`, `hcNext32.IsAsm`, `ChecksumZero.IsAsm` and `update.IsAsm`. |
 | `Vars.lean`, `Go.lean`, `Seq.lean` | What Go's values are, as lists and numbers. |
 | `Call.lean` | Where a call finds them in memory: `FPre`, `Enc.Vars.At` and `Hc.Vars.At`. Also that a call leaves all other memory, and the registers that Go must have back, as they were, `Call.Keeps`, and what the decoder's calls of Go's `memmove` do, `Call.Moved`. |
-| `XXH32.lean` | The same for `ChecksumZero` and `update`: where a call finds its arguments, `Zero.At` and `Update.At`, and what it does, `Zero.Done` and `Update.Done`. Also four instructions that Verified Garbage lacks: a 32-bit `IMUL` by a constant on x86-64, and on arm64 `LDP` and `STP` of 32-bit registers and a 32-bit `STR` to the stack. |
+| `XXH32.lean` | The same for `ChecksumZero` and `update`: where a call finds its arguments, `Zero.At` and `Update.At`, and what it does, `Zero.Done` and `Update.Done`. |
 | `AMD64.lean`, `ARM64.lean` | An architecture's stack frame and arguments. Also three instructions that Verified Garbage lacks on x86-64: `PREFETCHW`, and Go's test of each of two feature flags. |
 | `Cpu.lean` | The rules for jumps, and that a run ends. |
 

@@ -24,15 +24,6 @@ def amd64 : AMD64.VI → String
   | .prefetchw => code [0x0f, 0x0d, 0x8f, 0, 2, 0, 0]   -- 512(DI)
 def arm64 (i : AArch64.Instr) : String := (i.encode.map fun ws => code (ws.flatMap (X86_64.Enc.le 4))).getD "BAD"
 namespace XXH32
-def amd64 : AMD64.XXH32.VI → String
-  | .vg i => _root_.amd64 (.vg i)
-  | .imul3w d a n => ((X86_64.Enc.legacy [] false [0x69] (X86_64.Enc.reg d) (.reg (X86_64.Enc.reg a)) (X86_64.Enc.le 4 n.toNat)).map code).getD "BAD"
-def arm64 : ARM64.XXH32.VI → String
-  | .vg i => _root_.arm64 i
-  | .ldpw t1 t2 n off => word (0x29400000 ||| off / 4 * 2 ^ 15 ||| t2.index * 2 ^ 10 ||| n.index * 2 ^ 5 ||| t1.index)
-  | .stpw t1 t2 n off => word (0x29000000 ||| off / 4 * 2 ^ 15 ||| t2.index * 2 ^ 10 ||| n.index * 2 ^ 5 ||| t1.index)
-  | .strwSp t off => word (0xB9000000 ||| off / 4 * 2 ^ 10 ||| 31 * 2 ^ 5 ||| t.index)
-where word (w : Nat) : String := code (X86_64.Enc.le 4 w)
 /-- For `CBZ` of a 64-bit register, 16 more than its number. No branch has the number 99. -/
 def cond : AArch64.Cond → Nat | .hs => 2 | .lo => 3 | .lt => 11 | .zero .x r => 16 + r.index | _ => 99
 end XXH32
@@ -49,7 +40,7 @@ def dump (f : String) (ins : I → String) (cc : C → Nat) (n : Nat) (of : Nat 
 #eval dump "arm64 compressBlockChunk" arm64 AArch64.Enc.cond 41 Fast.Lab.ofNat ARM64.Fast.vcode
 #eval dump "arm64 hcNext16" arm64 AArch64.Enc.cond 22 HC.Lab.ofNat ARM64.HC.vcode16
 #eval dump "arm64 hcNext32" arm64 AArch64.Enc.cond 22 HC.Lab.ofNat ARM64.HC.vcode32
-#eval dump "amd64 ChecksumZero" XXH32.amd64 X86_64.Enc.cc 6 AMD64.XXH32.ZLab.ofNat AMD64.XXH32.zero
-#eval dump "amd64 update" XXH32.amd64 X86_64.Enc.cc 4 AMD64.XXH32.ULab.ofNat AMD64.XXH32.update
-#eval dump "arm64 ChecksumZero" XXH32.arm64 XXH32.cond 6 ARM64.XXH32.ZLab.ofNat ARM64.XXH32.zero
-#eval dump "arm64 update" XXH32.arm64 XXH32.cond 4 ARM64.XXH32.ULab.ofNat ARM64.XXH32.update
+#eval dump "amd64 ChecksumZero" (amd64 <| .vg ·) X86_64.Enc.cc 6 AMD64.XXH32.ZLab.ofNat AMD64.XXH32.zero
+#eval dump "amd64 update" (amd64 <| .vg ·) X86_64.Enc.cc 4 AMD64.XXH32.ULab.ofNat AMD64.XXH32.update
+#eval dump "arm64 ChecksumZero" arm64 XXH32.cond 6 ARM64.XXH32.ZLab.ofNat ARM64.XXH32.zero
+#eval dump "arm64 update" arm64 XXH32.cond 4 ARM64.XXH32.ULab.ofNat ARM64.XXH32.update

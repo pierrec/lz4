@@ -42,20 +42,20 @@ def W (code : L → List (Ln L)) (Q : State → Prop) (v : State) (c : List (Ln 
 theorem jmp {l : L} (k : W code Q v (code l) g m) : W code Q v (.jmp l :: c) g m := fun s h => .jmp (k s h)
 theorem ret (k : ∀ s, Is v g m s → Q s) : W code Q v (.ret :: c) g m := fun s h => .ret (k s h)
 /-- An instruction that writes a register. -/
-theorem wx {i : VI} {d : Reg} {x : BitVec 64} (e : ∀ s, Is v g m s → vexec i s = some (s.write .x d x)) (k : W code Q v c (set g d x) m) :
+theorem wx {i : Instr} {d : Reg} {x : BitVec 64} (e : ∀ s, Is v g m s → exec i s = some (s.write .x d x)) (k : W code Q v c (set g d x) m) :
     W code Q v (.i i :: c) g m := fun s h => .i (e s h) (k _ ⟨by rw [write_x, h.1], h.2⟩)
-theorem ww {i : VI} {d : Reg} {x : BitVec 32} (e : ∀ s, Is v g m s → vexec i s = some (s.write .w d x)) (k : W code Q v c (set g d (x.setWidth 64)) m) :
+theorem ww {i : Instr} {d : Reg} {x : BitVec 32} (e : ∀ s, Is v g m s → exec i s = some (s.write .w d x)) (k : W code Q v c (set g d (x.setWidth 64)) m) :
     W code Q v (.i i :: c) g m := fun s h => .i (e s h) (k _ ⟨by rw [← h.1]; rfl, h.2⟩)
-theorem mov {d a : Reg} (k : W code Q v c (set g d (g a)) m) : W code Q v (.i (.vg (.mov d a)) :: c) g m := wx (fun s h => by rw [← h.1, ← read_x]; rfl) k
-theorem movZr {d : Reg} (k : W code Q v c (set g d 0) m) : W code Q v (.i (.vg (.movZr d)) :: c) g m := wx (fun _ _ => rfl) k
-theorem add {d a b : Reg} (k : W code Q v c (set g d (g a + g b)) m) : W code Q v (.i (.vg (.add .x d a b)) :: c) g m :=
+theorem mov {d a : Reg} (k : W code Q v c (set g d (g a)) m) : W code Q v (.i (.mov d a) :: c) g m := wx (fun s h => by rw [← h.1, ← read_x]; rfl) k
+theorem movZr {d : Reg} (k : W code Q v c (set g d 0) m) : W code Q v (.i (.movZr d) :: c) g m := wx (fun _ _ => rfl) k
+theorem add {d a b : Reg} (k : W code Q v c (set g d (g a + g b)) m) : W code Q v (.i (.add .x d a b) :: c) g m :=
   wx (fun s h => by rw [← h.1, ← read_x, ← read_x]; rfl) k
-theorem addImm {d a : Reg} {n : Nat} (hn : n < 4096) (k : W code Q v c (set g d (g a + BitVec.ofNat 64 n)) m) : W code Q v (.i (.vg (.addImm .x d a n)) :: c) g m :=
+theorem addImm {d a : Reg} {n : Nat} (hn : n < 4096) (k : W code Q v c (set g d (g a + BitVec.ofNat 64 n)) m) : W code Q v (.i (.addImm .x d a n) :: c) g m :=
   wx (fun s h => by rw [← h.1, ← read_x]; exact ite_eq_left hn) k
-theorem subImm {d a : Reg} {n : Nat} (hn : n < 4096) (k : W code Q v c (set g d (g a - BitVec.ofNat 64 n)) m) : W code Q v (.i (.vg (.subImm .x d a n)) :: c) g m :=
+theorem subImm {d a : Reg} {n : Nat} (hn : n < 4096) (k : W code Q v c (set g d (g a - BitVec.ofNat 64 n)) m) : W code Q v (.i (.subImm .x d a n) :: c) g m :=
   wx (fun s h => by rw [← h.1, ← read_x]; exact ite_eq_left hn) k
 theorem andImm {d a : Reg} {x y z : Nat} (n : BitVec 64) (hn : decodeBitMaskValid x y z = true ∧ decodeBitMask x y z = n) (k : W code Q v c (set g d (g a &&& n)) m) :
-    W code Q v (.i (.vg (.andImm d a x y z)) :: c) g m := wx (fun s h => by rw [← h.1, ← read_x, ← hn.2]; exact ite_eq_left hn.1) k
+    W code Q v (.i (.andImm d a x y z) :: c) g m := wx (fun s h => by rw [← h.1, ← read_x, ← hn.2]; exact ite_eq_left hn.1) k
 theorem const_ {d : Reg} (x : BitVec 32) (hx : ((x.setWidth 16).setWidth 64 <<< 0 &&& ~~~((0xFFFF : BitVec 64) <<< 16)) ||| (((x >>> 16).setWidth 16).setWidth 64 <<< 16) = x.setWidth 64)
     (k : W code Q v c (set g d (x.setWidth 64)) m) : W code Q v (const d x ++ c) g m := by
   refine wx (d := d) (x := (x.setWidth 16).setWidth 64 <<< 0) (fun _ _ => rfl) (wx (d := d) (x := x.setWidth 64) (fun s h => ?_) ?_)
@@ -63,14 +63,14 @@ theorem const_ {d : Reg} (x : BitVec 32) (hx : ((x.setWidth 16).setWidth 64 <<< 
     rw [← hx, ← e]; rfl
   · rwa [show set (set g d _) d (x.setWidth 64) = set g d (x.setWidth 64) by funext r; simp only [set_at]; split <;> rfl]
 theorem madd {d a b e : Reg} (k : W code Q v c (set g d (((g e).setWidth 32 + (g a).setWidth 32 * (g b).setWidth 32).setWidth 64)) m) :
-    W code Q v (.i (.vg (.madd .w d a b e)) :: c) g m := ww (fun s h => by rw [← h.1]; rfl) k
+    W code Q v (.i (.madd .w d a b e) :: c) g m := ww (fun s h => by rw [← h.1]; rfl) k
 theorem mul {d a b : Reg} (k : W code Q v c (set g d (((g a).setWidth 32 * (g b).setWidth 32).setWidth 64)) m) :
-    W code Q v (.i (.vg (.mul .w d a b)) :: c) g m := ww (fun s h => by rw [← h.1]; rfl) k
+    W code Q v (.i (.mul .w d a b) :: c) g m := ww (fun s h => by rw [← h.1]; rfl) k
 theorem addw {d a b : Reg} (k : W code Q v c (set g d (((g a).setWidth 32 + (g b).setWidth 32).setWidth 64)) m) :
-    W code Q v (.i (.vg (.add .w d a b)) :: c) g m := ww (fun s h => by rw [← h.1]; rfl) k
+    W code Q v (.i (.add .w d a b) :: c) g m := ww (fun s h => by rw [← h.1]; rfl) k
 /-- By `32 - n` to the right is by `n` to the left. -/
 theorem ror {d a : Reg} {n : Nat} (hn : 0 < n ∧ n < 32) (k : W code Q v c (set g d ((((g a).setWidth 32).rotateLeft (32 - n)).setWidth 64)) m) :
-    W code Q v (.i (.vg (.ror .w d a n)) :: c) g m := ww (fun s h => by
+    W code Q v (.i (.ror .w d a n) :: c) g m := ww (fun s h => by
       rw [← h.1, show ((s.gpr a).setWidth 32).rotateLeft (32 - n) = ((s.gpr a).setWidth 32).rotateRight n by
         rw [BitVec.rotateLeft_def, BitVec.rotateRight_def, Nat.mod_eq_of_lt (show 32 - n < 32 by omega), Nat.mod_eq_of_lt hn.2, show 32 - (32 - n) = n by omega, BitVec.or_comm]]
       exact ite_eq_left hn.2) k
@@ -81,38 +81,38 @@ theorem xsh {d : Reg} (hd : d = .x2) {n : Nat} (hn : n < 32) (k : W code Q v c (
 theorem load {s : State} (h : Is v g m s) {a : Addr} {n : Nat} (i : InRegions (v.rd ++ v.wr) a n) : s.load a n = some (m.read a n) := by
   rw [State.load, h.2.2.1, h.2.2.2.1, h.2.1, ite_eq_left i]
 theorem ldrSp {d : Reg} {o : Nat} (ho : o % 8 = 0 ∧ o < 32768) (i : InRegions (v.rd ++ v.wr) (v.sp + BitVec.ofNat 64 o) 8)
-    (k : W code Q v c (set g d (m.readW (v.sp + BitVec.ofNat 64 o) 64)) m) : W code Q v (.i (.vg (.ldrSp d o)) :: c) g m :=
+    (k : W code Q v c (set g d (m.readW (v.sp + BitVec.ofNat 64 o) 64)) m) : W code Q v (.i (.ldrSp d o) :: c) g m :=
   wx (fun s h => by
     show (if o % 8 = 0 ∧ o < 32768 then _ else _) = _
     rw [ite_eq_left ho, h.2.2.2.2, load h i]; rfl) k
-theorem ldpw {a b n : Reg} {o : Nat} (ho : a ≠ b ∧ o % 4 = 0 ∧ o ≤ 252) (i : InRegions (v.rd ++ v.wr) (g n + BitVec.ofNat 64 o) 4)
+theorem ldp32 {a b n : Reg} {o : Nat} (ho : a ≠ b ∧ o % 4 = 0 ∧ o ≤ 252) (i : InRegions (v.rd ++ v.wr) (g n + BitVec.ofNat 64 o) 4)
     (j : InRegions (v.rd ++ v.wr) (g n + BitVec.ofNat 64 o + 4) 4)
     (k : W code Q v c (set (set g a ((m.readW (g n + BitVec.ofNat 64 o) 32).setWidth 64)) b ((m.readW (g n + BitVec.ofNat 64 o + 4) 32).setWidth 64)) m) :
-    W code Q v (.i (.ldpw a b n o) :: c) g m := fun s h => .i (s' := (s.write .w a (m.readW (g n + BitVec.ofNat 64 o) 32)).write .w b (m.readW (g n + BitVec.ofNat 64 o + 4) 32)) (by
+    W code Q v (.i (.ldp32 a b n o) :: c) g m := fun s h => .i (s' := (s.write .w a (m.readW (g n + BitVec.ofNat 64 o) 32)).write .w b (m.readW (g n + BitVec.ofNat 64 o + 4) 32)) (by
       show (if a ≠ b ∧ o % 4 = 0 ∧ o ≤ 252 then _ else _) = _
       rw [ite_eq_left ho]; simp only [h.1]; rw [load h i, load h j]; rfl) (k _ ⟨by rw [← h.1]; rfl, h.2⟩)
 theorem ldrPost_w {d n : Reg} {o : Nat} (ho : d ≠ n ∧ o < 256) (i : InRegions (v.rd ++ v.wr) (g n) 4)
-    (k : W code Q v c (set (set g d ((m.readW (g n) 32).setWidth 64)) n (g n + BitVec.ofNat 64 o)) m) : W code Q v (.i (.vg (.ldrPost .w d n o)) :: c) g m :=
+    (k : W code Q v c (set (set g d ((m.readW (g n) 32).setWidth 64)) n (g n + BitVec.ofNat 64 o)) m) : W code Q v (.i (.ldrPost .w d n o) :: c) g m :=
   fun s h => .i (s' := (s.write .x d ((m.readW (g n) 32).setWidth 64)).write .x n (g n + BitVec.ofNat 64 o)) (by
       show (if d ≠ n ∧ o < 256 then _ else _) = _
       rw [ite_eq_left ho]; simp only [h.1]; rw [load h i]
       show some _ = _; simp only [Mem.readW, BitVec.setWidth_eq]) (k _ ⟨by rw [write_x, write_x, h.1], h.2⟩)
 theorem ldrPost_b {d n : Reg} {o : Nat} (ho : d ≠ n ∧ o < 256) (i : InRegions (v.rd ++ v.wr) (g n) 1)
-    (k : W code Q v c (set (set g d ((m (g n)).setWidth 64)) n (g n + BitVec.ofNat 64 o)) m) : W code Q v (.i (.vg (.ldrPost .b d n o)) :: c) g m :=
+    (k : W code Q v c (set (set g d ((m (g n)).setWidth 64)) n (g n + BitVec.ofNat 64 o)) m) : W code Q v (.i (.ldrPost .b d n o) :: c) g m :=
   fun s h => .i (s' := (s.write .x d ((m (g n)).setWidth 64)).write .x n (g n + BitVec.ofNat 64 o)) (by
       show (if d ≠ n ∧ o < 256 then _ else _) = _
       rw [ite_eq_left ho]; simp only [h.1]; rw [load h i, show m.read (g n) 1 = m (g n) from BitVec.eq_of_toNat_eq (by simp [Mem.read])]; rfl) (k _ ⟨by rw [write_x, write_x, h.1], h.2⟩)
-theorem strwSp {a : Reg} {o : Nat} (ho : o % 4 = 0 ∧ o < 16384) (i : InRegions v.wr (v.sp + BitVec.ofNat 64 o) 4)
-    (k : W code Q v c g (m.writeW (v.sp + BitVec.ofNat 64 o) ((g a).setWidth 32))) : W code Q v (.i (.strwSp a o) :: c) g m :=
+theorem strSp32 {a : Reg} {o : Nat} (ho : o % 4 = 0 ∧ o < 16384) (i : InRegions v.wr (v.sp + BitVec.ofNat 64 o) 4)
+    (k : W code Q v c g (m.writeW (v.sp + BitVec.ofNat 64 o) ((g a).setWidth 32))) : W code Q v (.i (.strSp32 a o) :: c) g m :=
   fun s h => .i (s' := { s with mem := m.writeW (v.sp + BitVec.ofNat 64 o) ((g a).setWidth 32) }) (by
       show (if o % 4 = 0 ∧ o < 16384 then _ else _) = _
       rw [ite_eq_left ho, State.store, ite_eq_left (by rw [h.2.2.2.1, h.2.2.2.2]; exact i)]
-      have q : s.mem.write (s.sp + BitVec.ofNat 64 o) 4 ((s.read .w a).setWidth 32) = m.writeW (v.sp + BitVec.ofNat 64 o) ((g a).setWidth 32) := by
+      have q : s.mem.write (s.sp + BitVec.ofNat 64 o) 4 ((s.read .x a).setWidth 32) = m.writeW (v.sp + BitVec.ofNat 64 o) ((g a).setWidth 32) := by
         rw [h.2.1, h.2.2.2.2, ← h.1]; rfl
       rw [q]) (k _ ⟨h.1, rfl, h.2.2⟩)
-theorem stpw {a b n : Reg} {o : Nat} (ho : o % 4 = 0 ∧ o ≤ 252) (i : InRegions v.wr (g n + BitVec.ofNat 64 o) 4) (j : InRegions v.wr (g n + BitVec.ofNat 64 o + 4) 4)
+theorem stp32 {a b n : Reg} {o : Nat} (ho : o % 4 = 0 ∧ o ≤ 252) (i : InRegions v.wr (g n + BitVec.ofNat 64 o) 4) (j : InRegions v.wr (g n + BitVec.ofNat 64 o + 4) 4)
     (k : W code Q v c g ((m.writeW (g n + BitVec.ofNat 64 o) ((g a).setWidth 32)).writeW (g n + BitVec.ofNat 64 o + 4) ((g b).setWidth 32))) :
-    W code Q v (.i (.stpw a b n o) :: c) g m :=
+    W code Q v (.i (.stp32 a b n o) :: c) g m :=
   fun s h => .i (s' := { s with mem := (m.writeW (g n + BitVec.ofNat 64 o) ((g a).setWidth 32)).writeW (g n + BitVec.ofNat 64 o + 4) ((g b).setWidth 32) }) (by
       show (if o % 4 = 0 ∧ o ≤ 252 then _ else _) = _
       rw [ite_eq_left ho]; simp only [State.store, h.1, h.2.1, h.2.2.2.1]; rw [ite_eq_left i]; simp only [Option.bind_some]; rw [ite_eq_left j]
@@ -124,19 +124,19 @@ theorem cbz {a : Reg} {l : L} (t : g a = 0 → W code Q v (code l) g m) (e : g a
   · exact .taken (congrArg some (by rw [read_x, h.1, x]; rfl)) (t x _ h)
   · exact .not (congrArg some (by rw [read_x, h.1]; exact beq_false_of_ne x)) (e x _ h)
 theorem cmp_lo {a b : Reg} {l : L} (t : (g a).toNat < (g b).toNat → W code Q v (code l) g m) (e : ¬ (g a).toNat < (g b).toNat → W code Q v c g m) :
-    W code Q v (.i (.vg (.cmp a b)) :: .jcc .lo l :: c) g m := fun s h => .i rfl (by
+    W code Q v (.i (.cmp a b) :: .jcc .lo l :: c) g m := fun s h => .i rfl (by
   have f := carry (s.read .x a) (s.read .x b)
   by_cases x : (g a).toNat < (g b).toNat
   · refine .taken (congrArg some ((congrArg (!·) f).trans ?_)) (t x _ h); rw [read_x, read_x, h.1, decide_eq_true x]; rfl
   · refine .not (congrArg some ((congrArg (!·) f).trans ?_)) (e x _ h); rw [read_x, read_x, h.1, decide_eq_false x]; rfl)
 theorem cmp_hs {a b : Reg} {l : L} (t : ¬ (g a).toNat < (g b).toNat → W code Q v (code l) g m) (e : (g a).toNat < (g b).toNat → W code Q v c g m) :
-    W code Q v (.i (.vg (.cmp a b)) :: .jcc .hs l :: c) g m := fun s h => .i rfl (by
+    W code Q v (.i (.cmp a b) :: .jcc .hs l :: c) g m := fun s h => .i rfl (by
   have f := carry (s.read .x a) (s.read .x b)
   by_cases x : (g a).toNat < (g b).toNat
   · refine .not (congrArg some (f.trans ?_)) (e x _ h); rw [read_x, read_x, h.1, decide_eq_true x]; rfl
   · refine .taken (congrArg some (f.trans ?_)) (t x _ h); rw [read_x, read_x, h.1, decide_eq_false x]; rfl)
 theorem cmpImm_lt {a : Reg} {n : Nat} (hn : n < 4096) {l : L} (ha : (g a).toNat < 2 ^ 63) (t : (g a).toNat < n → W code Q v (code l) g m) (e : ¬ (g a).toNat < n → W code Q v c g m) :
-    W code Q v (.i (.vg (.cmpImm a n)) :: .jcc .lt l :: c) g m := fun s h => .i (ite_eq_left hn) (by
+    W code Q v (.i (.cmpImm a n) :: .jcc .lt l :: c) g m := fun s h => .i (ite_eq_left hn) (by
   have en : (BitVec.ofNat 64 n).toNat = n := by rw [BitVec.toNat_ofNat]; omega
   have f := less (a := s.read .x a) (b := BitVec.ofNat 64 n) (by rw [read_x, h.1]; exact ha) (by omega)
   rw [en, read_x, h.1] at f
@@ -157,7 +157,7 @@ theorem round_run (pr : Primes g) (h : Rd (v.rd ++ v.wr) (g .x0) 16)
     (k : ∀ g', Same g g' → g' .x0 = g .x0 + 16 → lanesOf g' = step m (g .x0) (lanesOf g) → W code Q v c g' m) : W code Q v (round ++ c) g m := by
   have h4 : InRegions (v.rd ++ v.wr) (g .x0 + BitVec.ofNat 64 0 + 4) 4 := by have := h 4 4 (by omega); simpa [BitVec.add_assoc] using this
   have h12 : InRegions (v.rd ++ v.wr) (g .x0 + BitVec.ofNat 64 8 + 4) 4 := by have := h 12 4 (by omega); simpa [BitVec.add_assoc] using this
-  refine ldpw (by decide) (h 0 4 (by omega)) h4 <| ldpw (by decide) (h 8 4 (by omega)) h12 <| addImm (by decide) <| madd <| madd <| madd <| madd <|
+  refine ldp32 (by decide) (h 0 4 (by omega)) h4 <| ldp32 (by decide) (h 8 4 (by omega)) h12 <| addImm (by decide) <| madd <| madd <| madd <| madd <|
     ror (by decide) <| ror (by decide) <| ror (by decide) <| ror (by decide) <| mul <| mul <| mul <| mul <| k _ ?_ ?_ ?_
   · intro r hr; simp only [kept, List.mem_cons, List.not_mem_nil, or_false] at hr
     rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [set_at]
@@ -262,7 +262,7 @@ end
 theorem avalanche_run {v : State} {p : Addr} {n : Nat} (h : Zero.At (call v) p n) {g : G} (pr : Primes5 g) (ba : Back v g)
     (e : (avalanche ((g .x2).setWidth 32)).toNat = Fmt.xxh32 (bytes v.mem p n)) :
     W zero (fun t => Zero.Done (call v) (call t) p n) v (zero .L_avalanche) g v.mem := by
-  refine xsh rfl (by decide) <| mul <| xsh rfl (by decide) <| mul <| xsh rfl (by decide) <| strwSp (by decide) ?_ <| ret ?_
+  refine xsh rfl (by decide) <| mul <| xsh rfl (by decide) <| mul <| xsh rfl (by decide) <| strSp32 (by decide) ?_ <| ret ?_
   · rw [show v.wr = _ from h.wr]; exact ⟨_, List.mem_singleton_self _, by simp [Region.Contains, Call.fp]⟩
   · rintro s ⟨r, mm, _, _, sp⟩
     simp only [set_at, reduceCtorEq, ite_true, ite_false, w32, pr.1.2, pr.2.1] at mm
@@ -344,7 +344,7 @@ theorem store_run (e : lanesOf g = let s := bytes v.mem buf (bufLen buf) ++ byte
   have rd : Rd v.wr a 16 := Rd.of (by rw [wr]; simp) (by omega)
   refine ldrSp (by decide) (args h 0 (by decide)) ?_
   rw [a0]
-  refine stpw (by decide) (rd 0 4 (by decide)) ?_ <| stpw (by decide) (rd 8 4 (by decide)) ?_ <| ret ?_
+  refine stp32 (by decide) (rd 0 4 (by decide)) ?_ <| stp32 (by decide) (rd 8 4 (by decide)) ?_ <| ret ?_
   · have := rd 4 4 (by decide); simpa [set_at, BitVec.add_assoc] using this
   · have := rd 12 4 (by decide); simpa [set_at, BitVec.add_assoc] using this
   rintro s ⟨r, mm, _, _, sp⟩
@@ -396,7 +396,7 @@ theorem update_vg : ∀ v a buf p n, Update.At (call v) a buf p n → Runs cpu u
   refine ldrSp (by decide) (args h 0 (by decide)) <| ldrSp (by decide) (args h 8 (by decide)) <| ldrSp (by decide) (args h 16 (by decide)) <|
     ldrSp (by decide) (args h 24 (by decide)) <| const_ p1 (by decide) <| const_ p2 (by decide) ?_
   rw [a0, a8, a16, a24]
-  refine ldpw (by decide) (ra 0 4 (by decide)) ?_ <| ldpw (by decide) (ra 8 4 (by decide)) ?_ ?_
+  refine ldp32 (by decide) (ra 0 4 (by decide)) ?_ <| ldp32 (by decide) (ra 8 4 (by decide)) ?_ ?_
   · have := ra 4 4 (by decide); simpa [set_at, BitVec.add_assoc] using this
   · have := ra 12 4 (by decide); simpa [set_at, BitVec.add_assoc] using this
   generalize hq : set _ .x5 _ = g

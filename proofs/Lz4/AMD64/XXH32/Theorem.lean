@@ -17,75 +17,75 @@ def W (code : L → List (Ln L)) (Q : State → Prop) (v : State) (c : List (Ln 
 
 /-! ### One instruction -/
 theorem jmp {l : L} (k : W code Q v (code l) g m) : W code Q v (.jmp l :: c) g m := fun s h => .jmp (k s h)
-theorem mov {d a : Reg} (k : W code Q v c (set g d (g a)) m) : W code Q v (.i (.vg (.mov d (.reg a))) :: c) g m :=
+theorem mov {d a : Reg} (k : W code Q v c (set g d (g a)) m) : W code Q v (.i (.mov d (.reg a)) :: c) g m :=
   fun _ ⟨rfl, rfl, r, w⟩ => .i rfl (k _ ⟨rfl, rfl, r, w⟩)
-theorem mov32 {d a : Reg} (k : W code Q v c (set g d (((g a).setWidth 32).setWidth 64)) m) : W code Q v (.i (.vg (.mov32 d (.reg a))) :: c) g m :=
+theorem mov32 {d a : Reg} (k : W code Q v c (set g d (((g a).setWidth 32).setWidth 64)) m) : W code Q v (.i (.mov32 d (.reg a)) :: c) g m :=
   fun _ ⟨rfl, rfl, r, w⟩ => .i rfl (k _ ⟨rfl, rfl, r, w⟩)
-theorem mov32i {d : Reg} {n : BitVec 32} (k : W code Q v c (set g d (n.setWidth 64)) m) : W code Q v (.i (.vg (.mov32 d (.imm n))) :: c) g m :=
+theorem mov32i {d : Reg} {n : BitVec 32} (k : W code Q v c (set g d (n.setWidth 64)) m) : W code Q v (.i (.mov32 d (.imm n)) :: c) g m :=
   fun _ ⟨rfl, rfl, r, w⟩ => .i rfl (k _ ⟨rfl, rfl, r, w⟩)
 theorem ld {d b : Reg} {o : Int} (h : InRegions (v.rd ++ v.wr) (g b + BitVec.ofInt 64 o) 8) (k : W code Q v c (set g d (m.readW (g b + BitVec.ofInt 64 o) 64)) m) :
-    W code Q v (.i (.vg (.mov d (.mem (at_ b o)))) :: c) g m :=
+    W code Q v (.i (.mov d (.mem (at_ b o))) :: c) g m :=
   fun s ⟨rfl, rfl, r, w⟩ => .i (s' := s.setReg d (s.mem.readW (s.gpr b + BitVec.ofInt 64 o) 64))
     (by show (s.load64 (s.gpr b + BitVec.ofInt 64 o)).map _ = _; rw [State.load64, r, w, ite_eq_left h]; rfl) (k _ ⟨rfl, rfl, r, w⟩)
 theorem ld32 {d b : Reg} {o : Int} (h : InRegions (v.rd ++ v.wr) (g b + BitVec.ofInt 64 o) 4)
-    (k : W code Q v c (set g d ((m.readW (g b + BitVec.ofInt 64 o) 32).setWidth 64)) m) : W code Q v (.i (.vg (.mov32 d (.mem (at_ b o)))) :: c) g m :=
+    (k : W code Q v c (set g d ((m.readW (g b + BitVec.ofInt 64 o) 32).setWidth 64)) m) : W code Q v (.i (.mov32 d (.mem (at_ b o))) :: c) g m :=
   fun s ⟨rfl, rfl, r, w⟩ => .i (s' := s.setReg32 d (s.mem.readW (s.gpr b + BitVec.ofInt 64 o) 32))
     (by show (s.load32 (s.gpr b + BitVec.ofInt 64 o)).map _ = _; rw [State.load32, r, w, ite_eq_left h]; rfl) (k _ ⟨rfl, rfl, r, w⟩)
 theorem ld8 {d b : Reg} {o : Int} (h : InRegions (v.rd ++ v.wr) (g b + BitVec.ofInt 64 o) 1)
-    (k : W code Q v c (set g d ((m (g b + BitVec.ofInt 64 o)).setWidth 64)) m) : W code Q v (.i (.vg (.movzx8 d (at_ b o))) :: c) g m :=
+    (k : W code Q v c (set g d ((m (g b + BitVec.ofInt 64 o)).setWidth 64)) m) : W code Q v (.i (.movzx8 d (at_ b o)) :: c) g m :=
   fun s ⟨rfl, rfl, r, w⟩ => .i (s' := s.setReg d ((s.mem (s.gpr b + BitVec.ofInt 64 o)).setWidth 64))
     (by show (s.load8 (s.gpr b + BitVec.ofInt 64 o)).map _ = _; rw [State.load8, r, w, ite_eq_left h]; rfl) (k _ ⟨rfl, rfl, r, w⟩)
 theorem st32 {a b : Reg} {o : Int} (h : InRegions v.wr (g b + BitVec.ofInt 64 o) 4) (k : W code Q v c g (m.writeW (g b + BitVec.ofInt 64 o) ((g a).setWidth 32))) :
-    W code Q v (.i (.vg (.store32 (at_ b o) a)) :: c) g m :=
+    W code Q v (.i (.store32 (at_ b o) a) :: c) g m :=
   fun s ⟨rfl, rfl, r, w⟩ => .i (s' := { s with mem := s.mem.writeW (s.gpr b + BitVec.ofInt 64 o) ((s.gpr a).setWidth 32) })
     (by show s.store32 (s.gpr b + BitVec.ofInt 64 o) _ = _; rw [State.store32, w, ite_eq_left h]) (k _ ⟨rfl, rfl, r, w⟩)
-theorem imul3w {d a : Reg} {n : BitVec 32} (k : W code Q v c (set g d (((g a).setWidth 32 * n).setWidth 64)) m) : W code Q v (.i (.imul3w d a n) :: c) g m :=
+theorem imul32Imm {d a : Reg} {n : BitVec 32} (k : W code Q v c (set g d (((g a).setWidth 32 * n).setWidth 64)) m) : W code Q v (.i (.imul32Imm d a n) :: c) g m :=
   fun s ⟨rfl, rfl, r, w⟩ => .i rfl (k _ ⟨by
     show set s.gpr d _ = _; rw [BitVec.ofInt_mul, BitVec.ofInt_toInt, BitVec.ofInt_toInt], rfl, r, w⟩)
-theorem add32 {d a : Reg} (k : W code Q v c (set g d (((g d).setWidth 32 + (g a).setWidth 32).setWidth 64)) m) : W code Q v (.i (.vg (.alu32 .add d (.reg a))) :: c) g m :=
+theorem add32 {d a : Reg} (k : W code Q v c (set g d (((g d).setWidth 32 + (g a).setWidth 32).setWidth 64)) m) : W code Q v (.i (.alu32 .add d (.reg a)) :: c) g m :=
   fun _ ⟨rfl, rfl, r, w⟩ => .i rfl (k _ ⟨rfl, rfl, r, w⟩)
-theorem add32i {d : Reg} {n : BitVec 32} (k : W code Q v c (set g d (((g d).setWidth 32 + n).setWidth 64)) m) : W code Q v (.i (.vg (.alu32 .add d (.imm n))) :: c) g m :=
+theorem add32i {d : Reg} {n : BitVec 32} (k : W code Q v c (set g d (((g d).setWidth 32 + n).setWidth 64)) m) : W code Q v (.i (.alu32 .add d (.imm n)) :: c) g m :=
   fun _ ⟨rfl, rfl, r, w⟩ => .i rfl (k _ ⟨rfl, rfl, r, w⟩)
-theorem xor32 {d a : Reg} (k : W code Q v c (set g d (((g d).setWidth 32 ^^^ (g a).setWidth 32).setWidth 64)) m) : W code Q v (.i (.vg (.alu32 .xor d (.reg a))) :: c) g m :=
+theorem xor32 {d a : Reg} (k : W code Q v c (set g d (((g d).setWidth 32 ^^^ (g a).setWidth 32).setWidth 64)) m) : W code Q v (.i (.alu32 .xor d (.reg a)) :: c) g m :=
   fun _ ⟨rfl, rfl, r, w⟩ => .i rfl (k _ ⟨rfl, rfl, r, w⟩)
 theorem rol {d : Reg} {n : Nat} (h : 1 ≤ n ∧ n ≤ 31) (k : W code Q v c (set g d ((((g d).setWidth 32).rotateLeft n).setWidth 64)) m) :
-    W code Q v (.i (.vg (.shift32 .rol d n)) :: c) g m :=
+    W code Q v (.i (.shift32 .rol d n) :: c) g m :=
   fun _ ⟨rfl, rfl, r, w⟩ => .i (ite_eq_left h) (k _ ⟨rfl, rfl, r, w⟩)
 theorem shr {d : Reg} {n : Nat} (h : 1 ≤ n ∧ n ≤ 31) (k : W code Q v c (set g d ((((g d).setWidth 32) >>> n).setWidth 64)) m) :
-    W code Q v (.i (.vg (.shift32 .shr d n)) :: c) g m :=
+    W code Q v (.i (.shift32 .shr d n) :: c) g m :=
   fun _ ⟨rfl, rfl, r, w⟩ => .i (ite_eq_left h) (k _ ⟨rfl, rfl, r, w⟩)
-theorem add {d a : Reg} (k : W code Q v c (set g d (g d + g a)) m) : W code Q v (.i (.vg (.alu .add d (.reg a))) :: c) g m :=
+theorem add {d a : Reg} (k : W code Q v c (set g d (g d + g a)) m) : W code Q v (.i (.alu .add d (.reg a)) :: c) g m :=
   fun _ ⟨rfl, rfl, r, w⟩ => .i rfl (k _ ⟨rfl, rfl, r, w⟩)
-theorem addi {d : Reg} {n : BitVec 32} (k : W code Q v c (set g d (g d + n.signExtend 64)) m) : W code Q v (.i (.vg (.alu .add d (.imm n))) :: c) g m :=
+theorem addi {d : Reg} {n : BitVec 32} (k : W code Q v c (set g d (g d + n.signExtend 64)) m) : W code Q v (.i (.alu .add d (.imm n)) :: c) g m :=
   fun _ ⟨rfl, rfl, r, w⟩ => .i rfl (k _ ⟨rfl, rfl, r, w⟩)
-theorem subi {d : Reg} {n : BitVec 32} (k : W code Q v c (set g d (g d - n.signExtend 64)) m) : W code Q v (.i (.vg (.alu .sub d (.imm n))) :: c) g m :=
+theorem subi {d : Reg} {n : BitVec 32} (k : W code Q v c (set g d (g d - n.signExtend 64)) m) : W code Q v (.i (.alu .sub d (.imm n)) :: c) g m :=
   fun _ ⟨rfl, rfl, r, w⟩ => .i rfl (k _ ⟨rfl, rfl, r, w⟩)
-theorem andi {d : Reg} {n : BitVec 32} (k : W code Q v c (set g d (g d &&& n.signExtend 64)) m) : W code Q v (.i (.vg (.alu .and d (.imm n))) :: c) g m :=
+theorem andi {d : Reg} {n : BitVec 32} (k : W code Q v c (set g d (g d &&& n.signExtend 64)) m) : W code Q v (.i (.alu .and d (.imm n)) :: c) g m :=
   fun _ ⟨rfl, rfl, r, w⟩ => .i rfl (k _ ⟨rfl, rfl, r, w⟩)
-theorem inc {d : Reg} (k : W code Q v c (set g d (g d + 1)) m) : W code Q v (.i (.vg (.inc d)) :: c) g m :=
+theorem inc {d : Reg} (k : W code Q v c (set g d (g d + 1)) m) : W code Q v (.i (.inc d) :: c) g m :=
   fun _ ⟨rfl, rfl, r, w⟩ => .i rfl (k _ ⟨rfl, rfl, r, w⟩)
-theorem dec {d : Reg} (k : W code Q v c (set g d (g d - 1)) m) : W code Q v (.i (.vg (.dec d)) :: c) g m :=
+theorem dec {d : Reg} (k : W code Q v c (set g d (g d - 1)) m) : W code Q v (.i (.dec d) :: c) g m :=
   fun _ ⟨rfl, rfl, r, w⟩ => .i rfl (k _ ⟨rfl, rfl, r, w⟩)
 
 /-! ### A comparison and its jump -/
 theorem cmp_b {a b : Reg} {l : L} (t : (g a).toNat < (g b).toNat → W code Q v (code l) g m) (e : ¬ (g a).toNat < (g b).toNat → W code Q v c g m) :
-    W code Q v (.i (.vg (.alu .cmp a (.reg b))) :: .jcc .b l :: c) g m := fun s ⟨rfl, rfl, r, w⟩ => .i rfl (by
+    W code Q v (.i (.alu .cmp a (.reg b)) :: .jcc .b l :: c) g m := fun s ⟨rfl, rfl, r, w⟩ => .i rfl (by
   by_cases x : (s.gpr a).toNat < (s.gpr b).toNat
   · exact .taken (congrArg some (decide_eq_true x)) (t x _ ⟨rfl, rfl, r, w⟩)
   · exact .not (congrArg some (decide_eq_false x)) (e x _ ⟨rfl, rfl, r, w⟩))
 theorem cmpi_b {a : Reg} {n : BitVec 32} {l : L} (t : (g a).toNat < (n.signExtend 64).toNat → W code Q v (code l) g m) (e : ¬ (g a).toNat < (n.signExtend 64).toNat → W code Q v c g m) :
-    W code Q v (.i (.vg (.alu .cmp a (.imm n))) :: .jcc .b l :: c) g m := fun s ⟨rfl, rfl, r, w⟩ => .i rfl (by
+    W code Q v (.i (.alu .cmp a (.imm n)) :: .jcc .b l :: c) g m := fun s ⟨rfl, rfl, r, w⟩ => .i rfl (by
   by_cases x : (s.gpr a).toNat < (n.signExtend 64).toNat
   · exact .taken (congrArg some (decide_eq_true x)) (t x _ ⟨rfl, rfl, r, w⟩)
   · exact .not (congrArg some (decide_eq_false x)) (e x _ ⟨rfl, rfl, r, w⟩))
 theorem test_e {a : Reg} {l : L} (t : g a = 0 → W code Q v (code l) g m) (e : g a ≠ 0 → W code Q v c g m) :
-    W code Q v (.i (.vg (.alu .test a (.reg a))) :: .jcc .e l :: c) g m := fun s ⟨rfl, rfl, r, w⟩ => .i rfl (by
+    W code Q v (.i (.alu .test a (.reg a)) :: .jcc .e l :: c) g m := fun s ⟨rfl, rfl, r, w⟩ => .i rfl (by
   by_cases x : s.gpr a = 0
   · exact .taken (congrArg some (by show (s.gpr a &&& s.gpr a == 0) = true; rw [x]; rfl)) (t x _ ⟨rfl, rfl, r, w⟩)
   · exact .not (congrArg some (by show (s.gpr a &&& s.gpr a == 0) = false; rw [BitVec.and_self]; exact beq_false_of_ne x)) (e x _ ⟨rfl, rfl, r, w⟩))
 theorem andi_e {d : Reg} {n : BitVec 32} {l : L} (t : g d &&& n.signExtend 64 = 0 → W code Q v (code l) (set g d (g d &&& n.signExtend 64)) m)
     (e : g d &&& n.signExtend 64 ≠ 0 → W code Q v c (set g d (g d &&& n.signExtend 64)) m) :
-    W code Q v (.i (.vg (.alu .and d (.imm n))) :: .jcc .e l :: c) g m := fun s ⟨rfl, rfl, r, w⟩ => .i rfl (by
+    W code Q v (.i (.alu .and d (.imm n)) :: .jcc .e l :: c) g m := fun s ⟨rfl, rfl, r, w⟩ => .i rfl (by
   by_cases x : s.gpr d &&& n.signExtend 64 = 0
   · exact .taken (congrArg some (beq_iff_eq.2 x)) (t x _ ⟨rfl, rfl, r, w⟩)
   · exact .not (congrArg some (beq_false_of_ne x)) (e x _ ⟨rfl, rfl, r, w⟩))
@@ -100,9 +100,9 @@ theorem round_run {p : Reg} (hp : p = .rsi ∨ p = .rbx) (h : Rd (v.rd ++ v.wr) 
   have h0 := h 0 4 (by omega); have h4 := h 4 4 (by omega); have h8 := h 8 4 (by omega); have h12 := h 12 4 (by omega)
   rcases hp with rfl | rfl
   all_goals
-    refine ld32 h0 <| imul3w <| add32 <| rol (by decide) <| ld32 h4 <| imul3w <| add32 <| rol (by decide) <|
-      ld32 h8 <| imul3w <| add32 <| rol (by decide) <| ld32 h12 <| imul3w <| add32 <| rol (by decide) <|
-      imul3w <| imul3w <| imul3w <| imul3w <| k _ ?_ ?_
+    refine ld32 h0 <| imul32Imm <| add32 <| rol (by decide) <| ld32 h4 <| imul32Imm <| add32 <| rol (by decide) <|
+      ld32 h8 <| imul32Imm <| add32 <| rol (by decide) <| ld32 h12 <| imul32Imm <| add32 <| rol (by decide) <|
+      imul32Imm <| imul32Imm <| imul32Imm <| imul32Imm <| k _ ?_ ?_
     · intro r hr; simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
       rcases hr with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [set_at]
     · simp only [lanesOf, step, Fmt.XXH32.round, set_at, reduceCtorEq, ite_true, ite_false, w32, BitVec.add_comm]
@@ -172,7 +172,7 @@ theorem tail1_run {n : Nat} : ∀ {g : G}, n < 4 → g .rcx = BitVec.ofNat 64 n 
   | zero => intro g _ hn _ k; exact test_e (fun _ => k g rfl rfl rfl) fun h => absurd hn h
   | succ n ih =>
     intro g l hn rd k
-    refine test_e (fun h => absurd (hn ▸ h) (by bv_omega)) fun _ => ld8 (rd 0 1 (by omega)) <| imul3w <| add32 <| rol (by decide) <| imul3w <| inc <| dec <| jmp <| ih (by omega) ?_ ?_ ?_
+    refine test_e (fun h => absurd (hn ▸ h) (by bv_omega)) fun _ => ld8 (rd 0 1 (by omega)) <| imul32Imm <| add32 <| rol (by decide) <| imul32Imm <| inc <| dec <| jmp <| ih (by omega) ?_ ?_ ?_
     · simp only [set_at, reduceCtorEq, ite_true, ite_false, hn]; bv_omega
     · simp only [set_at, reduceCtorEq, ite_true, ite_false]; exact Rd.add 1 rd
     · intro g' h1 h2 h3
@@ -188,7 +188,7 @@ theorem tail4_run {n : Nat} : ∀ {g : G}, n < 2 ^ 48 → g .rcx = BitVec.ofNat 
   all_goals rw [hn, n4, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h
   · exact tail1_run h hn rd k
   · obtain ⟨j, rfl⟩ : ∃ j, n = j + 4 := ⟨n - 4, by omega⟩
-    refine ld32 (rd 0 4 (by omega)) <| imul3w <| add32 <| rol (by decide) <| imul3w <| addi <| subi <| jmp <| ih j (by omega) (by omega) ?_ ?_ ?_
+    refine ld32 (rd 0 4 (by omega)) <| imul32Imm <| add32 <| rol (by decide) <| imul32Imm <| addi <| subi <| jmp <| ih j (by omega) (by omega) ?_ ?_ ?_
     · simp only [set_at, reduceCtorEq, ite_true, ite_false, hn, show (4 : BitVec 32).signExtend 64 = 4 by decide]; bv_omega
     · simp only [set_at, reduceCtorEq, ite_true, ite_false]; exact Rd.add 4 rd
     · intro g' h1 h2 h3
@@ -201,7 +201,7 @@ theorem avalanche_run {v : State} {p : Addr} {n : Nat} (h : Zero.At (call v) p n
     (e : (avalanche ((g .rax).setWidth 32)).toNat = Fmt.xxh32 (bytes v.mem p n)) :
     W zero (fun t => Zero.Done (call v) (call t) p n) v (zero .L_avalanche) g v.mem := by
   have at32 : g .rsp + BitVec.ofInt 64 32 = (call v).fp 24 := by rw [sp]; rfl
-  refine mov32 <| shr (by decide) <| xor32 <| imul3w <| mov32 <| shr (by decide) <| xor32 <| imul3w <| mov32 <| shr (by decide) <| xor32 <| st32 ?_ <| ret ?_
+  refine mov32 <| shr (by decide) <| xor32 <| imul32Imm <| mov32 <| shr (by decide) <| xor32 <| imul32Imm <| mov32 <| shr (by decide) <| xor32 <| st32 ?_ <| ret ?_
   all_goals simp only [set_at, reduceCtorEq, ite_true, ite_false, w32, at32]
   · rw [show v.wr = _ from h.wr]; exact ⟨_, List.mem_singleton_self _, by simp [Region.Contains]⟩
   · rintro s ⟨r, mm, _, _⟩

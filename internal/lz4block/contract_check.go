@@ -15,7 +15,7 @@ import (
 // assume of the call and do not prove: where things are in memory, as in FPre,
 // EAt and HAt in proofs/Lz4/Contract.lean, but not that the stack is apart from
 // the buffers. For HC it also checks the numbers, because the proofs leave out
-// dictionaries. contract_nocheck.go is for all other builds.
+// the tables that initDict makes. contract_nocheck.go is for all other builds.
 
 // violated ends the process, because recoverBlock turns a panic into an error.
 func violated(what string, args ...any) {

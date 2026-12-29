@@ -9,45 +9,56 @@ open Fmt (b nib ext encSeq)
 def M (m : Int × Int × Int) : Match := ⟨m.1.toNat, m.2.1.toNat, m.2.2.toNat⟩
 def Pos (m : Int × Int × Int) : Prop := 0 ≤ m.1 ∧ 0 ≤ m.2.1 ∧ 0 ≤ m.2.2
 
-/-- `d[:di]` is sequences up to `a`. -/
-def Done (d src : List Byte) (di a : Int) : Prop := 0 ≤ di ∧ 0 ≤ a ∧ di ≤ d.length ∧ Seqs src (d.take di.toNat) a.toNat
+/-- `enc` is `p`, and then sequences from `f` up to `a`. -/
+def From (p src : List Byte) (f : Nat) (enc : List Byte) (a : Nat) : Prop := ∃ e, enc = p ++ e ∧ Seqs src f e a
+theorem From.snoc {p src enc : List Byte} {f a s m off : Nat} (h : From p src f enc a) (h1 : a ≤ s) (h2 : 4 ≤ m) (h3 : 1 ≤ off) (h4 : off ≤ 65535) (h5 : off ≤ s)
+    (h6 : ∀ i, i < m → src.getD (s + i) 0 = src.getD (s + i - off) 0) (h7 : s + 12 ≤ src.length) (h8 : s + m + 5 ≤ src.length) :
+    From p src f (enc ++ encSeq (piece src a (s - a)) off m) (s + m) := by
+  obtain ⟨e, rfl, h⟩ := h; exact ⟨_, List.append_assoc .., h.snoc h1 h2 h3 h4 h5 h6 h7 h8⟩
+theorem From.size {p src enc : List Byte} {f a : Nat} (h : From p src f enc a) : 255 * enc.length ≤ 255 * p.length + 256 * (a - f) ∧ f ≤ a := by
+  obtain ⟨e, rfl, h⟩ := h; have := h.size; have := h.ge; rw [List.length_append]; omega
+/-- `d` has so little room after `n` bytes that what precedes them, and a block for the rest of `src` from `f` on, need not fit in it. -/
+def Tight (d src : List Byte) (n f : Nat) : Prop := 255 * d.length ≤ 255 * n + 256 * (src.length - f) + 3571
+
+/-- `d[:di]` is `p`, and then sequences from `f` up to `a`. -/
+def Done (d p src : List Byte) (f : Nat) (di a : Int) : Prop := 0 ≤ di ∧ 0 ≤ a ∧ di ≤ d.length ∧ From p src f (d.take di.toNat) a.toNat
 /-- And `l[i:]` are matches in order from there on. -/
-def Todo (d src : List Byte) (l : List (Int × Int × Int)) (di a i : Int) : Prop :=
-  Done d src di a ∧ 0 ≤ i ∧ (∀ m ∈ l, Pos m) ∧ ∃ e, Matches src a.toNat ((l.drop i.toNat).map M) e
+def Todo (d p src : List Byte) (f : Nat) (l : List (Int × Int × Int)) (di a i : Int) : Prop :=
+  Done d p src f di a ∧ 0 ≤ i ∧ (∀ m ∈ l, Pos m) ∧ ∃ e, Matches src a.toNat ((l.drop i.toNat).map M) e
 
 /-- The token and the length of the literals, after sequences up to `a`. -/
-def Head (d src : List Byte) (n a lLen mLen : Nat) : Prop := n ≤ d.length ∧ ∃ enc, Seqs src enc a ∧
+def Head (d p src : List Byte) (f n a lLen mLen : Nat) : Prop := n ≤ d.length ∧ ∃ enc, From p src f enc a ∧
   d.take n = enc ++ b (nib lLen * 16 + nib mLen) :: ext lLen
 /-- The same, with `l` still to add to the length. -/
-def LitRun (d src : List Byte) (di a lLen mLen l : Int) : Prop := 0 ≤ di ∧ 0 ≤ a ∧ 0 ≤ l ∧ di ≤ d.length ∧
-  ∃ enc k : _, Seqs src enc a.toNat ∧ lLen = 15 + 255 * (k : Nat) + l ∧
+def LitRun (d p src : List Byte) (f : Nat) (di a lLen mLen l : Int) : Prop := 0 ≤ di ∧ 0 ≤ a ∧ 0 ≤ l ∧ di ≤ d.length ∧
+  ∃ enc k : _, From p src f enc a.toNat ∧ lLen = 15 + 255 * (k : Nat) + l ∧
     d.take di.toNat = enc ++ b (nib lLen.toNat * 16 + nib mLen.toNat) :: List.replicate k (b 255)
-/-- `p` is sequences, and the one for `m` but for the end of its match length. -/
-def Pre (p src : List Byte) (m : Match) : Prop := ∃ enc a, Seqs src enc a ∧ a ≤ m.pos ∧ m.Ok src ∧
-  p = enc ++ b (nib (m.pos - a) * 16 + nib (m.len - 4)) :: (ext (m.pos - a) ++ (piece src a (m.pos - a) ++ [b (m.off % 256), b (m.off / 256)]))
-def MatchRun (d src : List Byte) (m : Int × Int × Int) (di l : Int) : Prop := 0 ≤ di ∧ 0 ≤ l ∧ di ≤ d.length ∧
-  ∃ p k : _, Pre p src (M m) ∧ m.2.1 = 19 + 255 * (k : Nat) + l ∧ d.take di.toNat = p ++ List.replicate k (b 255)
+/-- `q` is `p`, sequences, and the one for `m` but for the end of its match length. -/
+def Pre (q p src : List Byte) (f : Nat) (m : Match) : Prop := ∃ enc a, From p src f enc a ∧ a ≤ m.pos ∧ m.Ok src ∧
+  q = enc ++ b (nib (m.pos - a) * 16 + nib (m.len - 4)) :: (ext (m.pos - a) ++ (piece src a (m.pos - a) ++ [b (m.off % 256), b (m.off / 256)]))
+def MatchRun (d p src : List Byte) (f : Nat) (m : Int × Int × Int) (di l : Int) : Prop := 0 ≤ di ∧ 0 ≤ l ∧ di ≤ d.length ∧
+  ∃ q k : _, Pre q p src f (M m) ∧ m.2.1 = 19 + 255 * (k : Nat) + l ∧ d.take di.toNat = q ++ List.replicate k (b 255)
 
-variable {d src enc p : List Byte} {a n lLen mLen : Nat} {m : Match}
+variable {d src enc p q : List Byte} {f a n lLen mLen : Nat} {m : Match}
 
-theorem Pre.done (h : Pre p src m) : Seqs src (p ++ ext (m.len - 4)) (m.pos + m.len) := by
+theorem Pre.done (h : Pre q p src f m) : From p src f (q ++ ext (m.len - 4)) (m.pos + m.len) := by
   obtain ⟨enc, a, s, le, o, rfl⟩ := h
-  have := Seqs.snoc s le o.len o.off1 o.off2 o.off3 o.eq o.start o.end_
+  have := From.snoc s le o.len o.off1 o.off2 o.off3 o.eq o.start o.end_
   have L : (piece src a (m.pos - a)).length = m.pos - a := piece_length (by have := o.start; omega)
   simpa only [encSeq, L, List.append_assoc, List.cons_append, List.nil_append] using this
 
 /-- The token, where the literals have no length byte. -/
-theorem head_small (s : Seqs src (d.take n) a) (hn : n < d.length) (l : lLen < 15) :
-    Head (d.set n (b (nib lLen * 16 + nib mLen))) src (n + 1) a lLen mLen :=
+theorem head_small (s : From p src f (d.take n) a) (hn : n < d.length) (l : lLen < 15) :
+    Head (d.set n (b (nib lLen * 16 + nib mLen))) p src f (n + 1) a lLen mLen :=
   ⟨by simp; omega, d.take n, s, by rw [take_set hn]; simp [ext, l]⟩
 
-theorem lit_start (s : Seqs src (d.take n) a) (hn : n < d.length) (l : 15 ≤ lLen) :
-    LitRun (d.set n (b (nib lLen * 16 + nib mLen))) src (n + 1 : Nat) a lLen mLen (lLen - 15 : Nat) :=
+theorem lit_start (s : From p src f (d.take n) a) (hn : n < d.length) (l : 15 ≤ lLen) :
+    LitRun (d.set n (b (nib lLen * 16 + nib mLen))) p src f (n + 1 : Nat) a lLen mLen (lLen - 15 : Nat) :=
   ⟨by omega, by omega, by omega, by simp; omega, d.take n, 0, by simpa using s, by omega, by
     simp only [Int.toNat_natCast]; rw [take_set hn]; simp⟩
 
-theorem lit_step {di a lLen mLen l : Int} (r : LitRun d src di a lLen mLen l) (hn : di < d.length) (hl : 255 ≤ l) :
-    LitRun (d.set di.toNat (b 255)) src (di + 1) a lLen mLen (l - 255) := by
+theorem lit_step {di a lLen mLen l : Int} (r : LitRun d p src f di a lLen mLen l) (hn : di < d.length) (hl : 255 ≤ l) :
+    LitRun (d.set di.toNat (b 255)) p src f (di + 1) a lLen mLen (l - 255) := by
   obtain ⟨r1, r2, r3, r4, enc, k, s, h1, h2⟩ := r
   refine ⟨by omega, r2, by omega, by simp; omega, enc, k + 1, s, by omega, ?_⟩
   rw [show (di + 1).toNat = di.toNat + 1 by omega, take_set (by omega), h2, List.replicate_succ']; simp
@@ -56,72 +67,73 @@ theorem ext_run {v k l : Nat} (h : v = 15 + 255 * k + l) (hl : l < 255) : ext v 
   simp only [ext, show ¬ v < 15 by omega, ite_false]
   rw [show (v - 15) / 255 = k by omega, show (v - 15) % 255 = l by omega]
 
-theorem lit_end {di a lLen mLen l : Int} (r : LitRun d src di a lLen mLen l) (hn : di < d.length) (hl : l < 255) :
-    Head (d.set di.toNat (b l.toNat)) src (di.toNat + 1) a.toNat lLen.toNat mLen.toNat := by
+theorem lit_end {di a lLen mLen l : Int} (r : LitRun d p src f di a lLen mLen l) (hn : di < d.length) (hl : l < 255) :
+    Head (d.set di.toNat (b l.toNat)) p src f (di.toNat + 1) a.toNat lLen.toNat mLen.toNat := by
   obtain ⟨r1, r2, r3, r4, enc, k, s, h1, h2⟩ := r
   refine ⟨by simp; omega, enc, s, ?_⟩
   rw [take_set (by omega), h2, ext_run (show lLen.toNat = 15 + 255 * k + l.toNat by omega) (by omega)]; simp
 
 /-- The literals and the offset. -/
-theorem head_pre {d' : List Byte} (h : Head d src n a (m.pos - a) (m.len - 4)) (le : a ≤ m.pos) (o : m.Ok src)
+theorem head_pre {d' : List Byte} (h : Head d p src f n a (m.pos - a) (m.len - 4)) (le : a ≤ m.pos) (o : m.Ok src)
     (c : d'.take (n + (m.pos - a)) = d.take n ++ piece src a (m.pos - a)) (z : n + (m.pos - a) + 1 < d'.length) :
-    Pre (((d'.set (n + (m.pos - a)) (b (m.off % 256))).set (n + (m.pos - a) + 1) (b (m.off / 256))).take (n + (m.pos - a) + 2)) src m := by
+    Pre (((d'.set (n + (m.pos - a)) (b (m.off % 256))).set (n + (m.pos - a) + 1) (b (m.off / 256))).take (n + (m.pos - a) + 2)) p src f m := by
   obtain ⟨_, enc, s, e⟩ := h
   refine ⟨enc, a, s, le, o, ?_⟩
   rw [take_set (by simpa using z), take_set (by omega), c, e]; simp
 
-theorem match_start {m : Int × Int × Int} (h : Pre (d.take n) src (M m)) (hn : n ≤ d.length) (l : 19 ≤ m.2.1) :
-    MatchRun d src m n (m.2.1 - 19) :=
+theorem match_start {m : Int × Int × Int} (h : Pre (d.take n) p src f (M m)) (hn : n ≤ d.length) (l : 19 ≤ m.2.1) :
+    MatchRun d p src f m n (m.2.1 - 19) :=
   ⟨by omega, by omega, by omega, d.take n, 0, h, by omega, by simp⟩
 
-theorem match_step {m : Int × Int × Int} {di l : Int} (r : MatchRun d src m di l) (hn : di < d.length) (hl : 255 ≤ l) :
-    MatchRun (d.set di.toNat (b 255)) src m (di + 1) (l - 255) := by
-  obtain ⟨r1, r2, r3, p, k, h, h1, h2⟩ := r
-  refine ⟨by omega, by omega, by simp; omega, p, k + 1, h, by omega, ?_⟩
+theorem match_step {m : Int × Int × Int} {di l : Int} (r : MatchRun d p src f m di l) (hn : di < d.length) (hl : 255 ≤ l) :
+    MatchRun (d.set di.toNat (b 255)) p src f m (di + 1) (l - 255) := by
+  obtain ⟨r1, r2, r3, q, k, h, h1, h2⟩ := r
+  refine ⟨by omega, by omega, by simp; omega, q, k + 1, h, by omega, ?_⟩
   rw [show (di + 1).toNat = di.toNat + 1 by omega, take_set (by omega), h2, List.replicate_succ']; simp
 
-theorem match_end {m : Int × Int × Int} {di l : Int} (r : MatchRun d src m di l) (hn : di < d.length) (hl : l < 255) :
-    Seqs src ((d.set di.toNat (b l.toNat)).take (di.toNat + 1)) ((M m).pos + (M m).len) := by
-  obtain ⟨r1, r2, r3, p, k, h, h1, h2⟩ := r
-  have q := h.done
-  rw [ext_run (show (M m).len - 4 = 15 + 255 * k + l.toNat by simp only [M]; omega) (by omega)] at q
-  rw [take_set (by omega), h2]; simpa using q
+theorem match_end {m : Int × Int × Int} {di l : Int} (r : MatchRun d p src f m di l) (hn : di < d.length) (hl : l < 255) :
+    From p src f ((d.set di.toNat (b l.toNat)).take (di.toNat + 1)) ((M m).pos + (M m).len) := by
+  obtain ⟨r1, r2, r3, q, k, h, h1, h2⟩ := r
+  have w := h.done
+  rw [ext_run (show (M m).len - 4 = 15 + 255 * k + l.toNat by simp only [M]; omega) (by omega)] at w
+  rw [take_set (by omega), h2]; simpa using w
 
-theorem match_small (h : Pre (d.take n) src m) (l : m.len < 19) : Seqs src (d.take n) (m.pos + m.len) := by
-  have q := h.done; simpa [ext, show m.len - 4 < 15 by omega] using q
+theorem match_small (h : Pre (d.take n) p src f m) (l : m.len < 19) : From p src f (d.take n) (m.pos + m.len) := by
+  have w := h.done; simpa [ext, show m.len - 4 < 15 by omega] using w
 
-/-! ### Room: if one of these has none, `d` is too short for `src` -/
-theorem Done.short {di a : Int} (h : Done d src di a) (c : d.length ≤ di) : d.length < bound src.length :=
-  Bridge.short_core h.2.2.2 (by rw [List.length_take]; omega)
-theorem LitRun.short {di a lLen mLen l : Int} (r : LitRun d src di a lLen mLen l) (le : a + lLen ≤ src.length) (c : d.length ≤ di) : d.length < bound src.length := by
+/-! ### Room: if one of these has none, `d` is too short -/
+theorem Done.short {di a : Int} (h : Done d p src f di a) (ha : a ≤ src.length) (c : d.length ≤ di) : Tight d src p.length f := by
+  obtain ⟨h1, h2, h3, s⟩ := h
+  have := s.size; rw [List.length_take] at this; simp only [Tight]; omega
+theorem LitRun.short {di a lLen mLen l : Int} (r : LitRun d p src f di a lLen mLen l) (le : a + lLen ≤ src.length) (c : d.length ≤ di) : Tight d src p.length f := by
   obtain ⟨r1, r2, r3, r4, enc, k, s, h1, h2⟩ := r
   have h2 := congrArg List.length h2
   simp only [List.length_take, List.length_append, List.length_cons, List.length_replicate] at h2
-  have := s.size; simp only [bound]; omega
-theorem Head.short (h : Head d src n a lLen mLen) (le : a + lLen + 12 ≤ src.length) (c : d.length ≤ n + lLen + 1) : d.length < bound src.length := by
+  have := s.size; simp only [Tight]; omega
+theorem Head.short (h : Head d p src f n a lLen mLen) (le : a + lLen + 12 ≤ src.length) (c : d.length ≤ n + lLen + 1) : Tight d src p.length f := by
   obtain ⟨h1, enc, s, h2⟩ := h
   have h2 := congrArg List.length h2
   simp only [List.length_take, List.length_append, List.length_cons, ext_length] at h2
-  have := s.size; simp only [bound]; split at h2 <;> omega
-theorem MatchRun.short {m : Int × Int × Int} {di l : Int} (r : MatchRun d src m di l) (c : d.length ≤ di) : d.length < bound src.length := by
-  obtain ⟨r1, r2, r3, p, k, ⟨enc, a, s, le, o, h⟩, h1, h2⟩ := r
+  have := s.size; simp only [Tight]; split at h2 <;> omega
+theorem MatchRun.short {m : Int × Int × Int} {di l : Int} (r : MatchRun d p src f m di l) (c : d.length ≤ di) : Tight d src p.length f := by
+  obtain ⟨r1, r2, r3, q, k, ⟨enc, a, s, le, o, h⟩, h1, h2⟩ := r
   have h2 := congrArg List.length h2
   have := o.end_; have := o.len
   have L : (M m).len = m.2.1.toNat := rfl
   rw [h] at h2
   simp only [List.length_take, List.length_append, List.length_cons, List.length_nil, List.length_replicate, ext_length, piece_length (show a + ((M m).pos - a) ≤ src.length by omega)] at h2
-  have := s.size; simp only [bound]; split at h2 <;> omega
+  have := s.size; simp only [Tight]; split at h2 <;> omega
 
 /-! ### The list of matches -/
 variable {l : List (Int × Int × Int)} {di an i a' : Int}
-theorem Todo.next (h : Todo d src l di an i) (hi : i.toNat < l.length) :
+theorem Todo.next (h : Todo d p src f l di an i) (hi : i.toNat < l.length) :
     Pos l[i.toNat] ∧ an.toNat ≤ (M l[i.toNat]).pos ∧ (M l[i.toNat]).Ok src ∧
       ∃ e, Matches src ((M l[i.toNat]).pos + (M l[i.toNat]).len) ((l.drop (i.toNat + 1)).map M) e := by
-  obtain ⟨_, _, p, e, m⟩ := h
+  obtain ⟨_, _, ps, e, m⟩ := h
   rw [List.drop_eq_getElem_cons hi, List.map_cons] at m
-  cases m with | cons h1 h2 h3 => exact ⟨p _ (List.getElem_mem hi), h1, h2, e, h3⟩
-theorem Todo.step {d' : List Byte} {di' an' : Int} (h : Todo d src l di an i) (hi : i.toNat < l.length)
-    (s : Done d' src di' an') (e : an' = l[i.toNat].1 + l[i.toNat].2.1) : Todo d' src l di' an' (i + 1) := by
+  cases m with | cons h1 h2 h3 => exact ⟨ps _ (List.getElem_mem hi), h1, h2, e, h3⟩
+theorem Todo.step {d' : List Byte} {di' an' : Int} (h : Todo d p src f l di an i) (hi : i.toNat < l.length)
+    (s : Done d' p src f di' an') (e : an' = l[i.toNat].1 + l[i.toNat].2.1) : Todo d' p src f l di' an' (i + 1) := by
   have ⟨q, _, _, e', m⟩ := h.next hi
   refine ⟨s, by have := h.2.1; omega, h.2.2.1, e', ?_⟩
   rw [show (i + 1).toNat = i.toNat + 1 by have := h.2.1; omega, show an'.toNat = (M l[i.toNat]).pos + (M l[i.toNat]).len by
@@ -154,19 +166,20 @@ open Go2Lean (Slice)
 def tabs {T : Type} [Inhabited T] [Go2Lean.GoInteger T] (hash chain : Slice T) : Tabs := ⟨fun h => entry hash.data[h]!, fun p => entry chain.data[p]!⟩
 /-- Pointers to two tables. -/
 def Arrays {T : Type} (hash chain : Option (Slice T)) : Prop := ∃ h c, hash = some h ∧ chain = some c ∧ h.data.size = 65536 ∧ c.data.size = 65536
-/-- The tables have positions of `src` before `a`, each in the entry for its hash. -/
-def Sound {T : Type} [Inhabited T] [Go2Lean.GoInteger T] (src : List Byte) (hash chain : Slice T) (a : Int) : Prop :=
-  hash.data.size = 65536 ∧ chain.data.size = 65536 ∧ 0 ≤ a ∧ (tabs hash chain).Hashed src ∧ ∃ S, (tabs hash chain).Ok S a.toNat
+/-- The tables have positions of `src` before `a`, each in the entry for its hash if there is no dictionary, `src[:dl]`. If there is one,
+its bytes may have changed since the tables were made. -/
+def Sound {T : Type} [Inhabited T] [Go2Lean.GoInteger T] (src : List Byte) (hash chain : Slice T) (dl a : Int) : Prop :=
+  hash.data.size = 65536 ∧ chain.data.size = 65536 ∧ 0 ≤ a ∧ (dl = 0 → (tabs hash chain).Hashed src) ∧ ∃ S, (tabs hash chain).Ok S a.toNat
 /-- Each entry of `hash` is 0, or a position from `i` on of 4 bytes of `src`, where their hash puts it. -/
 def Placed {T : Type} [Inhabited T] [Go2Lean.GoInteger T] (src : List Byte) (hash : Slice T) (i : Int) : Prop :=
   ∀ h : Nat, h < 65536 → entry hash.data[h]! = 0 ∨ hashAt src (entry hash.data[h]!) = h ∧ i ≤ entry hash.data[h]! ∧ entry hash.data[h]! + 4 ≤ src.length
-theorem Sound.placed {T : Type} [Inhabited T] [Go2Lean.GoInteger T] {src : List Byte} {hash chain : Slice T} {a : Int} (h : Sound src hash chain a) (l : a = 0 ∨ a + 3 ≤ src.length) :
+theorem Sound.placed {T : Type} [Inhabited T] [Go2Lean.GoInteger T] {src : List Byte} {hash chain : Slice T} {a : Int} (h : Sound src hash chain 0 a) (l : a = 0 ∨ a + 3 ≤ src.length) :
     Placed src hash 0 := by
   obtain ⟨_, _, a0, H, S, o⟩ := h
   intro h hh
   rcases o.hash h hh with z | s
   · exact .inl z
-  refine (H h hh).imp id fun e => ⟨e, by omega, ?_⟩
+  refine (H rfl h hh).imp id fun e => ⟨e, by omega, ?_⟩
   have : entry hash.data[h]! < a.toNat := o.lt _ s
   omega
 /-- `T` can hold each position in a source of `n` bytes. -/

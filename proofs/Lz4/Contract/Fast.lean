@@ -19,7 +19,7 @@ structure State where
 
 /-- What holds before and after each call. -/
 structure Inv (src : List Byte) (cap : Nat) (s : State) : Prop where
-  seqs : Seqs src s.out s.anchor
+  seqs : Seqs src 0 s.out s.anchor
   fits : s.out.length ≤ cap
   anchor : s.anchor ≤ s.si
   /-- No entry is ahead of `si`, or the assembly would read before `src`. -/

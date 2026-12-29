@@ -53,8 +53,8 @@ theorem CompressBlockBound.correct : CompressBlockBound.spec := by
 go_spec CompressBlockBound.correct
 
 /-! ### The steps that write the last literals -/
-/-- `dst[:n]` is a block but for the last literals. -/
-def heads (d src : Slice UInt8) (n anchor : Int64) : Prop := 0 ≤ n.toInt ∧ 0 ≤ anchor.toInt ∧ Headed (bytes d) (bytes src) n.toInt.toNat anchor.toInt.toNat
+/-- `dst[:n]` is a block but for the last literals, with `src[:dl]` for its dictionary. -/
+def heads (d src : Slice UInt8) (dl n anchor : Int64) : Prop := 0 ≤ n.toInt ∧ 0 ≤ anchor.toInt ∧ Headed (bytes d) (bytes src) dl.toInt.toNat n.toInt.toNat anchor.toInt.toNat
 
 theorem conv8 (x : Int64) : (conv x : UInt8).toNat = (x.toInt % 256).toNat := by
   have h : (conv x : UInt8) = UInt8.ofInt x.toInt := rfl
@@ -70,45 +70,45 @@ theorem byte_shift {x : Int64} (h0 : 0 ≤ x.toInt) (h : x.toInt < 15) : (conv (
   have := all ⟨x.toInt.toNat, by omega⟩
   rw [e]; simpa only [← e] using this
 
-variable {d d0 dst a src : Slice UInt8} {n an r left i : Int64}
+variable {d d0 dst a src : Slice UInt8} {dl n an r left i : Int64}
 theorem nonneg (h : ¬ n < 0) : 0 ≤ n.toInt := by have h := mt lt64.2 h; have : ¬ n.toInt < (0 : Int) := h; omega
 theorem room (h : ¬ d.len ≤ n) : n.toInt < d.data.size := by have h := mt le64.2 h; rw [len64] at h; omega
 
-theorem short_cap (p : bounded src.len r) {q : Bool} (h : (decide (d0.len < r) && q) = true) (e : (d.data.size : Int) = d0.data.size) : short d src := by
+theorem short_cap (p : bounded src.len r) {q : Bool} (h : (decide (d0.len < r) && q) = true) (e : (d.data.size : Int) = d0.data.size) : shortFor d src 0 := by
   have h := lt64.1 (of_decide_eq_true (Bool.and_eq_true _ _ |>.mp h).1)
   have p : r.toInt = Lz4.Enc.bound src.len.toInt.toNat := p
   rw [len64] at h p
   rw [show ((src.data.size : Int)).toNat = src.data.size from rfl] at p
-  show d.data.size < _; omega
-theorem short_valid (v : valid d src n an) (h : d.len ≤ n) : short d src := by
+  show d.data.size < Lz4.Enc.bound src.data.size; omega
+theorem short_valid (v : valid d src dl n an) (h : d.len ≤ n) : shortFor d src dl := by
   have h := le64.1 h; rw [len64] at h
-  have := Bridge.short_core (d := bytes d) v.1 (by rw [List.length_take, bytes_len]; omega)
+  have := Bridge.short_core (d := bytes d) v.1 (by rw [bytes_len]; have := v.2.2.1; have := v.2.2.2; omega) (by rw [List.length_take, bytes_len]; omega)
   show d.data.size < _; simpa only [bytes_len] using this
-theorem short_run (v : run d src n an left) (h : d.len ≤ n) : short d src := by
+theorem short_run (v : run d src dl n an left) (h : d.len ≤ n) : shortFor d src dl := by
   have h := le64.1 h; rw [len64] at h
   show d.data.size < _; simpa only [bytes_len] using Bridge.short_run v (by rw [bytes_len]; exact h)
 
 theorem sn_len (h : (src.data.size : Int) < 281474976710656) : (src.len - 14).toInt = src.data.size - 14 := by
   have c : (14 : Int64).toInt = 14 := rfl
   rw [sub64, len64, c] <;> rw [len64, c] <;> omega
-theorem lit_len (v : valid d src n an) (z : (src.data.size : Int) < 281474976710656) : (src.len - an).toInt = src.data.size - an.toInt ∧ an.toInt ≤ src.data.size := by
-  have := v.1.le; rw [bytes_len] at this; have := v.2.2
+theorem lit_len (v : valid d src dl n an) (z : (src.data.size : Int) < 281474976710656) : (src.len - an).toInt = src.data.size - an.toInt ∧ an.toInt ≤ src.data.size := by
+  have := v.2.2.1; have := v.2.2.2
   exact ⟨by rw [sub64, len64] <;> rw [len64] <;> omega, by omega⟩
 
-theorem heads_small (v : valid d src n an) (n0 : 0 ≤ n.toInt) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656)
+theorem heads_small (v : valid d src dl n an) (n0 : 0 ≤ n.toInt) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656)
     (l : src.len - an < 15) (h : ¬ d.len ≤ n) (s : ∀ k : Nat, a.data[k]! = if k = n.toInt.toNat then conv ((src.len - an) <<< 4) else d.data[k]!)
-    (e : a.data.size = d.data.size) : heads a src (n + 1) an := by
+    (e : a.data.size = d.data.size) : heads a src dl (n + 1) an := by
   have ⟨L, le⟩ := lit_len v z; have h := room h
   have l : (src.len - an).toInt < 15 := lt64.1 l
-  have a0 := v.2.2
+  have a0 := v.2.2.1
   have n1 : (n + 1).toInt = n.toInt + 1 := add64 (by simp; omega) (by simp; omega)
-  refine ⟨by omega, v.2.2, ?_⟩
+  refine ⟨by omega, a0, ?_⟩
   rw [bytes_set e s, byte_shift (by omega) l, n1, L, show (n.toInt + 1).toNat = n.toInt.toNat + 1 by omega,
     show ((src.data.size : Int) - an.toInt).toNat = (bytes src).length - an.toInt.toNat by rw [bytes_len]; omega]
-  exact Bridge.headed_small v.1 rfl (by rw [bytes_len]; omega) (by rw [bytes_len]; omega)
+  exact Bridge.headed_small v.1 rfl (by rw [bytes_len]; omega) (by rw [bytes_len]; omega) (by rw [bytes_len]; omega)
 
-theorem heads_run (v : run d src n an left) (z' : (d.data.size : Int) < 281474976710656) (l : ¬ (255 ≤ left ∧ n < d.len)) (h : ¬ d.len ≤ n)
-    (s : ∀ k : Nat, a.data[k]! = if k = n.toInt.toNat then conv left else d.data[k]!) (e : a.data.size = d.data.size) : heads a src (n + 1) an := by
+theorem heads_run (v : run d src dl n an left) (z' : (d.data.size : Int) < 281474976710656) (l : ¬ (255 ≤ left ∧ n < d.len)) (h : ¬ d.len ≤ n)
+    (s : ∀ k : Nat, a.data[k]! = if k = n.toInt.toNat then conv left else d.data[k]!) (e : a.data.size = d.data.size) : heads a src dl (n + 1) an := by
   have h := room h
   have ⟨n0, a0, l0, _⟩ := v
   have l : left.toInt < 255 := by
@@ -119,11 +119,11 @@ theorem heads_run (v : run d src n an left) (z' : (d.data.size : Int) < 28147497
   rw [bytes_set e s, byte_small l0 (by omega), n1, show (n.toInt + 1).toNat = n.toInt.toNat + 1 by omega]
   exact Bridge.run_end v (by rw [bytes_len]; exact h) l
 
-theorem run_first (v : valid d src n an) (n0 : 0 ≤ n.toInt) (h : ¬ d.len ≤ n) (l : ¬ src.len - an < 15) (z : (src.data.size : Int) < 281474976710656)
+theorem run_first (v : valid d src dl n an) (n0 : 0 ≤ n.toInt) (h : ¬ d.len ≤ n) (l : ¬ src.len - an < 15) (z : (src.data.size : Int) < 281474976710656)
     (z' : (d.data.size : Int) < 281474976710656)
     (e : a.data.size = d.data.size) (s : ∀ k : Nat, a.data[k]! = if k = n.toInt.toNat then 240 else d.data[k]!) :
-    run a src (n + 1) an (src.len - an - 15) := by
-  have ⟨L, le⟩ := lit_len v z; have h := room h; have a0 := v.2.2
+    run a src dl (n + 1) an (src.len - an - 15) := by
+  have ⟨L, le⟩ := lit_len v z; have h := room h; have a0 := v.2.2.1
   have l := mt lt64.2 l
   have l : ¬ (src.len - an).toInt < 15 := l
   have n1 : (n + 1).toInt = n.toInt + 1 := add64 (by simp; omega) (by simp; omega)
@@ -131,39 +131,39 @@ theorem run_first (v : valid d src n an) (n0 : 0 ≤ n.toInt) (h : ¬ d.len ≤ 
     have c : (15 : Int64).toInt = 15 := rfl
     rw [sub64, L, c] <;> rw [L, c] <;> omega
   have := Bridge.run_start v.1 (rfl : _ = (bytes d).take n.toInt.toNat) (by rw [bytes_len]; omega) (by rw [bytes_len]; omega)
-  show Run _ _ _ _ _
+  show Run _ _ _ _ _ _
   rw [bytes_set e s, n1, L1]
   rw [bytes_len, show ((n.toInt.toNat + 1 : Nat) : Int) = n.toInt + 1 by omega, show ((an.toInt.toNat : Nat) : Int) = an.toInt by omega,
     show ((src.data.size - an.toInt.toNat - 15 : Nat) : Int) = src.data.size - an.toInt - 15 by omega] at this
   exact this
 
-theorem run_next (v : run d src n an left) (h : n < d.len) (l : 255 ≤ left) (z' : (d.data.size : Int) < 281474976710656)
+theorem run_next (v : run d src dl n an left) (h : n < d.len) (l : 255 ≤ left) (z' : (d.data.size : Int) < 281474976710656)
     (e : a.data.size = d.data.size) (s : ∀ k : Nat, a.data[k]! = if k = n.toInt.toNat then 255 else d.data[k]!) :
-    run a src (n + 1) an (left - 255) := by
+    run a src dl (n + 1) an (left - 255) := by
   have h := lt64.1 h; rw [len64] at h
   have l : 255 ≤ left.toInt := le64.1 l
   have ⟨n0, a0, l0, _⟩ := v
   have n1 : (n + 1).toInt = n.toInt + 1 := add64 (by simp; omega) (by simp; omega)
   have hi := left.toInt_lt
   have l1 : (left - 255).toInt = left.toInt - 255 := sub64 (by simp; omega) (by simp; omega)
-  show Run _ _ _ _ _
+  show Run _ _ _ _ _ _
   rw [bytes_set e s, n1, l1]
   exact Bridge.run_step v (by rw [bytes_len]; exact h) l
 
-theorem heads_sizes (v : heads d src n an) : n.toInt ≤ d.data.size ∧ an.toInt ≤ src.data.size := by
-  obtain ⟨n0, a0, h, enc, s, _⟩ := v
-  have := s.le; rw [bytes_len] at this h; omega
-theorem end_len (v : heads d src n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656) :
+theorem heads_sizes (v : heads d src dl n an) : n.toInt ≤ d.data.size ∧ an.toInt ≤ src.data.size := by
+  obtain ⟨n0, a0, h, l, _⟩ := v
+  rw [bytes_len] at l h; omega
+theorem end_len (v : heads d src dl n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656) :
     (n + src.len - an).toInt = n.toInt + src.data.size - an.toInt := by
   have := heads_sizes v; have := v.1; have := v.2.1
   have e : (n + src.len).toInt = n.toInt + src.data.size := by rw [add64, len64] <;> rw [len64] <;> omega
   rw [sub64, e] <;> rw [e] <;> omega
-theorem short_heads (v : heads d src n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656)
-    (h : d.len < n + src.len - an) : short d src := by
+theorem short_heads (v : heads d src dl n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656)
+    (h : d.len < n + src.len - an) : shortFor d src dl := by
   have h := lt64.1 h; rw [len64, end_len v z z'] at h
   have := heads_sizes v
   show d.data.size < _; simpa only [bytes_len] using Bridge.short_headed v.2.2 (by rw [bytes_len, bytes_len]; have := v.1; have := v.2.1; omega)
-theorem fits (v : heads d src n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656)
+theorem fits (v : heads d src dl n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656)
     (h : ¬ d.len < n + src.len - an) : n.toInt + src.data.size - an.toInt ≤ d.data.size := by
   have h := mt lt64.2 h; rw [len64, end_len v z z'] at h; omega
 /-- `i` bytes of `src` from `anchor` on are in `d` at `di`, and the rest of it is `d0`. -/
@@ -188,7 +188,7 @@ theorem copied_of {d a part tail r src : Slice UInt8} {di lo top an n hi : Int64
     · rw [ite_eq_left q, rv _ (by omega), ite_eq_right (by omega), pv _ (by omega)]; congr 1; omega
     · rw [ite_eq_right q]
 /-- After `copy(dst[di:top], src[anchor:])`, from its parts. `Fast` and HC have one `top` each. -/
-theorem block_copy {part tail r : Slice UInt8} {top : Int64} (v : heads d src n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656)
+theorem block_copy {part tail r : Slice UInt8} {top : Int64} (v : heads d src dl n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656)
     (h : ¬ d.len < n + src.len - an) (n1 : 0 < n.toInt) (t : top = n + src.len - an ∨ top = d.len)
     (pz : (part.data.size : Int) = top.toInt - n.toInt) (tz : (tail.data.size : Int) = src.len.toInt - an.toInt)
     (hi : i.toInt = ((min part.data.size tail.data.size : Nat) : Int))
@@ -197,7 +197,7 @@ theorem block_copy {part tail r : Slice UInt8} {top : Int64} (v : heads d src n 
     (rv : ∀ k : Nat, k < part.data.size → r.data[k]! = if k < tail.data.size then tail.data[k]! else part.data[k]!)
     (av : ∀ k : Nat, a.data[k]! = if n.toInt.toNat ≤ k ∧ k < top.toInt.toNat then r.data[k - n.toInt.toNat]! else d.data[k]!)
     (az : a.data.size = d.data.size) :
-    block a src (n + i) ∧ 0 < (n + i).toInt := by
+    blockFor a src dl (n + i) ∧ 0 < (n + i).toInt := by
   have f := fits v z z' h; have ⟨s1, s2⟩ := heads_sizes v; have a0 := v.2.1
   have L := len64 src
   have T : n.toInt + src.data.size - an.toInt ≤ top.toInt := by
@@ -217,8 +217,9 @@ theorem block_copy {part tail r : Slice UInt8} {top : Int64} (v : heads d src n 
   by_cases c : n.toInt ≤ k ∧ (k : Int) < n.toInt + (src.data.size - an.toInt)
   · rw [ite_eq_left c, ite_eq_left (by omega)]; congr 1; omega
   · rw [ite_eq_right c, ite_eq_right (by omega)]
-theorem valid_zero : valid d src 0 0 := ⟨by simpa using Lz4.Enc.Seqs.nil, Int.natCast_nonneg _, by decide⟩
-theorem heads_bounds (v : heads d src n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656) :
+theorem valid_start (h : 0 ≤ dl.toInt) (h' : dl.toInt ≤ src.data.size) : valid d src dl 0 dl := ⟨by simpa using Lz4.Enc.Seqs.nil, Int.natCast_nonneg _, h, h'⟩
+theorem valid_zero : valid d src 0 0 0 := valid_start (by decide) (Int.natCast_nonneg _)
+theorem heads_bounds (v : heads d src dl n an) (z : (src.data.size : Int) < 281474976710656) (z' : (d.data.size : Int) < 281474976710656) :
     0 ≤ n.toInt ∧ 0 ≤ an.toInt ∧ an.toInt ≤ src.len.toInt ∧ (n + src.len - an).toInt = n.toInt + src.data.size - an.toInt ∧ n.toInt ≤ (n + src.len - an).toInt := by
   have := heads_sizes v; have e := end_len v z z'
   refine ⟨v.1, v.2.1, by rw [len64]; exact this.2, e, by omega⟩

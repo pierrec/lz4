@@ -11,60 +11,62 @@ open Fmt (b nib ext encLast)
 theorem take_set {l : List Byte} {n : Nat} {v : Byte} (h : n < l.length) : (l.set n v).take (n + 1) = l.take n ++ [v] := by
   rw [List.take_add_one, List.take_set_of_le (Nat.le_refl n)]; simp [h]
 
-/-- `d` starts with sequences up to `a`, and the start of the last one: `0xF0` and `k` times 255. `left` is still to add to its length. -/
-def Run (d src : List Byte) (di anchor left : Int) : Prop := 0 ≤ di ∧ 0 ≤ anchor ∧ 0 ≤ left ∧ di ≤ d.length ∧
-  ∃ enc k, Seqs src enc anchor.toNat ∧ src.length = anchor.toNat + 15 + 255 * k + left.toNat ∧ di.toNat = enc.length + 1 + k ∧
+/-- `d` starts with sequences from `dl`, where the dictionary ends, up to `a`, and the start of the last one: `0xF0` and `k` times 255. `left` is still to add to its length. -/
+def Run (d src : List Byte) (dl : Nat) (di anchor left : Int) : Prop := 0 ≤ di ∧ 0 ≤ anchor ∧ 0 ≤ left ∧ di ≤ d.length ∧
+  ∃ enc k, Seqs src dl enc anchor.toNat ∧ src.length = anchor.toNat + 15 + 255 * k + left.toNat ∧ di.toNat = enc.length + 1 + k ∧
     d.take di.toNat = enc ++ b 0xF0 :: List.replicate k (b 255)
 
 /-- `d[:n]` is a block but for the last literals, `src[a:]`. -/
-def Headed (d src : List Byte) (n a : Nat) : Prop := n ≤ d.length ∧ ∃ enc, Seqs src enc a ∧ n = enc.length + 1 + (ext (src.length - a)).length ∧
+def Headed (d src : List Byte) (dl n a : Nat) : Prop := n ≤ d.length ∧ a ≤ src.length ∧ ∃ enc, Seqs src dl enc a ∧ n = enc.length + 1 + (ext (src.length - a)).length ∧
   d.take n ++ src.drop a = enc ++ encLast (src.drop a) 0
 
-variable {d src enc : List Byte} {a n : Nat}
-theorem headed_small (s : Seqs src enc a) (t : d.take n = enc) (hn : n < d.length) (l : src.length - a < 15) :
-    Headed (d.set n (b ((src.length - a) * 16))) src (n + 1) a := by
+variable {d src enc : List Byte} {dl a n : Nat}
+theorem headed_small (s : Seqs src dl enc a) (t : d.take n = enc) (hn : n < d.length) (ha : a ≤ src.length) (l : src.length - a < 15) :
+    Headed (d.set n (b ((src.length - a) * 16))) src dl (n + 1) a := by
   have e : enc.length = n := by rw [← t, List.length_take]; omega
-  refine ⟨by rw [List.length_set]; omega, enc, s, by simp [ext, l, e], ?_⟩
+  refine ⟨by rw [List.length_set]; omega, ha, enc, s, by simp [ext, l, e], ?_⟩
   rw [take_set hn, t]
   simp only [encLast, List.length_drop, nib, ext, l, ite_true, List.append_assoc, List.cons_append, List.nil_append, Nat.add_zero]
   rw [show min (src.length - a) 15 = src.length - a by omega]
 
-theorem run_start (s : Seqs src enc a) (t : d.take n = enc) (hn : n < d.length) (l : 15 ≤ src.length - a) :
-    Run (d.set n (b 0xF0)) src (n + 1 : Nat) a (src.length - a - 15 : Nat) := by
+theorem run_start (s : Seqs src dl enc a) (t : d.take n = enc) (hn : n < d.length) (l : 15 ≤ src.length - a) :
+    Run (d.set n (b 0xF0)) src dl (n + 1 : Nat) a (src.length - a - 15 : Nat) := by
   have e : enc.length = n := by rw [← t, List.length_take]; omega
   refine ⟨by omega, by omega, by omega, by simp; omega, enc, 0, by simpa using s, by simp; omega, by simp; omega, ?_⟩
   rw [Int.toNat_natCast, take_set hn, t]; simp
 
-theorem run_step {di anchor left : Int} (r : Run d src di anchor left) (hn : di < d.length) (hl : 255 ≤ left) :
-    Run (d.set di.toNat (b 255)) src (di + 1) anchor (left - 255) := by
+theorem run_step {di anchor left : Int} (r : Run d src dl di anchor left) (hn : di < d.length) (hl : 255 ≤ left) :
+    Run (d.set di.toNat (b 255)) src dl (di + 1) anchor (left - 255) := by
   obtain ⟨r1, r2, r3, r4, enc, k, s, h1, h2, h3⟩ := r
   refine ⟨by omega, r2, by omega, by simp; omega, enc, k + 1, s, by omega, by omega, ?_⟩
   rw [show (di + 1).toNat = di.toNat + 1 by omega, take_set (by omega), h3, List.replicate_succ']; simp
 
-theorem run_end {di anchor left : Int} (r : Run d src di anchor left) (hn : di < d.length) (hl : left < 255) :
-    Headed (d.set di.toNat (b left.toNat)) src (di.toNat + 1) anchor.toNat := by
+theorem run_end {di anchor left : Int} (r : Run d src dl di anchor left) (hn : di < d.length) (hl : left < 255) :
+    Headed (d.set di.toNat (b left.toNat)) src dl (di.toNat + 1) anchor.toNat := by
   obtain ⟨r1, r2, r3, r4, enc, k, s, h1, h2, h3⟩ := r
   have x : ext (src.length - anchor.toNat) = List.replicate k (b 255) ++ [b left.toNat] := by
     simp only [ext, show ¬ src.length - anchor.toNat < 15 by omega, ite_false]
     rw [show (src.length - anchor.toNat - 15) / 255 = k by omega, show (src.length - anchor.toNat - 15) % 255 = left.toNat by omega]
-  refine ⟨by simp; omega, enc, s, by rw [x]; simp; omega, ?_⟩
+  refine ⟨by simp; omega, by omega, enc, s, by rw [x]; simp; omega, ?_⟩
   rw [take_set (by omega), h3]
   simp only [encLast, List.length_drop, x, nib, List.append_assoc, List.cons_append, List.nil_append]
   rw [show min (src.length - anchor.toNat) 15 = 15 by omega]
 
 /-! ### Where it gives up, `dst` is too short -/
-theorem short_core (s : Seqs src enc a) (h : d.length ≤ enc.length) : d.length < bound src.length := by
-  have := s.size; have := s.le; simp only [bound]; omega
-theorem short_run {di anchor left : Int} (r : Run d src di anchor left) (h : d.length ≤ di) : d.length < bound src.length := by
+theorem short_core (s : Seqs src dl enc a) (ha : a ≤ src.length) (h : d.length ≤ enc.length) : d.length < bound (src.length - dl) := by
+  have := s.size; have := s.ge; simp only [bound]; omega
+theorem short_run {di anchor left : Int} (r : Run d src dl di anchor left) (h : d.length ≤ di) : d.length < bound (src.length - dl) := by
   obtain ⟨r1, r2, r3, r4, enc, k, s, h1, h2, h3⟩ := r
-  have := s.size; have := s.le; simp only [bound]; omega
-theorem short_headed (r : Headed d src n a) (h : d.length < n + (src.length - a)) : d.length < bound src.length := by
-  obtain ⟨_, enc, s, h1, _⟩ := r
-  have := s.size; have := s.le; rw [ext_length] at h1; simp only [bound]; split at h1 <;> omega
+  have := s.size; have := s.ge; simp only [bound]; omega
+theorem short_headed (r : Headed d src dl n a) (h : d.length < n + (src.length - a)) : d.length < bound (src.length - dl) := by
+  obtain ⟨_, _, enc, s, h1, _⟩ := r
+  have := s.size; have := s.ge; rw [ext_length] at h1; simp only [bound]; split at h1 <;> omega
 
-theorem headed_block {d' : List Byte} (r : Headed d src n a) (h : d'.take (n + (src.length - a)) = d.take n ++ src.drop a) :
-    Valid src (d'.take (n + (src.length - a))) := by
-  obtain ⟨_, enc, s, _, h2⟩ := r
+theorem headed_block {d' : List Byte} (r : Headed d src dl n a) (h : d'.take (n + (src.length - a)) = d.take n ++ src.drop a) :
+    Valid (src.take dl) (src.drop dl) (d'.take (n + (src.length - a))) := by
+  obtain ⟨_, ha, enc, s, _, h2⟩ := r
+  have hk := Nat.le_trans s.ge ha
+  rw [Valid, List.take_append_drop, List.length_take, Nat.min_eq_left hk]
   exact ⟨enc, a, s, by rw [h, h2]⟩
 
 /-! ### Slices and arrays -/
@@ -108,7 +110,7 @@ theorem bytes_inj {a b : Slice UInt8} (h : bytes a = bytes b) : a = b := by
 
 /-! ### `table` and `inUse` -/
 /-- A match has at least 4 bytes, so an anchor that is not 0 is 4 or more. -/
-theorem four {src enc a} (h : Seqs src enc a) (h0 : 0 < a) : 4 ≤ a := by
+theorem four {src enc a} (h : Seqs src 0 enc a) (h0 : 0 < a) : 4 ≤ a := by
   cases h with
   | nil => omega
   | snoc => omega

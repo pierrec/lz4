@@ -170,8 +170,10 @@ theorem chunk_holds (h : chunked dst src t u dst' src' t' u' stop si di anchor) 
   obtain ⟨o, h1, h2⟩ := h.2.ok d
   refine ⟨⟨h.1, o⟩, h1, ?_⟩
   rw [Bridge.bytes_inj h.2.same]; simpa only [vars, bytes_len] using h2
-theorem holds_valid (h : holds dst src t u si di anchor) : valid dst src di anchor :=
-  ⟨h.2.inv.seqs, by simpa only [vars, bytes_len] using h.2.dile, h.2.anchor0⟩
+theorem holds_valid (h : holds dst src t u si di anchor) : valid dst src 0 di anchor :=
+  ⟨h.2.inv.seqs, by simpa only [vars, bytes_len] using h.2.dile, h.2.anchor0, by
+    have l : anchor.toInt.toNat ≤ (bytes src).length := h.2.inv.seqs.le (Nat.zero_le _)
+    rw [bytes_len] at l; have := h.2.anchor0; omega⟩
 theorem holds_start (z : sized t u) (h : unset u ∨ ∀ i, i < 65536 → (t.getD default).data[i]! = 0) : holds dst src t u 0 0 0 := by
   obtain ⟨n, z1, z2⟩ := z
   obtain ⟨v, rfl⟩ := Option.ne_none_iff_exists'.1 n
@@ -304,10 +306,10 @@ theorem Compressor.CompressBlock.correct : Compressor.CompressBlock.spec := by
   all_goals (try with_reducible first | exact zero64 | exact Int.le_of_eq zero64.symm)
   -- What dst holds at each point.
   all_goals (first
-    | (have V := (⟪0 ≤ Int64.toInt _ → valid _ _ _ _⟫) (nonneg ⟪¬ _ < (0 : Int64)⟫); have N := nonneg ⟪¬ _ < (0 : Int64)⟫)
-    | (have V : valid dst src 0 0 := valid_zero; have N : 0 ≤ (0 : Int64).toInt := by decide)
+    | (have V := (⟪0 ≤ Int64.toInt _ → valid _ _ _ _ _⟫) (nonneg ⟪¬ _ < (0 : Int64)⟫); have N := nonneg ⟪¬ _ < (0 : Int64)⟫)
+    | (have V : valid dst src 0 0 0 := valid_zero; have N : 0 ≤ (0 : Int64).toInt := by decide)
     | skip)
-  all_goals (try have R := ⟪run _ _ _ _ _⟫)
+  all_goals (try have R := ⟪run _ _ _ _ _ _⟫)
   all_goals (try have R0 := R.1)
   all_goals (first
     | (have H := heads_run R (by omega) ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫; have P := succ_pos R.1 ⟪_⟫ (by omega))

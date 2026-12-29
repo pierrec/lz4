@@ -29,7 +29,7 @@ func hcNext32(src *byte, hash, chain *[htSize]int32, seqs *hcSeq, from, si, low,
 //
 //lean:requires sound(t, src, from) && wide(t, src) && from <= si && 0 <= low && low <= si && si < sn && sn+14 <= len(src) && len(src) <= 2147483647
 //lean:requires 3 <= longest && low+longest+5 <= len(src) && 1 <= depth && 1 <= len(seqs) && len(seqs) <= 64 && (longest != 3 ==> len(seqs) == 1)
-//lean:ensures sound(t, src, result1) && from < result1 && si < result1 && result1 <= sn && (longest != 3 ==> result1 == si+1)
+//lean:ensures sound(t, src, result1) && keepsStart(t, old(t)) && from < result1 && si < result1 && result1 <= sn && (longest != 3 ==> result1 == si+1)
 //lean:ensures same(src, old(src)) && len(seqs) == len(old(seqs)) && 0 <= result0 && result0 <= len(seqs) && finds(src, seqs, result0, low, longest, result1)
 func (t *hcTables[T]) next(src []byte, seqs []hcSeq, from, si, low, sn, longest, depth int) (int, int) {
 	const seqSize = 12 // bytes of an hcSeq

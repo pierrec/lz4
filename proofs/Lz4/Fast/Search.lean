@@ -21,12 +21,12 @@ structure Enc (W : World) (src enc : List Byte) (a : Nat) (s : St) : Prop where
   anc : s.anc = a
   fits : W.dlo + enc.length ≤ W.dhi
   bytes : ∀ i, i < enc.length → s.m (W.dlo + i) = enc.getD i 0
-  seqs : Enc.Seqs src enc a
+  seqs : Enc.Seqs src 0 enc a
 
 def Post (W : World) (src : List Byte) (M : Nat → Byte) (t : St) : Prop :=
   (∀ a, ¬ (W.dlo ≤ a ∧ a < W.dhi) → t.m a = M a) ∧
   ((t.o1 = 18446744073709551615 ∧ W.dhi - W.dlo < Enc.bound src.length) ∨
-   ∃ enc, Enc.Seqs src enc t.o2 ∧ t.o1 = enc.length ∧ W.dlo + enc.length ≤ W.dhi ∧ t.o2 ≤ t.o0 ∧ W.stop ≤ t.o0 ∧ t.o0 ≤ 2 * src.length ∧
+   ∃ enc, Enc.Seqs src 0 enc t.o2 ∧ t.o1 = enc.length ∧ W.dlo + enc.length ≤ W.dhi ∧ t.o2 ≤ t.o0 ∧ W.stop ≤ t.o0 ∧ t.o0 ≤ 2 * src.length ∧
      (∀ i, i < enc.length → t.m (W.dlo + i) = enc.getD i 0) ∧ Tab (W.use = 0) t.t t.u t.o0)
 
 set_option hygiene false in

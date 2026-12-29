@@ -113,6 +113,7 @@ theorem hcTables.longer.correct : hcTables.longer.spec := by
     | with_reducible assumption
     | omega
     | exact absurd rfl ⟪¬ Int32.toInt 0 = 0⟫
+    | (show keepsStart _ _; exact rfl)
     | (have F := ⟪finds _ _ _ _ _ _⟫; have Z : _ = _ := ⟪((Slice.data (α := hcSeq) _).size : Int) = (Slice.data (α := hcSeq) _).size⟫; exact finds_one F (Z.trans ⟪_⟫) ⟪¬ _ = (0 : Int64)⟫ (by omega) (by omega))
 go_spec hcTables.longer.correct
 /-! `a[i]` and `a[i] = v` in a function that may panic: if they return, `i` was in range, and `C` has to hold if it was not. -/
@@ -161,11 +162,11 @@ theorem measure_down {α : Type} {f : α → Nat} {a b : α} {m : Nat} (h : (Var
   rw [Variant.evalsBelow_ofMeasure_nat]; simpa using l
 
 /-! ### The match that it encodes -/
-theorem cur {d src : Slice UInt8} {seqs : Slice hcSeq} {di an i a0 : Int64} {s : hcSeq}
-    (T : ∀ k : Int, k = i.toInt → todo d src seqs di an (Int64.ofInt k) a0) (hi : 0 ≤ i.toInt ∧ i.toInt < seqs.data.size)
+theorem cur {dst d src : Slice UInt8} {seqs : Slice hcSeq} {np di an i a0 : Int64} {s : hcSeq}
+    (T : ∀ k : Int, k = i.toInt → todo dst np d src seqs di an (Int64.ofInt k) a0) (hi : 0 ≤ i.toInt ∧ i.toInt < seqs.data.size)
     (e : s = seqs.data[i.toInt.toNat]!) :
-    todo d src seqs di an i a0 ∧ HcGo.Pos (triple s) ∧ an.toInt.toNat ≤ (HcGo.M (triple s)).pos ∧ (HcGo.M (triple s)).Ok (bytes src) := by
-  have T : todo d src seqs di an i a0 := by simpa using T _ rfl
+    todo dst np d src seqs di an i a0 ∧ HcGo.Pos (triple s) ∧ an.toInt.toNat ≤ (HcGo.M (triple s)).pos ∧ (HcGo.M (triple s)).Ok (bytes src) := by
+  have T : todo dst np d src seqs di an i a0 := by simpa using T _ rfl
   have l : i.toInt.toNat < (seqs.data.toList.map fun s => (s.pos.toInt, s.mLen.toInt, s.offset.toInt)).length := by rw [List.length_map, Array.length_toList]; omega
   have ⟨p, a, o, _⟩ := HcGo.Todo.next T.1 l
   have g : (seqs.data.toList.map fun s => (s.pos.toInt, s.mLen.toInt, s.offset.toInt))[i.toInt.toNat] = triple s := by
@@ -236,13 +237,13 @@ theorem places {q L : Int64} (q0 : 0 ≤ q.toInt) (L0 : 0 ≤ L.toInt) (h : q.to
   exact ⟨e2, e3, by rw [sub64, e2, c1] <;> (try rw [e2, c1]) <;> omega, by rw [sub64, e3] <;> (try rw [e3]) <;> omega⟩
 theorem set_same {a : Slice UInt8} {n : Nat} {v : UInt8} (h : a.data[n]! = v) : (bytes a).set n v.toBitVec = bytes a :=
   (bytes_set rfl fun k => by split <;> simp_all).symm
-theorem pre_of {c a o1 o2 src : Slice UInt8} {s : hcSeq} {q an : Int64} (z : (src.data.size : Int) < 281474976710656)
+theorem pre_of {c a o1 o2 src : Slice UInt8} {p0 : List (BitVec 8)} {f0 : Nat} {s : hcSeq} {q an : Int64} (z : (src.data.size : Int) < 281474976710656)
     (z' : (c.data.size : Int) < 281474976710656) (a0 : 0 ≤ an.toInt) (p : HcGo.Pos (triple s))
     (le : an.toInt.toNat ≤ (HcGo.M (triple s)).pos) (o : (HcGo.M (triple s)).Ok (bytes src)) (q0 : 0 ≤ q.toInt)
-    (H : HcGo.Head (bytes c) (bytes src) q.toInt.toNat an.toInt.toNat (conv s.pos - an : Int64).toInt.toNat (conv s.mLen - 4 : Int64).toInt.toNat)
+    (H : HcGo.Head (bytes c) p0 (bytes src) f0 q.toInt.toNat an.toInt.toNat (conv s.pos - an : Int64).toInt.toNat (conv s.mLen - 4 : Int64).toInt.toNat)
     (b1 : St o1 c (q + (conv s.pos - an + 2) - 2) (conv s.offset)) (b2 : St o2 o1 (q + (conv s.pos - an + 2) - 1) (conv (s.offset >>> 8)))
     (C : copied a o2 src q an (conv s.pos - an)) :
-    HcGo.Pre ((bytes a).take (q + (conv s.pos - an + 2)).toInt.toNat) (bytes src) (HcGo.M (triple s)) ∧
+    HcGo.Pre ((bytes a).take (q + (conv s.pos - an + 2)).toInt.toNat) p0 (bytes src) f0 (HcGo.M (triple s)) ∧
       0 ≤ (q + (conv s.pos - an + 2)).toInt ∧ (q + (conv s.pos - an + 2)).toInt ≤ a.data.size ∧ a.data.size = c.data.size := by
   obtain ⟨lL, mL, l1, l2, l3, l4, _⟩ := lens a0 p le o
   have h := H.1; rw [bytes_len] at h
@@ -251,7 +252,7 @@ theorem pre_of {c a o1 o2 src : Slice UInt8} {s : hcSeq} {q an : Int64} (z : (sr
   obtain ⟨r1, z1, s1⟩ := b1
   obtain ⟨r2, z2, s2⟩ := b2
   rw [e3] at r1 s1; rw [e4] at r2 s2
-  have f0 : 0 ≤ s.offset.toInt := p.2.2
+  have g0 : 0 ≤ s.offset.toInt := p.2.2
   have f1 : s.offset.toInt.toNat ≤ 65535 := o.off2
   have P : (HcGo.M (triple s)).pos = s.pos.toInt.toNat := rfl
   have N : (HcGo.M (triple s)).len = s.mLen.toInt.toNat := rfl
@@ -271,23 +272,23 @@ theorem pre_of {c a o1 o2 src : Slice UInt8} {s : hcSeq} {q an : Int64} (z : (sr
   rw [lp] at K
   have R := HcGo.head_pre H le o K (by rw [bytes_len, ← lp]; omega)
   refine ⟨?_, by omega, by omega, by omega⟩
-  rw [← lp, F, ← off_low f0, ← off_high f0 (by omega)] at R
+  rw [← lp, F, ← off_low g0, ← off_high g0 (by omega)] at R
   rw [set_same (by rw [C.2, ite_eq_right (by omega), s2, ite_eq_right (by omega), s1, ite_eq_left (by omega)]),
     set_same (by rw [C.2, ite_eq_right (by omega), s2, ite_eq_left (by omega)])] at R
   rw [e2, show (q.toInt + L.toInt + 2).toNat = q.toInt.toNat + L.toInt.toNat + 2 by omega]
   exact R
 
 /-- One more match is in `o`. -/
-theorem turn {dst d o src : Slice UInt8} {seqs : Slice hcSeq} {di an i q a0 : Int64} {s : hcSeq} {mb : Nat}
-    (T : todo d src seqs di an i a0) (p : HcGo.Pos (triple s)) (le : an.toInt.toNat ≤ (HcGo.M (triple s)).pos) (k : (HcGo.M (triple s)).Ok (bytes src))
+theorem turn {dst d o src : Slice UInt8} {seqs : Slice hcSeq} {np di an i q a0 : Int64} {s : hcSeq} {mb : Nat}
+    (T : todo dst np d src seqs di an i a0) (p : HcGo.Pos (triple s)) (le : an.toInt.toNat ≤ (HcGo.M (triple s)).pos) (k : (HcGo.M (triple s)).Ok (bytes src))
     (hi : 0 ≤ i.toInt ∧ i.toInt < seqs.data.size) (e : s = seqs.data[i.toInt.toNat]!)
     (E : (Variant.ofMeasure (Pred := Prop) fun x : Slice UInt8 × Int64 × Int64 × Int64 => (seqs.len.toInt - x.2.2.2.toInt).toNat).EvalsTo (d, di, an, i) mb)
     (z : (o.data.size : Int) = dst.data.size) (q0 : 0 ≤ q.toInt) (ql : q.toInt ≤ o.data.size)
-    (S : Lz4.Enc.Seqs (bytes src) ((bytes o).take q.toInt.toNat) ((HcGo.M (triple s)).pos + (HcGo.M (triple s)).len)) :
+    (S : HcGo.From ((bytes dst).take np.toInt.toNat) (bytes src) a0.toInt.toNat ((bytes o).take q.toInt.toNat) ((HcGo.M (triple s)).pos + (HcGo.M (triple s)).len)) :
     (Variant.ofMeasure (Pred := Prop) fun x : Slice UInt8 × Int64 × Int64 × Int64 => (seqs.len.toInt - x.2.2.2.toInt).toNat).EvalsBelow
         (o, q, conv s.pos + conv s.mLen, i + 1) mb ∧
       (0 ≤ (i + 1).toInt ∧ (i + 1).toInt ≤ seqs.len.toInt) ∧ (seqs.data.size : Int) = seqs.len.toInt ∧ ((o.data.size : Int) = dst.data.size ∧ True) ∧
-        (∀ k : Int, k = (i + 1).toInt → todo o src seqs q (conv s.pos + conv s.mLen) (Int64.ofInt k) a0) ∧ (false = true → ¬ i + 1 < seqs.len) := by
+        (∀ k : Int, k = (i + 1).toInt → todo dst np o src seqs q (conv s.pos + conv s.mLen) (Int64.ofInt k) a0) ∧ (false = true → ¬ i + 1 < seqs.len) := by
   have N : seqs.len.toInt = seqs.data.size := Slice.toInt_len seqs
   have B := seqs.len.toInt_lt
   obtain ⟨_, _, _, _, p0, _, A⟩ := lens T.1.1.2.1 p le k
@@ -301,7 +302,7 @@ theorem turn {dst d o src : Slice UInt8} {seqs : Slice hcSeq} {di an i q a0 : In
     subst e; rw [getElem!_pos seqs.data _ (by omega)]; simp [triple]
   have E := HcGo.End.step (a' := a0.toInt) l
   rw [g] at E
-  show HcGo.Todo _ _ _ _ _ _ ∧ _ = _
+  show HcGo.Todo _ _ _ _ _ _ _ _ ∧ _ = _
   rw [n1, show (i.toInt + 1).toNat = i.toInt.toNat + 1 by omega, E]
   refine ⟨?_, A⟩
   refine HcGo.Todo.step T.1 l ⟨q0, by omega, by rw [bytes_len]; exact ql, ?_⟩ (by rw [g, A]; rfl)
@@ -310,11 +311,11 @@ theorem turn {dst d o src : Slice UInt8} {seqs : Slice hcSeq} {di an i q a0 : In
 
 /-! One turn of `encodeHC`'s loop, step by step. -/
 /-- What a turn starts from. -/
-structure Cx (d dst src : Slice UInt8) (seqs : Slice hcSeq) (di an i f : Int64) (s : hcSeq) : Prop where
+structure Cx (np : Int64) (d dst src : Slice UInt8) (seqs : Slice hcSeq) (di an i f : Int64) (s : hcSeq) : Prop where
   zs : (src.data.size : Int) < 281474976710656
   zd : (dst.data.size : Int) < 281474976710656
   z : (d.data.size : Int) = dst.data.size
-  T : todo d src seqs di an i f
+  T : todo dst np d src seqs di an i f
   p : HcGo.Pos (triple s)
   le : an.toInt.toNat ≤ (HcGo.M (triple s)).pos
   o : (HcGo.M (triple s)).Ok (bytes src)
@@ -322,7 +323,7 @@ structure Cx (d dst src : Slice UInt8) (seqs : Slice hcSeq) (di an i f : Int64) 
   e : s = seqs.data[i.toInt.toNat]!
   d0 : 0 ≤ di.toInt
   a0 : 0 ≤ an.toInt
-  S : Lz4.Enc.Seqs (bytes src) ((bytes d).take di.toInt.toNat) an.toInt.toNat
+  S : HcGo.From ((bytes dst).take np.toInt.toNat) (bytes src) f.toInt.toNat ((bytes d).take di.toInt.toNat) an.toInt.toNat
   L : (conv s.pos - an : Int64).toInt = s.pos.toInt - an.toInt
   M : (conv s.mLen - 4 : Int64).toInt = s.mLen.toInt - 4
   l1 : an.toInt ≤ s.pos.toInt
@@ -330,36 +331,36 @@ structure Cx (d dst src : Slice UInt8) (seqs : Slice hcSeq) (di an i f : Int64) 
   l3 : s.pos.toInt + s.mLen.toInt + 5 ≤ src.data.size
 abbrev Gt (t : UInt8) (d : Slice UInt8) (n : Int64) : Prop := (0 ≤ n.toInt ∧ n.toInt < d.data.size) ∧ t = d.data[n.toInt.toNat]!
 /-- The token and the length of the literals are in `c[:q]`. -/
-def Hd (c dst src : Slice UInt8) (q an : Int64) (s : hcSeq) : Prop :=
+def Hd (np f : Int64) (c dst src : Slice UInt8) (q an : Int64) (s : hcSeq) : Prop :=
   (0 ≤ q.toInt ∧ q.toInt ≤ c.data.size ∧ (c.data.size : Int) = dst.data.size) ∧
-    HcGo.Head (bytes c) (bytes src) q.toInt.toNat an.toInt.toNat (conv s.pos - an : Int64).toInt.toNat (conv s.mLen - 4 : Int64).toInt.toNat
+    HcGo.Head (bytes c) ((bytes dst).take np.toInt.toNat) (bytes src) f.toInt.toNat q.toInt.toNat an.toInt.toNat (conv s.pos - an : Int64).toInt.toNat (conv s.mLen - 4 : Int64).toInt.toNat
 /-- What the loop asks for after a turn. -/
-abbrev Nx (o dst src : Slice UInt8) (seqs : Slice hcSeq) (q i f : Int64) (s : hcSeq) (mb : Nat) : Prop :=
+abbrev Nx (np : Int64) (o dst src : Slice UInt8) (seqs : Slice hcSeq) (q i f : Int64) (s : hcSeq) (mb : Nat) : Prop :=
   (Variant.ofMeasure (Pred := Prop) fun x : Slice UInt8 × Int64 × Int64 × Int64 => (seqs.len.toInt - x.2.2.2.toInt).toNat).EvalsBelow
       (o, q, conv s.pos + conv s.mLen, i + 1) mb ∧
     (0 ≤ (i + 1).toInt ∧ (i + 1).toInt ≤ seqs.len.toInt) ∧ (seqs.data.size : Int) = seqs.len.toInt ∧ ((o.data.size : Int) = dst.data.size ∧ True) ∧
-      (∀ k : Int, k = (i + 1).toInt → todo o src seqs q (conv s.pos + conv s.mLen) (Int64.ofInt k) f) ∧ (false = true → ¬ i + 1 < seqs.len)
+      (∀ k : Int, k = (i + 1).toInt → todo dst np o src seqs q (conv s.pos + conv s.mLen) (Int64.ofInt k) f) ∧ (false = true → ¬ i + 1 < seqs.len)
 abbrev Ev (seqs : Slice hcSeq) (d : Slice UInt8) (di an i : Int64) (mb : Nat) : Prop :=
   (Variant.ofMeasure (Pred := Prop) fun x : Slice UInt8 × Int64 × Int64 × Int64 => (seqs.len.toInt - x.2.2.2.toInt).toNat).EvalsTo (d, di, an, i) mb
 
-theorem ctx {d dst src : Slice UInt8} {seqs : Slice hcSeq} {di an i f : Int64} {s : hcSeq} {P E A B W : Prop}
+theorem ctx {d dst src : Slice UInt8} {seqs : Slice hcSeq} {np di an i f : Int64} {s : hcSeq} {P E A B W : Prop}
     (pre : ((src.data.size : Int) < 281474976710656 ∧ (dst.data.size : Int) < 281474976710656) ∧ P)
     (g : (0 ≤ i.toInt ∧ i.toInt < seqs.data.size) ∧ s = seqs.data[i.toInt.toNat]!)
-    (I : E ∧ A ∧ B ∧ ((d.data.size : Int) = dst.data.size ∧ True) ∧ (∀ k : Int, k = i.toInt → todo d src seqs di an (Int64.ofInt k) f) ∧ W) :
-    Cx d dst src seqs di an i f s := by
+    (I : E ∧ A ∧ B ∧ ((d.data.size : Int) = dst.data.size ∧ True) ∧ (∀ k : Int, k = i.toInt → todo dst np d src seqs di an (Int64.ofInt k) f) ∧ W) :
+    Cx np d dst src seqs di an i f s := by
   obtain ⟨T, p, le, o⟩ := cur I.2.2.2.2.1 g.1 g.2
   have D := T.1.1
   obtain ⟨d0, a0, _, S⟩ := D
   obtain ⟨L, M, l1, l2, _, l3, _⟩ := lens a0 p le o
   exact ⟨pre.1.1, pre.1.2, I.2.2.2.1.1, T, p, le, o, g.1, g.2, d0, a0, S, L, M, l1, l2, l3⟩
 
-variable {d dst src a c r o1 o2 e : Slice UInt8} {seqs : Slice hcSeq} {di an i q l f : Int64} {s : hcSeq} {v w t : UInt8} {mb : Nat}
+variable {d dst src a c r o1 o2 e : Slice UInt8} {seqs : Slice hcSeq} {np di an i q l f : Int64} {s : hcSeq} {v w t : UInt8} {mb : Nat}
 
 theorem one (h0 : 0 ≤ q.toInt) (h : q.toInt < 281474976710656) : (q + 1).toInt = q.toInt + 1 := by
   have c1 : (1 : Int64).toInt = 1 := rfl
   rw [add64, c1] <;> rw [c1] <;> omega
 
-theorem Cx.tok (X : Cx d dst src seqs di an i f s) (hv : v = UInt8.ofNat (nib (conv s.mLen - 4 : Int64).toInt.toNat))
+theorem Cx.tok (X : Cx np d dst src seqs di an i f s) (hv : v = UInt8.ofNat (nib (conv s.mLen - 4 : Int64).toInt.toNat))
     (hw : w = UInt8.ofNat (nib (conv s.pos - an : Int64).toInt.toNat * 16)) (s1 : St a d di v) (g : Gt t a di) (s2 : St c a di (t ||| w)) :
     bytes c = (bytes d).set di.toInt.toNat (b (nib (conv s.pos - an : Int64).toInt.toNat * 16 + nib (conv s.mLen - 4 : Int64).toInt.toNat)) ∧
       (c.data.size : Int) = dst.data.size ∧ di.toInt < d.data.size ∧ (di + 1).toInt = di.toInt + 1 := by
@@ -367,9 +368,9 @@ theorem Cx.tok (X : Cx d dst src seqs di an i f s) (hv : v = UInt8.ofNat (nib (c
   refine ⟨?_, by omega, by omega, one (by omega) (by omega)⟩
   rw [token s1.2.1 s1.2.2 g.2 s2.2.1 s2.2.2, nibs hv hw]
 
-theorem Cx.few (X : Cx d dst src seqs di an i f s) (lt : (conv s.pos - an : Int64) < 15)
+theorem Cx.few (X : Cx np d dst src seqs di an i f s) (lt : (conv s.pos - an : Int64) < 15)
     (hv : v = UInt8.ofNat (nib (conv s.mLen - 4 : Int64).toInt.toNat)) (s1 : St a d di v) (g : Gt t a di)
-    (s2 : St c a di (t ||| conv ((conv s.pos - an : Int64) <<< 4))) : Hd c dst src (di + 1) an s := by
+    (s2 : St c a di (t ||| conv ((conv s.pos - an : Int64) <<< 4))) : Hd np f c dst src (di + 1) an s := by
   have L := X.L; have l1 := X.l1; have d0 := X.d0; have z := X.z
   obtain ⟨t1, t2, t3, t4⟩ := X.tok hv (high_small (by omega) lt) s1 g s2
   have lt : (conv s.pos - an : Int64).toInt < 15 := lt64.1 lt
@@ -377,9 +378,9 @@ theorem Cx.few (X : Cx d dst src seqs di an i f s) (lt : (conv s.pos - an : Int6
   rw [t4, t1, show (di.toInt + 1).toNat = di.toInt.toNat + 1 by omega]
   exact HcGo.head_small X.S (by rw [bytes_len]; omega) (by omega)
 
-theorem Cx.start (X : Cx d dst src seqs di an i f s) (lt : ¬ (conv s.pos - an : Int64) < 15)
+theorem Cx.start (X : Cx np d dst src seqs di an i f s) (lt : ¬ (conv s.pos - an : Int64) < 15)
     (hv : v = UInt8.ofNat (nib (conv s.mLen - 4 : Int64).toInt.toNat)) (s1 : St a d di v) (g : Gt t a di) (s2 : St c a di (t ||| 240)) :
-    ((c.data.size : Int) = dst.data.size ∧ True) ∧ litRun c src (di + 1) an (conv s.pos - an) (conv s.mLen - 4) (conv s.pos - an - 15) ∧
+    ((c.data.size : Int) = dst.data.size ∧ True) ∧ litRun dst np f c src (di + 1) an (conv s.pos - an) (conv s.mLen - 4) (conv s.pos - an - 15) ∧
       (false = true → ¬ (255 : Int64) ≤ conv s.pos - an - 15) := by
   have L := X.L; have M := X.M; have l1 := X.l1; have l2 := X.l2; have l3 := X.l3; have d0 := X.d0; have z := X.z; have a0 := X.a0; have zs := X.zs
   obtain ⟨t1, t2, t3, t4⟩ := X.tok hv (high_big lt) s1 g s2
@@ -416,14 +417,14 @@ theorem more {R : List (BitVec 8) → Int → Int → Prop}
   rw [e1, one r1 (by omega), bytes_set st.2.1 st.2.2]
   exact S r (by rw [bytes_len]; exact r2) h
 theorem lstep {L M : Int64} (zd : (dst.data.size : Int) < 281474976710656) (E : Rest.EvalsTo (e, q, l) mb) (z : (e.data.size : Int) = dst.data.size)
-    (r : litRun e src q an L M l) (h : 255 ≤ l) (st : St c e q 255) : Kept dst c q l mb (litRun c src (q + 1) an L M (l - 255)) :=
-  more (R := fun d di l => HcGo.LitRun d (bytes src) di an.toInt L.toInt M.toInt l) HcGo.lit_step zd E z r h st
+    (r : litRun dst np f e src q an L M l) (h : 255 ≤ l) (st : St c e q 255) : Kept dst c q l mb (litRun dst np f c src (q + 1) an L M (l - 255)) :=
+  more (R := fun d di l => HcGo.LitRun d ((bytes dst).take np.toInt.toNat) (bytes src) f.toInt.toNat di an.toInt L.toInt M.toInt l) HcGo.lit_step zd E z r h st
 theorem mstep (zd : (dst.data.size : Int) < 281474976710656) (E : Rest.EvalsTo (e, q, l) mb) (z : (e.data.size : Int) = dst.data.size)
-    (r : matchRun e src s q l) (h : 255 ≤ l) (st : St c e q 255) : Kept dst c q l mb (matchRun c src s (q + 1) (l - 255)) :=
-  more (R := fun d di l => HcGo.MatchRun d (bytes src) (triple s) di l) HcGo.match_step zd E z r h st
+    (r : matchRun dst np f e src s q l) (h : 255 ≤ l) (st : St c e q 255) : Kept dst c q l mb (matchRun dst np f c src s (q + 1) (l - 255)) :=
+  more (R := fun d di l => HcGo.MatchRun d ((bytes dst).take np.toInt.toNat) (bytes src) f.toInt.toNat (triple s) di l) HcGo.match_step zd E z r h st
 
-theorem Cx.fin (X : Cx d dst src seqs di an i f s) (z : (e.data.size : Int) = dst.data.size)
-    (R : litRun e src q an (conv s.pos - an) (conv s.mLen - 4) l) (h : ¬ (255 : Int64) ≤ l) (st : St c e q (conv l)) : Hd c dst src (q + 1) an s := by
+theorem Cx.fin (X : Cx np d dst src seqs di an i f s) (z : (e.data.size : Int) = dst.data.size)
+    (R : litRun dst np f e src q an (conv s.pos - an) (conv s.mLen - 4) l) (h : ¬ (255 : Int64) ≤ l) (st : St c e q (conv l)) : Hd np f c dst src (q + 1) an s := by
   have h : ¬ 255 ≤ l.toInt := fun x => h (le64.2 x)
   have ⟨r1, r2⟩ := st.1
   have z' := st.2.1; have zd := X.zd
@@ -434,7 +435,7 @@ theorem Cx.fin (X : Cx d dst src seqs di an i f s) (z : (e.data.size : Int) = ds
   rw [e2, bytes_set st.2.1 st.2.2, byte_small l0 (by omega), show (q.toInt + 1).toNat = q.toInt.toNat + 1 by omega]
   exact R
 
-theorem Cx.args (X : Cx d dst src seqs di an i f s) (H : Hd c dst src q an s) :
+theorem Cx.args (X : Cx np d dst src seqs di an i f s) (H : Hd np f c dst src q an s) :
     0 ≤ q.toInt ∧ q.toInt ≤ c.data.size ∧ 0 ≤ an.toInt ∧ 0 ≤ (conv s.pos - an : Int64).toInt ∧
       an.toInt + (conv s.pos - an : Int64).toInt ≤ src.data.size ∧ (src.data.size : Int) < 281474976710656 ∧ (c.data.size : Int) < 281474976710656 := by
   have L := X.L; have l1 := X.l1; have l2 := X.l2; have l3 := X.l3; have zd := X.zd
@@ -442,7 +443,7 @@ theorem Cx.args (X : Cx d dst src seqs di an i f s) (H : Hd c dst src q an s) :
   exact ⟨h1, h2, X.a0, by omega, by omega, X.zs, by omega⟩
 
 /-- The bounds of the slices in `copy(dst[di-2-lLen:di-2], src[anchor:anchor+lLen])`, once the byte after the first was written. -/
-theorem Cx.cut (X : Cx d dst src seqs di an i f s) (H : Hd c dst src q an s) (b1 : St o1 c (q + (conv s.pos - an + 2) - 2) v) (z : o2.data.size = o1.data.size) :
+theorem Cx.cut (X : Cx np d dst src seqs di an i f s) (H : Hd np f c dst src q an s) (b1 : St o1 c (q + (conv s.pos - an + 2) - 2) v) (z : o2.data.size = o1.data.size) :
     (0 ≤ (q + (conv s.pos - an + 2) - 2 - (conv s.pos - an) : Int64).toInt ∧
       (q + (conv s.pos - an + 2) - 2 - (conv s.pos - an) : Int64).toInt ≤ (q + (conv s.pos - an + 2) - 2 : Int64).toInt ∧
       (q + (conv s.pos - an + 2) - 2 : Int64).toInt ≤ o2.data.size) ∧
@@ -453,7 +454,7 @@ theorem Cx.cut (X : Cx d dst src seqs di an i f s) (H : Hd c dst src q an s) (b1
   have b := b1.1; have b' := b1.2.1
   exact ⟨⟨by omega, by omega, by omega⟩, by omega, by omega⟩
 /-- What the copy did. -/
-theorem Cx.lit {part tail r : Slice UInt8} (X : Cx d dst src seqs di an i f s) (H : Hd c dst src q an s)
+theorem Cx.lit {part tail r : Slice UInt8} (X : Cx np d dst src seqs di an i f s) (H : Hd np f c dst src q an s)
     (p : (part.data.size : Int) = (q + (conv s.pos - an + 2) - 2 : Int64).toInt - (q + (conv s.pos - an + 2) - 2 - (conv s.pos - an) : Int64).toInt ∧
       ∀ k : Nat, k < part.data.size → part.data[k]! = o2.data[(q + (conv s.pos - an + 2) - 2 - (conv s.pos - an) : Int64).toInt.toNat + k]!)
     (t : (tail.data.size : Int) = (an + (conv s.pos - an) : Int64).toInt - an.toInt ∧ ∀ k : Nat, k < tail.data.size → tail.data[k]! = src.data[an.toInt.toNat + k]!)
@@ -464,24 +465,24 @@ theorem Cx.lit {part tail r : Slice UInt8} (X : Cx d dst src seqs di an i f s) (
   obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := X.args H
   have ⟨_, e3, _, e5⟩ := places h1 h4 (by omega) (by omega)
   exact copied_of h1 h3 h4 (add64 (by omega) (by omega)) e5 (by omega) p.1 t.1 t.2 p.2 rv a'.2 a'.1
-theorem Cx.off (X : Cx d dst src seqs di an i f s) (H : Hd c dst src q an s) (b1 : St o1 c (q + (conv s.pos - an + 2) - 2) (conv s.offset))
+theorem Cx.off (X : Cx np d dst src seqs di an i f s) (H : Hd np f c dst src q an s) (b1 : St o1 c (q + (conv s.pos - an + 2) - 2) (conv s.offset))
     (b2 : St o2 o1 (q + (conv s.pos - an + 2) - 1) (conv (s.offset >>> 8))) (C : copied a o2 src q an (conv s.pos - an)) :
-    HcGo.Pre ((bytes a).take (q + (conv s.pos - an + 2)).toInt.toNat) (bytes src) (HcGo.M (triple s)) ∧
+    HcGo.Pre ((bytes a).take (q + (conv s.pos - an + 2)).toInt.toNat) ((bytes dst).take np.toInt.toNat) (bytes src) f.toInt.toNat (HcGo.M (triple s)) ∧
       0 ≤ (q + (conv s.pos - an + 2)).toInt ∧ (q + (conv s.pos - an + 2)).toInt ≤ a.data.size ∧ (a.data.size : Int) = dst.data.size := by
   have h := H.1.2.2
   have ⟨p1, p2, p3, p4⟩ := pre_of X.zs (X.args H).2.2.2.2.2.2 X.a0 X.p X.le X.o H.1.1 H.2 b1 b2 C
   exact ⟨p1, p2, p3, by omega⟩
 
-theorem Cx.small (X : Cx d dst src seqs di an i f s) (E : Ev seqs d di an i mb) (h : ¬ (15 : Int64) ≤ conv s.mLen - 4)
-    (F : HcGo.Pre ((bytes o2).take q.toInt.toNat) (bytes src) (HcGo.M (triple s)) ∧ 0 ≤ q.toInt ∧ q.toInt ≤ o2.data.size ∧ (o2.data.size : Int) = dst.data.size) :
-    Nx o2 dst src seqs q i f s mb := by
+theorem Cx.small (X : Cx np d dst src seqs di an i f s) (E : Ev seqs d di an i mb) (h : ¬ (15 : Int64) ≤ conv s.mLen - 4)
+    (F : HcGo.Pre ((bytes o2).take q.toInt.toNat) ((bytes dst).take np.toInt.toNat) (bytes src) f.toInt.toNat (HcGo.M (triple s)) ∧ 0 ≤ q.toInt ∧ q.toInt ≤ o2.data.size ∧ (o2.data.size : Int) = dst.data.size) :
+    Nx np o2 dst src seqs q i f s mb := by
   have h : ¬ 15 ≤ (conv s.mLen - 4 : Int64).toInt := fun x => h (le64.2 x)
   have M := X.M
   exact turn X.T X.p X.le X.o X.hi X.e E F.2.2.2 F.2.1 F.2.2.1 (HcGo.match_small F.1 (by show s.mLen.toInt.toNat < 19; omega))
 
-theorem Cx.mstart (X : Cx d dst src seqs di an i f s) (h : (15 : Int64) ≤ conv s.mLen - 4)
-    (F : HcGo.Pre ((bytes o2).take q.toInt.toNat) (bytes src) (HcGo.M (triple s)) ∧ 0 ≤ q.toInt ∧ q.toInt ≤ o2.data.size ∧ (o2.data.size : Int) = dst.data.size) :
-    ((o2.data.size : Int) = dst.data.size ∧ True) ∧ matchRun o2 src s q (conv s.mLen - 4 - 15) ∧ (false = true → ¬ (255 : Int64) ≤ conv s.mLen - 4 - 15) := by
+theorem Cx.mstart (X : Cx np d dst src seqs di an i f s) (h : (15 : Int64) ≤ conv s.mLen - 4)
+    (F : HcGo.Pre ((bytes o2).take q.toInt.toNat) ((bytes dst).take np.toInt.toNat) (bytes src) f.toInt.toNat (HcGo.M (triple s)) ∧ 0 ≤ q.toInt ∧ q.toInt ≤ o2.data.size ∧ (o2.data.size : Int) = dst.data.size) :
+    ((o2.data.size : Int) = dst.data.size ∧ True) ∧ matchRun dst np f o2 src s q (conv s.mLen - 4 - 15) ∧ (false = true → ¬ (255 : Int64) ≤ conv s.mLen - 4 - 15) := by
   have h : 15 ≤ (conv s.mLen - 4 : Int64).toInt := le64.1 h
   have M := X.M; have zs := X.zs; have l3 := X.l3
   have B := s.mLen.toInt_lt
@@ -490,12 +491,12 @@ theorem Cx.mstart (X : Cx d dst src seqs di an i f s) (h : (15 : Int64) ≤ conv
   refine ⟨⟨F.2.2.2, trivial⟩, ?_, nofun⟩
   have R := HcGo.match_start (m := triple s) F.1 (by have := F.2.2.1; rw [bytes_len]; omega) (by show 19 ≤ s.mLen.toInt; omega)
   rw [show ((q.toInt.toNat : Nat) : Int) = q.toInt by have := F.2.1; omega] at R
-  show HcGo.MatchRun _ _ _ _ _
+  show HcGo.MatchRun _ _ _ _ _ _ _
   rw [e5]
   exact R
 
-theorem Cx.mend (X : Cx d dst src seqs di an i f s) (E : Ev seqs d di an i mb) (z : (e.data.size : Int) = dst.data.size)
-    (R : matchRun e src s q l) (h : ¬ (255 : Int64) ≤ l) (st : St c e q (conv l)) : Nx c dst src seqs (q + 1) i f s mb := by
+theorem Cx.mend (X : Cx np d dst src seqs di an i f s) (E : Ev seqs d di an i mb) (z : (e.data.size : Int) = dst.data.size)
+    (R : matchRun dst np f e src s q l) (h : ¬ (255 : Int64) ≤ l) (st : St c e q (conv l)) : Nx np c dst src seqs (q + 1) i f s mb := by
   have h : ¬ 255 ≤ l.toInt := fun x => h (le64.2 x)
   have ⟨r1, r2⟩ := st.1
   have z' := st.2.1; have zd := X.zd
@@ -507,33 +508,34 @@ theorem Cx.mend (X : Cx d dst src seqs di an i f s) (E : Ev seqs d di an i mb) (
   exact R
 
 /-! ### An index that is out of range: `dst` is too short -/
+theorem tight_of {d dst src : Slice UInt8} {np f : Int64} (h : HcGo.Tight (bytes d) (bytes src) ((bytes dst).take np.toInt.toNat).length f.toInt.toNat)
+    (z : (d.data.size : Int) = dst.data.size) : tight dst src np f := by
+  simp only [HcGo.Tight, bytes_len, List.length_take] at h
+  show 255 * (bytes dst).length ≤ 255 * np.toInt.toNat + 256 * ((bytes src).length - f.toInt.toNat) + 3571
+  rw [bytes_len, bytes_len]; omega
 theorem St.no {P : Prop} (h : St a d q v) (c : ¬ (0 ≤ q.toInt ∧ q.toInt < a.data.size)) : P := absurd h.1 (h.2.1 ▸ c)
-theorem Cx.no_token (X : Cx d dst src seqs di an i f s) (c : ¬ (0 ≤ di.toInt ∧ di.toInt < d.data.size)) : short dst src := by
-  have := X.d0; have z := X.z
-  have h := HcGo.Done.short X.T.1.1 (by rw [bytes_len]; omega)
-  rw [bytes_len, bytes_len] at h; show dst.data.size < _; omega
-theorem Cx.no_lit (X : Cx d dst src seqs di an i f s) (z : (e.data.size : Int) = dst.data.size) (R : litRun e src q an (conv s.pos - an) (conv s.mLen - 4) l)
-    (c : ¬ (0 ≤ q.toInt ∧ q.toInt < e.data.size)) : short dst src := by
+theorem Cx.no_token (X : Cx np d dst src seqs di an i f s) (c : ¬ (0 ≤ di.toInt ∧ di.toInt < d.data.size)) : tight dst src np f := by
+  have := X.d0; have := X.l1; have := X.l2; have := X.l3
+  exact tight_of (HcGo.Done.short X.T.1.1 (by rw [bytes_len]; omega) (by rw [bytes_len]; omega)) X.z
+theorem Cx.no_lit (X : Cx np d dst src seqs di an i f s) (z : (e.data.size : Int) = dst.data.size) (R : litRun dst np f e src q an (conv s.pos - an) (conv s.mLen - 4) l)
+    (c : ¬ (0 ≤ q.toInt ∧ q.toInt < e.data.size)) : tight dst src np f := by
   have := R.1; have L := X.L; have := X.l2; have := X.l3
-  have h := HcGo.LitRun.short R (by rw [bytes_len]; omega) (by rw [bytes_len]; omega)
-  rw [bytes_len, bytes_len] at h; show dst.data.size < _; omega
-theorem Cx.no_off (X : Cx d dst src seqs di an i f s) (H : Hd c dst src q an s) (z : r.data.size = c.data.size)
+  exact tight_of (HcGo.LitRun.short R (by rw [bytes_len]; omega) (by rw [bytes_len]; omega)) z
+theorem Cx.no_off (X : Cx np d dst src seqs di an i f s) (H : Hd np f c dst src q an s) (z : r.data.size = c.data.size)
     (h : ¬ (0 ≤ (q + (conv s.pos - an + 2) - 2 : Int64).toInt ∧ (q + (conv s.pos - an + 2) - 2 : Int64).toInt < r.data.size) ∨
-      ¬ (0 ≤ (q + (conv s.pos - an + 2) - 1 : Int64).toInt ∧ (q + (conv s.pos - an + 2) - 1 : Int64).toInt < r.data.size)) : short dst src := by
+      ¬ (0 ≤ (q + (conv s.pos - an + 2) - 1 : Int64).toInt ∧ (q + (conv s.pos - an + 2) - 1 : Int64).toInt < r.data.size)) : tight dst src np f := by
   obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := X.args H
   have L := X.L; have l3 := X.l3; have O := X.o.start; have z' := H.1.2.2
   have O : s.pos.toInt.toNat + 12 ≤ (bytes src).length := O
   rw [bytes_len] at O
   have ⟨_, e3, e4, _⟩ := places h1 h4 (by omega) (by omega)
   rw [e3, e4] at h
-  have h := HcGo.Head.short H.2 (by rw [bytes_len]; omega) (by rw [bytes_len]; omega)
-  rw [bytes_len, bytes_len] at h; show dst.data.size < _; omega
-theorem Cx.no_match (_X : Cx d dst src seqs di an i f s) (z : (e.data.size : Int) = dst.data.size) (R : matchRun e src s q l)
-    (c : ¬ (0 ≤ q.toInt ∧ q.toInt < e.data.size)) : short dst src := by
+  exact tight_of (HcGo.Head.short H.2 (by rw [bytes_len]; omega) (by rw [bytes_len]; omega)) H.1.2.2
+theorem Cx.no_match (_X : Cx np d dst src seqs di an i f s) (z : (e.data.size : Int) = dst.data.size) (R : matchRun dst np f e src s q l)
+    (c : ¬ (0 ≤ q.toInt ∧ q.toInt < e.data.size)) : tight dst src np f := by
   have := R.1
-  have h := HcGo.MatchRun.short R (by rw [bytes_len]; omega)
-  rw [bytes_len, bytes_len] at h; show dst.data.size < _; omega
-theorem Cx.lo {d dst src : Slice UInt8} {seqs : Slice hcSeq} {di an i f : Int64} {s : hcSeq} (X : Cx d dst src seqs di an i f s)
+  exact tight_of (HcGo.MatchRun.short R (by rw [bytes_len]; omega)) z
+theorem Cx.lo {d dst src : Slice UInt8} {seqs : Slice hcSeq} {np di an i f : Int64} {s : hcSeq} (X : Cx np d dst src seqs di an i f s)
     (h : (conv s.mLen - 4 : Int64) < 15) : (conv (conv s.mLen - 4 : Int64) : UInt8) = UInt8.ofNat (Fmt.nib (conv s.mLen - 4 : Int64).toInt.toNat) :=
   low_small (by have := X.M; have := X.l2; omega) h
 theorem no15 {x : Int64} (h : x < 15) (h' : 15 ≤ x) : False := by
@@ -541,7 +543,7 @@ theorem no15 {x : Int64} (h : x < 15) (h' : 15 ≤ x) : False := by
 theorem is15 {x : Int64} (h : ¬ x < 15) : 15 ≤ x := by
   have := mt lt64.2 h; have c : (15 : Int64).toInt = 15 := rfl; exact le64.2 (by omega)
 
-theorem all_done {d src : Slice UInt8} {seqs : Slice hcSeq} {di an i f : Int64} (T : todo d src seqs di an (Int64.ofInt i.toInt) f) (h : i.toInt ≤ seqs.len.toInt) (h' : ¬ i < seqs.len) :
+theorem all_done {dst d src : Slice UInt8} {seqs : Slice hcSeq} {np di an i f : Int64} (T : todo dst np d src seqs di an (Int64.ofInt i.toInt) f) (h : i.toInt ≤ seqs.len.toInt) (h' : ¬ i < seqs.len) :
     ends seqs f an := by
   have n1 : seqs.len.toInt = seqs.data.size := Slice.toInt_len seqs
   have n2 : ¬ i.toInt < seqs.len.toInt := mt lt64.2 h'
@@ -553,19 +555,19 @@ theorem all_done {d src : Slice UInt8} {seqs : Slice hcSeq} {di an i f : Int64} 
   exact T
 theorem encodeHC.correct : encodeHC.spec := by
   intro dst src di anchor seqs
-  have get_dst := fun (a : Slice UInt8) i => get_may a i (short dst src)
-  have set_dst := fun (a : Slice UInt8) i v => set_may a i v (short dst src)
-  have get_seq := fun i => get_may seqs i (short dst src)
+  have get_dst := fun (a : Slice UInt8) i => get_may a i (tight dst src di anchor)
+  have set_dst := fun (a : Slice UInt8) i v => set_may a i v (tight dst src di anchor)
+  have get_seq := fun i => get_may seqs i (tight dst src di anchor)
   vcgen [encodeHC, -Slice.get_spec, -Slice.set_spec, get_dst, set_dst, get_seq]
   all_goals clear get_dst set_dst get_seq
   all_goals (try dsimp only at *)
   all_goals (try simp only [Lean.Order.meet_prop_eq_and] at *)
   all_goals (try simp only [same] at *)
-  all_goals (try have X := ctx ⟪(_ ∧ _) ∧ todo _ _ _ _ _ _ _⟫ ⟨⟪0 ≤ Int64.toInt _ ∧ _ < ((Slice.data (α := hcSeq) _).size : Int)⟫, rfl⟩ ⟪Ev _ _ _ _ _ _ ∧ _⟫)
+  all_goals (try have X := ctx ⟪(_ ∧ _) ∧ todo _ _ _ _ _ _ _ _ _⟫ ⟨⟪0 ≤ Int64.toInt _ ∧ _ < ((Slice.data (α := hcSeq) _).size : Int)⟫, rfl⟩ ⟪Ev _ _ _ _ _ _ ∧ _⟫)
   all_goals (try (exfalso; exact no15 ⟪conv (hcSeq.mLen _) - 4 < (15 : Int64)⟫ ⟪(15 : Int64) ≤ conv (hcSeq.mLen _) - 4⟫))
   all_goals (try (exfalso; exact ⟪¬ (15 : Int64) ≤ conv (hcSeq.mLen _) - 4⟫ (is15 ⟪¬ conv (hcSeq.mLen _) - 4 < (15 : Int64)⟫)))
   all_goals (try first
-    | have J := ⟪(_ ∧ True) ∧ litRun _ _ _ _ _ _ _ ∧ (True → _)⟫; have H := X.fin J.1.1 J.2.1 (J.2.2 trivial) ⟪_⟫
+    | have J := ⟪(_ ∧ True) ∧ litRun _ _ _ _ _ _ _ _ _ _ ∧ (True → _)⟫; have H := X.fin J.1.1 J.2.1 (J.2.2 trivial) ⟪_⟫
     | have H := X.few ⟪_⟫ (X.lo ⟪_⟫) ⟪_⟫ ⟨⟪_⟫, rfl⟩ ⟪_⟫
     | have H := X.few ⟪_⟫ (low_big ⟪_⟫) ⟪_⟫ ⟨⟪_⟫, rfl⟩ ⟪_⟫)
   all_goals (try have A := X.args H)
@@ -575,13 +577,13 @@ theorem encodeHC.correct : encodeHC.spec := by
   all_goals (try have C := X.lit H ⟪_⟫ ⟪_⟫ (⟪_ ∧ _ ∧ ∀ _ : Nat, _ → _⟫).2.2 ⟪_⟫)
   all_goals (try have F := X.off H B1 B2 C)
   all_goals (try first
-    | have K := ⟪(_ ∧ True) ∧ matchRun _ _ _ _ _ ∧ (True → _)⟫; have G := X.mend ⟪Ev _ _ _ _ _ _ ∧ _⟫.1 K.1.1 K.2.1 (K.2.2 trivial) ⟪_⟫
-    | have K := ⟪_ ∧ (_ ∧ True) ∧ matchRun _ _ _ _ _ ∧ _⟫; have G := mstep X.zd K.1 K.2.1.1 K.2.2.1 ⟪_⟫ ⟪_⟫
-    | have K := ⟪_ ∧ (_ ∧ True) ∧ matchRun _ _ _ _ _ ∧ _⟫
+    | have K := ⟪(_ ∧ True) ∧ matchRun _ _ _ _ _ _ _ _ ∧ (True → _)⟫; have G := X.mend ⟪Ev _ _ _ _ _ _ ∧ _⟫.1 K.1.1 K.2.1 (K.2.2 trivial) ⟪_⟫
+    | have K := ⟪_ ∧ (_ ∧ True) ∧ matchRun _ _ _ _ _ _ _ _ ∧ _⟫; have G := mstep X.zd K.1 K.2.1.1 K.2.2.1 ⟪_⟫ ⟪_⟫
+    | have K := ⟪_ ∧ (_ ∧ True) ∧ matchRun _ _ _ _ _ _ _ _ ∧ _⟫
     | have G := X.small ⟪Ev _ _ _ _ _ _ ∧ _⟫.1 ⟪_⟫ F
     | have G := X.mstart ⟪_⟫ F
-    | have K := ⟪_ ∧ (_ ∧ True) ∧ litRun _ _ _ _ _ _ _ ∧ _⟫; have G := lstep X.zd K.1 K.2.1.1 K.2.2.1 ⟪_⟫ ⟪_⟫
-    | have K := ⟪_ ∧ (_ ∧ True) ∧ litRun _ _ _ _ _ _ _ ∧ _⟫
+    | have K := ⟪_ ∧ (_ ∧ True) ∧ litRun _ _ _ _ _ _ _ _ _ _ ∧ _⟫; have G := lstep X.zd K.1 K.2.1.1 K.2.2.1 ⟪_⟫ ⟪_⟫
+    | have K := ⟪_ ∧ (_ ∧ True) ∧ litRun _ _ _ _ _ _ _ _ _ _ ∧ _⟫
     | have G := X.start ⟪_⟫ (X.lo ⟪_⟫) ⟪_⟫ ⟨⟪_⟫, rfl⟩ ⟪_⟫
     | have G := X.start ⟪_⟫ (low_big ⟪_⟫) ⟪_⟫ ⟨⟪_⟫, rfl⟩ ⟪_⟫)
   all_goals (try with_reducible first
@@ -595,10 +597,10 @@ theorem encodeHC.correct : encodeHC.spec := by
   all_goals (try with_reducible first
     | exact St.no ⟪St _ _ _ _⟫ c
     | exact X.no_token c
-    | (have K := ⟪_ ∧ (_ ∧ True) ∧ litRun _ _ _ _ _ _ _ ∧ _⟫; exact X.no_lit K.2.1.1 K.2.2.1 c)
-    | (have K := ⟪(_ ∧ True) ∧ litRun _ _ _ _ _ _ _ ∧ (True → _)⟫; exact X.no_lit K.1.1 K.2.1 c)
-    | (have K := ⟪_ ∧ (_ ∧ True) ∧ matchRun _ _ _ _ _ ∧ _⟫; exact X.no_match K.2.1.1 K.2.2.1 c)
-    | (have K := ⟪(_ ∧ True) ∧ matchRun _ _ _ _ _ ∧ (True → _)⟫; exact X.no_match K.1.1 K.2.1 c)
+    | (have K := ⟪_ ∧ (_ ∧ True) ∧ litRun _ _ _ _ _ _ _ _ _ _ ∧ _⟫; exact X.no_lit K.2.1.1 K.2.2.1 c)
+    | (have K := ⟪(_ ∧ True) ∧ litRun _ _ _ _ _ _ _ _ _ _ ∧ (True → _)⟫; exact X.no_lit K.1.1 K.2.1 c)
+    | (have K := ⟪_ ∧ (_ ∧ True) ∧ matchRun _ _ _ _ _ _ _ _ ∧ _⟫; exact X.no_match K.2.1.1 K.2.2.1 c)
+    | (have K := ⟪(_ ∧ True) ∧ matchRun _ _ _ _ _ _ _ _ ∧ (True → _)⟫; exact X.no_match K.1.1 K.2.1 c)
     | exact X.no_off H rfl (.inl c)
     | exact X.no_off H B1.2.1 (.inr c)
     | (have I := ⟪Ev _ _ _ _ _ _ ∧ _⟫; have I1 := I.2.1.1; have I2 := I.2.2.1; have I3 := lt64.1 ⟪(_ : Int64) < _⟫; exfalso; omega))
@@ -610,6 +612,6 @@ theorem encodeHC.correct : encodeHC.spec := by
        have T := I.2.2.2.1 _ rfl
        first | exact I.2.2.1.1 | exact T.1.1 | exact all_done T I.1.2 (I.2.2.2.2 trivial))
     | exact N.symm | decide | (show (0 : Int) ≤ Int64.toInt seqs.len; omega)
-    | (subst_vars; exact (⟪(_ ∧ _) ∧ todo _ _ _ _ _ 0 _⟫).2)
+    | (subst_vars; exact (⟪(_ ∧ _) ∧ todo _ _ _ _ _ _ _ 0 _⟫).2)
 go_spec encodeHC.correct
 end internal.lz4block

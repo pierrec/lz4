@@ -47,7 +47,14 @@ dictionary, `Fmt.Block.unique`, and that `Block.decode` gives the one reading if
 uncompressed blocks, end mark, checksums, content size, dictionary ID, and skippable and legacy frames. A linked block is proved only as a
 block whose dictionary is the output before it. That `Reader` passes the right output is not proved.
 
-Also not covered: dictionaries in the compressors, the pure-Go codec that other systems and build tags use, `CompressorCCompat` and
+**Compressing with a dictionary is proved only for HC's main loop**, `compressBlockHC`. The block that it writes decodes to `src`, given the
+dictionary, if the tables that it starts from have only positions in the dictionary. A block made with the end of a dictionary also decodes
+with all of it, `Enc.Valid.longer`, as `CompressBlockWithDict` needs, which uses only the last 64 KiB. Nothing is proved about
+`CompressBlockWithDict` itself, about `initDict`, which makes those tables, or about the loop that `Fast` has for dictionaries. With a bug
+there, a block could decode to the wrong data, or not at all, and HC's assembly could read outside `src`. `check/Statements.lean` does not
+list what is proved of `compressBlockHC`, because what it asks of the tables is not in the files to trust below.
+
+Also not covered: the pure-Go codec that other systems and build tags use, `CompressorCCompat` and
 `CompressorCCompatHC`, the package's functions around these, xxHash, the 32-bit arm decoder, the time that anything takes, Go's assembler
 for other versions of Go than the one that `check.py` ran with, and faults in Lean or in the processor.
 

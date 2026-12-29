@@ -97,7 +97,7 @@ theorem next_post (h : sound (some t) src start) (h6 : (src.data.size : Int) ≤
   obtain ⟨g1, g2, g3, ⟨S, g4⟩, gh, g5, g6, z, g7, g8⟩ := F
   dsimp only at g1 g2 g3 g4 g5 g6 g7 g8
   rw [tabs_ok s2 s3] at g4
-  have gh := (tabs_hashed s2).1 (gh ((tabs_hashed a).2 H))
+  have gh := fun k => (tabs_hashed s2).1 (gh ((tabs_hashed a).2 (H k)))
   have e1 : (searched + 1).toInt = searched.toInt + 1 := add64 (b := 1) (by show _ ≤ searched.toInt + 1; omega) (by show searched.toInt + 1 < _; omega)
   have e2 : (size / 12).toInt = k := by rw [div12 (by omega), e]; omega
   have M : (hcVars src t.hashTable t.chainTable seqs).seqs.length = seqs.data.size := by simp [HcGo.vars]
@@ -144,6 +144,7 @@ theorem hcTables.next.correct : hcTables.next.spec := by
     | assumption
     | (show same _ _; exact rfl)
     | (show (0 : Int) ≤ 0; exact Int.le_refl 0)
+    | (show keepsStart _ _; exact rfl)
     | (show (0 : Int) < _; omega)
     | exact Option.some_ne_none _
     | exact (⟪sound _ _ _⟫).1

@@ -86,3 +86,42 @@ theorem hcNext32.contract (h : hcNext32.IsAsm) : hcNext32.spec := by
   | arm64_32 n => exact n _ ((Lz4.ARM64.HC.hcNext32_vg _ _ _ _ _ _ _ _ _ _ _ _ _ (ok.pre at_.hat)).mono fun _ => Lz4.Hc.vars_next at_.hat ok (by simp [Call.Frame]))
 
 end internal.lz4block
+
+namespace internal.xxh32
+open Lz4.XXH32 (lanesAt)
+open Fmt.XXH32 (lanesOf)
+/-- `v` in memory, as an array of numbers and as lanes. -/
+theorem lanes_nums {m : VG.Mem} {a : Addr} {v : Slice UInt32} (h : Lz4.nums 4 m a 4 = Bridge.nums32 v) : v.data.size = 4 ∧ lanesAt m a = lanesOf (v.data.toList.map (·.toBitVec)) := by
+  have z : v.data.size = 4 := by simpa [Lz4.nums, Bridge.nums32] using (congrArg List.length h).symm
+  have at_ (i : Nat) (hi : i < 4) : m.readW (a + BitVec.ofNat 64 (4 * i)) 32 = (v.data.toList.map (·.toBitVec)).getD i 0 := by
+    have := congrArg (·[i]?) h
+    simp only [Lz4.nums, Bridge.nums32, List.getElem?_map, List.getElem?_range hi, Option.map_some, List.getElem?_eq_getElem (show i < v.data.toList.length by simpa [z] using hi),
+      Option.some.injEq] at this
+    apply BitVec.eq_of_toNat_eq
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem (show i < v.data.toList.length by simpa [z] using hi), Option.map_some, Option.getD_some]
+    refine Eq.trans ?_ this
+    simp [VG.Mem.readW]
+  refine ⟨z, ?_⟩
+  have h0 := at_ 0 (by omega)
+  simp only [Nat.mul_zero, BitVec.add_zero] at h0
+  unfold lanesAt lanesOf; rw [h0, ← at_ 1 (by omega), ← at_ 2 (by omega), ← at_ 3 (by omega)]; rfl
+/-- What a call may not write is as it was. -/
+theorem kept {c t : Call} {r a : VG.Addr} {n : Nat} (k : c.Keeps 0 t) (w : c.wr = [⟨a, 16⟩]) (d : VG.Region.Disjoint ⟨r, n⟩ ⟨a, 16⟩) (l : n < 2 ^ 64) :
+    bytes t.mem r n = bytes c.mem r n := by
+  refine List.map_congr_left fun i hi => k.mem _ ?_ (by unfold Call.Below; omega)
+  have hi := List.mem_range.1 hi
+  rw [w]; intro q hq; rw [List.mem_singleton.1 hq]
+  exact d _ (by show (r + BitVec.ofNat 64 i - r).toNat + 1 ≤ n; bv_omega)
+theorem update.contract (h : update.IsAsm) : update.spec := by
+  refine fun v buf input => internal.lz4block.io_triple fun ⟨⟨hn, z, zb⟩, r⟩ w => ?_
+  obtain ⟨v, rfl⟩ := Option.ne_none_iff_exists'.1 hn
+  have r : input.data.size < 281474976710656 := Int.ofNat_lt.1 r
+  obtain ⟨c, t, a, b, p, at_, ran, d1, d2, e1, e2, e3, v', f, e⟩ := h v buf input w z zb r
+  have D : Lz4.XXH32.Update.Done c t a b p input.data.size := by
+    cases ran with
+    | amd64 n => exact n _ (Lz4.AMD64.XXH32.update_vg _ _ _ _ _ at_)
+    | arm64 n => exact n _ (Lz4.ARM64.XXH32.update_vg _ _ _ _ _ at_)
+  refine ⟨_, e (kept D.keeps at_.wr d1 (by unfold Lz4.XXH32.bufLen; split <;> omega)) (kept D.keeps at_.wr d2 (by omega)), Option.some_ne_none _, (lanes_nums f).1, ?_⟩
+  have := D.ret
+  rw [(lanes_nums e1).2, (lanes_nums f).2, e2, e3] at this; exact this
+end internal.xxh32

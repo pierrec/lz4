@@ -2,8 +2,8 @@
 """Checks that the assembly of lz4's block codec and checksum is what the proofs in this directory are about, and that the proofs hold.
 
   0. Fetches Verified Garbage's instruction models and go2lean, at the commits that REPOS names, into .lake.
-  1. Writes the listings of the block codec, the files Code.lean, from ../internal/lz4block/*.s, and has go2lean write a model in Lean of the
-     Go code there into .lake/model. Git keeps neither. Every amd64 and arm64 system builds the Go files that go2lean reads.
+  1. Writes the listings of the block codec, the files Code.lean, from ../internal/lz4block/*.s, and has go2lean write models in Lean of the
+     Go code there and in ../internal/xxh32 into .lake/model. Git keeps neither. Every amd64 and arm64 system builds the Go files that go2lean reads.
   2. The proofs cover every assembly function in the module, for any system or build tag, but for those in OTHERS.
   3. Lean accepts every proof, and so does leanchecker, which gives each one to Lean's kernel again. The theorems state what
      Statements.lean says. They use only Lean's three standard axioms, and for the Go code those that its trusted functions keep
@@ -20,7 +20,7 @@ def die(*a): print('FAIL:',*a); sys.exit(1)
 
 # The files that it uses of each repository. Git names a commit by a hash of its files, so this fixes what they say.
 REPOS={'verified-garbage':('https://github.com/pyca/verified-garbage','22a08b42f3c6193fc57487ef86cad3b5109b4d3b',['/lean/VerifiedGarbage/TCB/','/LICENSE*']),
-  'go2lean':('https://github.com/lizthegrey/go2lean','92ce0db1f8388207334ad70b4a353d6fdede921e',['/lean/','/cmd/','/internal/','/std/','/go.*','/.gitignore','/LICENSE*'])}
+  'go2lean':('https://github.com/lizthegrey/go2lean','4072221cf4050af689565bca2cf5b18ed6566043',['/lean/','/cmd/','/internal/','/std/','/go.*','/.gitignore','/LICENSE*'])}
 for name,(url,commit,files) in REPOS.items():
     repo='.lake/'+name
     def git(*a): return subprocess.run(['git','-C',repo,*a],check=True,capture_output=True,text=True).stdout.strip()
@@ -46,8 +46,8 @@ for arch in('amd64','arm64'):
         open(out,'w').write(r.stdout); print('wrote',out,'from',asm)
 print('listings: up to date with the assembly')
 
-# The model of lz4block, and of the package with the errors that it returns.
-MODELS=['internal/lz4block/lz4block_gen.lean','internal/lz4errors/lz4errors_gen.lean']
+# The models of lz4block, of the package with the errors that it returns, and of xxh32.
+MODELS=['internal/lz4block/lz4block_gen.lean','internal/lz4errors/lz4errors_gen.lean','internal/xxh32/xxh32_gen.lean']
 with tempfile.TemporaryDirectory() as T:
     subprocess.run(['go','build','-o',T+'/go2lean','./cmd/go2lean'],cwd='.lake/go2lean',check=True)
     models={}
@@ -55,18 +55,19 @@ with tempfile.TemporaryDirectory() as T:
         # A copy, because go2lean writes its other files into the module.
         shutil.copytree('../internal',f'{T}/{arch}/internal',ignore=lambda d,fs:[f for f in fs if f in('testdata','_gen') or f.endswith('_test.go')])
         shutil.copy('../go.mod',f'{T}/{arch}/go.mod'); open(f'{T}/{arch}/lakefile.toml','w').write('[[lean_lib]]\nroots = [\n]\n')
-        r=subprocess.run([T+'/go2lean','gen','./internal/lz4block'],cwd=f'{T}/{arch}',env=dict(os.environ,GOOS='linux',GOARCH=arch,CGO_ENABLED='0',GOFLAGS='-tags=lean'),capture_output=True,text=True)
+        r=subprocess.run([T+'/go2lean','gen','./internal/lz4block','./internal/xxh32'],cwd=f'{T}/{arch}',env=dict(os.environ,GOOS='linux',GOARCH=arch,CGO_ENABLED='0',GOFLAGS='-tags=lean'),capture_output=True,text=True)
         if r.returncode: die('go2lean:',(r.stdout+r.stderr)[-4000:])
-        models[arch]=[open(f'{T}/{arch}/{m}').read() for m in MODELS]
-    if models['amd64']!=models['arm64']: die('the Go code in internal/lz4block has another model on arm64 than on amd64')
+        # xxh32 declares its assembly in one file for each, which comments name.
+        models[arch]=[open(f'{T}/{arch}/{m}').read().replace(f'(xxh32zero_{arch}.go:','(xxh32zero_ARCH.go:') for m in MODELS]
+    if models['amd64']!=models['arm64']: die('the Go code has another model on arm64 than on amd64')
 for m,s in zip(MODELS,models['amd64']): os.makedirs('.lake/model/'+os.path.dirname(m),exist_ok=True); open('.lake/model/'+m,'w').write(s)
 print('model: up to date with the Go code')
 # go2lean read the files that Linux builds with the tag lean. Without it, every system must build the same, but for the two *_lean.go.
-def files(goos,arch,cgo,*tags): return subprocess.run(['go','list',*tags,'-f','{{.ImportPath}}: {{.GoFiles}} {{.CgoFiles}} {{.SFiles}}',*('./'+os.path.dirname(m) for m in MODELS),'./internal/xxh32'],
+def files(goos,arch,cgo,*tags): return subprocess.run(['go','list',*tags,'-f','{{.ImportPath}}: {{.GoFiles}} {{.CgoFiles}} {{.SFiles}}',*('./'+os.path.dirname(m) for m in MODELS)],
     cwd='..',env=dict(os.environ,GOOS=goos,GOARCH=arch,CGO_ENABLED=cgo,GOFLAGS=''),check=True,capture_output=True,text=True).stdout
 systems=re.findall(r'^(\w+)/(amd64|arm64)$',subprocess.run(['go','tool','dist','list'],check=True,capture_output=True,text=True).stdout,re.M)
 for goos,arch in systems:
-    model,built=files('linux',arch,'0','-tags=lean').replace(' contract_lean.go','').replace(' proof_lean.go',''),files(goos,arch,'1')
+    model,built=re.sub(r' (contract|proof)_lean\.go|\b(contract|proof)_lean\.go ','',files('linux',arch,'0','-tags=lean')),files(goos,arch,'1')
     if model!=built: die(f'the model is not of the files that {goos}/{arch} builds. It is of\n{model}and not of\n{built}')
 print(f'Go files: the model and the listings are of those that all {len(systems)} amd64 and arm64 systems build')
 

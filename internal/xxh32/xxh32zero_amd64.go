@@ -7,5 +7,10 @@ package xxh32
 //go:noescape
 func ChecksumZero(input []byte) uint32
 
+//lean:trusted
+//lean:reads buf
+//lean:reads input
+//lean:requires arrays(v, buf) && len(input) < 1<<48
+//lean:ensures updated(old(v), buf, input, v)
 //go:noescape
 func update(v *[4]uint32, buf *[16]byte, input []byte)

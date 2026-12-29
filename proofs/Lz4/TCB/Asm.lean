@@ -1,12 +1,16 @@
 import Lz4.TCB.Seq
+import Lz4.TCB.Hash
 import Lz4.AMD64.Fast.Theorem
 import Lz4.ARM64.Fast.Theorem
 import Lz4.AMD64.HC.Theorem
 import Lz4.ARM64.HC.Theorem
 import Lz4.AMD64.Decode.Theorem
 import Lz4.ARM64.Decode.Theorem
+import Lz4.AMD64.XXH32.Theorem
+import Lz4.ARM64.XXH32.Theorem
+import internal.xxh32.xxh32_gen
 /-! **Trusted**: that a Go call of an assembly function is a run of its machine code, with Go's values in memory where `Call.lean` says. The
-listings, each `vcode`, are not trusted: check/ compares them with the machine code. -/
+listings, each `vcode` and `XXH32.update`, are not trusted: check/ compares them with the machine code. -/
 open Go2Lean
 open VG (Addr)
 open Lz4 (Call bytes FPre)
@@ -28,6 +32,9 @@ inductive HC.Ran : Nat → Call → Call → Prop
   | arm64_16 {v t} : EndsIn ARM64.cpu ARM64.HC.vcode16 .L_entry v t → Ran 2 (ARM64.call v) (ARM64.call t)
   | amd64_32 {v t} : EndsIn AMD64.cpu AMD64.HC.vcode32 .L_entry v t → Ran 4 (AMD64.call v) (AMD64.call t)
   | arm64_32 {v t} : EndsIn ARM64.cpu ARM64.HC.vcode32 .L_entry v t → Ran 4 (ARM64.call v) (ARM64.call t)
+inductive XXH32.Ran : Call → Call → Prop
+  | amd64 {v t} : EndsIn AMD64.XXH32.cpu AMD64.XXH32.update .L_entry v t → Ran (AMD64.XXH32.call v) (AMD64.XXH32.call t)
+  | arm64 {v t} : EndsIn ARM64.XXH32.cpu ARM64.XXH32.update .L_entry v t → Ran (ARM64.XXH32.call v) (ARM64.XXH32.call t)
 end Lz4
 
 namespace internal.lz4block
@@ -71,3 +78,15 @@ def hcNext32.IsAsm : Prop := ∀ src hash chain seqs start si low sn longest dep
         .ok ((.ofBitVec (u.word 88), .ofBitVec (u.word 96), some hash', some chain', seqs'), w)) ∧
       Lz4.Hc.vars 4 u.mem s h (h + BitVec.ofNat 64 (4 * 65536)) q src.data.size seqs.data.size = HcGo.vars src' (some hash') (some chain') (seqs'.data.toList.map triple)
 end internal.lz4block
+
+namespace internal.xxh32
+/-- `update` is its machine code. `v` is apart from `buf` and `input`. With `//lean:reads`, its result does not say what those two are after the
+call. So this says what the call returns only if they are as they were, which `update.contract` proves. -/
+def update.IsAsm : Prop := ∀ v buf input w, v.data.size = 4 → (∀ b ∈ buf, b.data.size = 16) → input.data.size < 281474976710656 →
+  ∃ c t a b p, Lz4.XXH32.Update.At c a b p input.data.size ∧ Lz4.XXH32.Ran c t ∧
+    VG.Region.Disjoint ⟨b, Lz4.XXH32.bufLen b⟩ ⟨a, 16⟩ ∧ VG.Region.Disjoint ⟨p, input.data.size⟩ ⟨a, 16⟩ ∧
+    Lz4.nums 4 c.mem a 4 = Bridge.nums32 v ∧ bytes c.mem b (Lz4.XXH32.bufLen b) = buf.elim [] Bridge.bytes ∧ bytes c.mem p input.data.size = Bridge.bytes input ∧
+    ∃ v', Lz4.nums 4 t.mem a 4 = Bridge.nums32 v' ∧
+      (bytes t.mem b (Lz4.XXH32.bufLen b) = bytes c.mem b (Lz4.XXH32.bufLen b) → bytes t.mem p input.data.size = bytes c.mem p input.data.size →
+        update (some v) buf input w = .ok (some v', w))
+end internal.xxh32

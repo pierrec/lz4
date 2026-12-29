@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math"
 
 	"github.com/pierrec/lz4/v4/internal/lz4block"
 	"github.com/pierrec/lz4/v4/internal/lz4errors"
@@ -67,12 +68,15 @@ func (r *Reader) Apply(options ...Option) (err error) {
 	return
 }
 
-// Size returns the size of the current frame's uncompressed data, if set in the stream.
+// Size returns the size of the current frame's uncompressed data, if set in the
+// stream, or 0 if it is not or does not fit in an int. It is only what the
+// stream says until all of the frame has been read, so limit it before you
+// allocate that much for data that you do not trust.
 func (r *Reader) Size() int {
 	switch r.state.state {
 	case readState, closedState:
-		if r.frame.Descriptor.Flags.Size() {
-			return int(r.frame.Descriptor.ContentSize)
+		if n := r.frame.Descriptor.ContentSize; r.frame.Descriptor.Flags.Size() && n <= math.MaxInt {
+			return int(n)
 		}
 	}
 	return 0
@@ -112,8 +116,6 @@ func (r *Reader) init() error {
 	}
 	r.reads = data
 	r.idx = 0
-	size := r.frame.BlockSizeIndex()
-	r.data = size.Get()
 	r.cum = 0
 	return nil
 }
@@ -209,16 +211,20 @@ func (r *Reader) read(buf []byte) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	var direct bool
-	dst := r.data[:cap(r.data)]
-	if len(buf) >= len(dst) {
+	size := block.MaxLen(r.frame)
+	direct := len(buf) >= size
+	var dst []byte
+	if direct {
 		// Decompress directly into buf.
-		// trim r.data as it is not needed now
-		r.data = r.data[:0]
-		direct = true
 		// No more than a block, so that a block that decompresses to
 		// more than the frame's block size is rejected as it is otherwise.
-		dst = buf[:len(dst)]
+		dst = buf[:size]
+	} else {
+		if size > cap(r.data) {
+			lz4block.Put(r.data)
+			r.data = r.frame.BlockSizeIndex().GetFor(size)
+		}
+		dst = r.data[:cap(r.data)]
 	}
 	linked := !r.frame.Descriptor.Flags.BlockIndependence()
 	dict := r.presetDict
@@ -322,7 +328,7 @@ func (r *Reader) WriteTo(w io.Writer) (n int64, err error) {
 		var dst []byte
 	read:
 		if r.isNotConcurrent() {
-			// Uncompress into r.data, which init sizes for every frame.
+			// Uncompress into r.data.
 			_, err = r.read(nil)
 			dst = r.data
 			bn = len(dst)

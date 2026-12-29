@@ -22,3 +22,18 @@ func guardedTail(t testing.TB, n int) []byte {
 	}
 	return mem[size-page-n : size-page : size-page]
 }
+
+// guardedHead returns an n-byte slice that starts at a page boundary preceded
+// by an inaccessible page, so that any read before its start faults.
+func guardedHead(t testing.TB, n int) []byte {
+	page := syscall.Getpagesize()
+	mem, err := syscall.Mmap(-1, 0, page+max(n, 1), syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_ANON|syscall.MAP_PRIVATE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Munmap(mem) })
+	if err := syscall.Mprotect(mem[:page], syscall.PROT_NONE); err != nil {
+		t.Fatal(err)
+	}
+	return mem[page : page+n : page+n]
+}

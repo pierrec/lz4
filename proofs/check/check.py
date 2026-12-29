@@ -20,7 +20,7 @@ def die(*a): print('FAIL:',*a); sys.exit(1)
 
 # The files that it uses of each repository. Git names a commit by a hash of its files, so this fixes what they say.
 REPOS={'verified-garbage':('https://github.com/pyca/verified-garbage','22a08b42f3c6193fc57487ef86cad3b5109b4d3b',['/lean/VerifiedGarbage/TCB/','/LICENSE*']),
-  'go2lean':('https://github.com/lizthegrey/go2lean','4072221cf4050af689565bca2cf5b18ed6566043',['/lean/','/cmd/','/internal/','/std/','/go.*','/.gitignore','/LICENSE*'])}
+  'go2lean':('https://github.com/lizthegrey/go2lean','2294bfa6964c742f48fc31e381fe95f79dbdc024',['/lean/','/cmd/','/internal/','/std/','/go.*','/.gitignore','/LICENSE*'])}
 for name,(url,commit,files) in REPOS.items():
     repo='.lake/'+name
     def git(*a): return subprocess.run(['git','-C',repo,*a],check=True,capture_output=True,text=True).stdout.strip()

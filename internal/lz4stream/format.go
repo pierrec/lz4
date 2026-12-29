@@ -183,6 +183,8 @@ func (p *parser) end(want, got uint32) error {
 }
 
 // header writes the start of a frame to b, and returns its length.
+//
+//lean:ensures true
 func (fd *FrameDescriptor) header(b []byte, legacy bool) int {
 	if legacy {
 		binary.LittleEndian.PutUint32(b, frameMagicLegacy)

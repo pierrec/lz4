@@ -1,4 +1,4 @@
-# Proofs of the block codec, the checksum and the frame parser
+# Proofs of the block codec, the checksum and the frame format
 
 These are machine-checked proofs, in [Lean](https://lean-lang.org), that the amd64 and arm64 assembly in `internal/lz4block` and
 `internal/xxh32`, and the Go code around it, do what LZ4 needs of them, for every input and not only those that a test or a fuzzer
@@ -22,13 +22,14 @@ That the two tables in a `Compressor` or an `hcTables` are apart from each other
 
 The Go functions that call the assembly are proved from those contracts, as they are in the Go files:
 
-| Go | What is proved, in `Lz4/Go/Block.lean`, `HCBlock.lean`, `DictFast.lean` and `HCDict.lean` |
+| Go | What is proved, in `Lz4/Go/Block.lean`, `HCBlock.lean`, `DictFast.lean`, `HCDict.lean` and `DictBoth.lean` |
 |---|---|
 | `UncompressBlock` | It writes what the block decodes to and returns its length, or returns an error if the block is invalid or `dst` is too short. For an empty `src` it returns 0 and no error. |
 | `(*Compressor).CompressBlock` | A block that it returns decodes to `src`. It returns none only if `dst` is smaller than `CompressBlockBound`. |
 | `(*CompressorHC).CompressBlock` | The same, for every level, except that it also returns none for a `src` of 2 GiB or more. |
 | `(*Compressor).CompressBlockWithDict` | As `CompressBlock`, but the block decodes to `src` given the dictionary. |
 | `(*CompressorHC).CompressBlockWithDict` | The same, for every level, except that it also returns none for a `src` of 2 GiB less 64 KiB or more. |
+| `(*DictCompressor).CompressBlock` | The same, for `Fast` and for every other level. |
 
 Each also says that no panic leaves the function, that it returns, that it gives each call of the assembly what its contract asks for,
 that the length it returns is not negative, and is 0 with an error, and that `src` and the dictionary are as they were, also when it
@@ -53,6 +54,13 @@ What an `.lz4` file has around its blocks is read by the `parser` in `internal/l
 | `Reads.of_clear` | `Reader` reads all of every such file, but for the two exceptions below, and returns that. |
 
 `Lz4/TCB/Reader.lean` says what the code that does the I/O does with a `parser`, and that has to be trusted.
+
+The header that a `Writer` starts a frame with comes from the same file:
+
+| What | What is proved, in `Lz4/Go/Header.lean` |
+|---|---|
+| `FrameDescriptor.header.correct` | If the fields of a `FrameDescriptor` are those of a descriptor by `Fmt.Desc`, `header` writes the magic number, that descriptor and its checksum, and returns their length. |
+| `FrameDescriptor.header.legacy` | For a legacy frame it writes the magic number, and returns 4. |
 
 [go2lean](https://github.com/kitproj/go2lean) makes a model in Lean of the Go code, and `check.py` has it make a new one on each run, so
 the proofs are about the code as it is now. The contracts are the comments that start with `//lean:`. The Go compiler takes them
@@ -87,19 +95,23 @@ block its dictionary, decode it, and add up and return the output, with goroutin
 such as a wrong dictionary for a linked block, could still make `Reader` return wrong data. Tests, the race detector and `FuzzReader` look for
 those. The block checksums, the content checksum and the content size, where a file has them, would show most such mistakes.
 
-**Nothing is proved of `Writer`.** A bug there could write a file that decodes to other data or not at all.
+**Of `Writer`, only two parts are proved:** what `header` writes, and that with a dictionary a block that `DictCompressor` writes decodes to
+`src`. Without a dictionary, `Writer` calls functions that take a compressor from a pool, and of these only the compressors' own methods are
+proved. Not proved either are that the options give `header` valid flags, and the code that writes the size of each block, stores data that
+does not compress, adds the checksums and the end mark, and does the I/O, with goroutines or without. A bug there could write a file that
+decodes to other data or not at all.
 
 **The checksum is proved, but not always that it is of the right data.** The checksums of a block and of a frame's header are each one call of
 `ChecksumZero`. That of a frame's content comes from `Write` and `Sum32`. That `Reader` compares the header's is proved, and so is that it
 compares the content's with the one that it is given. The rest is up to the code around the parser. The proofs of `Write` are about less than
 2^63 bytes in all, and less than 2^48 in one call, and that of `Sum` is about a `b` of less than 2^48 bytes.
 
-**Compressing with a dictionary is proved for the two methods, and not for what calls them.** The block that `CompressBlockWithDict` writes
+**Compressing with a dictionary is proved for the methods, and not for what calls them.** The block that `CompressBlockWithDict` writes
 decodes to `src`, given all of the dictionary, although it uses only the last 64 KiB: `Enc.Valid.longer`. A compressor keeps an index of the
 last dictionary for the next call. What the methods ask for, and leave, is only that this index has positions in the dictionary, and not
 that the bytes there are as they were. So a caller may change those between two calls and get a larger block at worst, but not a wrong one.
-Nothing is proved about the package's function `CompressBlockWithDict`, which takes a `Compressor` from a pool, or about `DictCompressor`,
-which `internal/lz4stream` uses.
+`DictCompressor`, which `internal/lz4stream` uses, has one compressor for `Fast` and one for the other levels, and is proved to leave both
+so. Nothing is proved about the package's function `CompressBlockWithDict`, which takes a `Compressor` from a pool.
 
 Also not covered: the pure-Go codec that other systems and build tags use, `CompressorCCompat` and `CompressorCCompatHC`, the package's
 functions around these, the pure-Go checksum, the 32-bit arm assembly, the time and memory that anything takes, Go's assembler for other
@@ -123,9 +135,10 @@ change how they read by mistake: with a coercion or another instance, a `notatio
 - `internal/xxh32/contract_lean.go`, and the `//lean:requires` and `//lean:ensures` lines of `Write`, `Sum32`, `Sum` and `Reset` in
   `internal/xxh32/xxh32zero.go`: what these promise. `Holds` in `Lz4/TCB/Hash.lean` says what the fields of an `XXHZero` are.
 - `internal/lz4block/contract_lean.go` and the `//lean:requires` and `//lean:ensures` lines of `UncompressBlock` and the two
-  `CompressBlock`s, in `internal/lz4block/block.go`, and of the two `CompressBlockWithDict`s, in `block_dict.go` and `hc_dict.go` there: what
-  the Go functions promise. They assume sizes that fit in a program's memory: for the decoder, `src`, `dst` and the dictionary together
-  under 2^48-32 bytes, for `Fast`, `src` and `dst` together under that, and for HC, `src` and `dst` each under 2^48.
+  `CompressBlock`s, in `internal/lz4block/block.go`, and of the two `CompressBlockWithDict`s and `DictCompressor`'s `CompressBlock`, in
+  `block_dict.go` and `hc_dict.go` there: what the Go functions promise. They assume sizes that fit in a program's memory: for the decoder,
+  `src`, `dst` and the dictionary together under 2^48-32 bytes, for `Fast` and `DictCompressor`, `src` and `dst` together under that, and
+  for HC, `src` and `dst` each under 2^48.
 - In the same places, a line `//lean:may_panic`, `//lean:on_panic` or `//lean:may_block` would take back that a function does not panic, or
   that it returns, and leave its `requires` and `ensures` lines as they are. `check.py` refuses these lines on all exported functions.
 - `Lz4/TCB/`, the trusted computing base:
@@ -205,7 +218,7 @@ on Verified Garbage's machines directly.
 | `TCB` | What has to be trusted, as above |
 | `Format`, `Frame` | Proofs that a block and a file have one reading, and that `TCB/Block.lean` and `TCB/Encode.lean` agree on it |
 | `Contract` | What the proofs about the assembly promise those about the Go code, in memory and in Go's terms |
-| `Go` | The proofs about the Go code, and those that join the two. `Parser`, `Descriptor` and `Reader` are about `internal/lz4stream` |
+| `Go` | The proofs about the Go code, and those that join the two. `Parser`, `Descriptor`, `Reader` and `Header` are about `internal/lz4stream` |
 | `Machine`, `Memory`, `Link` | The small machine, how memory holds its state, and how a proof on it becomes one on another machine |
 | `Decode`, `Fast`, `HC` | The proofs about `decodeBlock`, `compressBlockChunk`, and `hcNext16` and `hcNext32`, each for both architectures |
 | `XXH32` | Facts about xxHash-32, of data that comes in parts too, that `Go` and `AMD64/XXH32` and `ARM64/XXH32` use. Those two have its listing and theorems for each architecture |

@@ -92,6 +92,13 @@ type DictCompressor struct {
 
 // CompressBlock compresses src with dict at level, which must not be
 // CCompatFast.
+//
+//lean:requires len(dst)+len(src) < space && readyBoth(c)
+//lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && same(dict, old(dict)) && readyBoth(c)
+//lean:ensures result0 >= 0 && (result1 != nil ==> result0 == 0)
+//lean:ensures result1 == nil && result0 > 0 ==> blockWith(dst, src, old(dict), result0)
+//lean:ensures result1 == nil && result0 <= 0 ==> short(dst, src)
+//lean:ensures result1 != nil ==> short(dst, src) || level != Fast && len(src) > 2147483647-65536
 func (c *DictCompressor) CompressBlock(src, dst, dict []byte, level CompressionLevel) (int, error) {
 	if level == Fast {
 		return c.fast.CompressBlockWithDict(src, dst, dict)

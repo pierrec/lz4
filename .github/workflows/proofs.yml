@@ -1,0 +1,30 @@
+name: proofs
+# This has no paths filter: a change to the Go code or the assembly can break a
+# proof as well as one to proofs/ can.
+on:
+  push:
+    branches:
+      - "v4"
+  pull_request:
+    branches:
+      - "v4"
+jobs:
+  proofs:
+    # The proofs of the block codec's assembly in proofs/, and that they are
+    # about the code Go links. See proofs/README.md.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - uses: actions/cache@v4
+        with:
+          path: proofs/.lake
+          key: proofs-${{ hashFiles('proofs/**/*.lean', 'proofs/check/*.py', 'proofs/lean-toolchain', 'internal/lz4block/*.s', 'internal/lz4block/*.go', 'internal/xxh32/*.go', 'internal/lz4stream/*.go') }}
+          restore-keys: proofs-
+      - name: install Lean
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - run: python3 -u proofs/check/check.py # -u shows each line at once

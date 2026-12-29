@@ -1,11 +1,17 @@
 name: ci
+# proofs/ is a module of its own, which no job here reads, so a change to nothing
+# else skips them all. proofs.yml checks it, and runs on every change.
 on:
   push:
     branches:
       - "v4"
+    paths-ignore:
+      - "proofs/**"
   pull_request:
     branches:
       - "v4"
+    paths-ignore:
+      - "proofs/**"
 jobs:
   test:
     strategy:
@@ -107,25 +113,6 @@ jobs:
           for arch in amd64 arm64 arm 386; do
             GOARCH=$arch go build -asmflags=all=-dynlink -gcflags=all=-dynlink ./...
           done
-  proofs:
-    # The proofs of the block codec's assembly in proofs/, and that they are
-    # about the code Go links. See proofs/README.md.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.27"
-      - uses: actions/cache@v4
-        with:
-          path: proofs/.lake
-          key: proofs-${{ hashFiles('proofs/**/*.lean', 'proofs/check/*.py', 'proofs/lean-toolchain', 'internal/lz4block/*.s', 'internal/lz4block/*.go', 'internal/xxh32/*.go', 'internal/lz4stream/*.go') }}
-          restore-keys: proofs-
-      - name: install Lean
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh | sh -s -- -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - run: python3 -u proofs/check/check.py # -u shows each line at once
   silesia:
     # Round-trip and decoder tests on the Silesia corpus (testdata/silesia.tar,
     # the same bytes klauspost/compress tests), on both assembly decoders. The

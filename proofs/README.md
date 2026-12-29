@@ -119,7 +119,7 @@ change how they read by mistake: with a coercion or another instance, a `notatio
   arm64 systems build the same files, Go files included. Those files may use only the build tags in its list `TAGS`, so none can be for
   one version of Go or one level of a CPU, such as `amd64.v3`. It does not compare what a plugin or a Go shared library links, which has
   other bytes on amd64. It names the commits of Verified Garbage and go2lean that it fetches. What it runs also depends on `lakefile.toml`,
-  `lean-toolchain` and the `proofs` job in `.github/workflows/ci.yml`.
+  `lean-toolchain` and `.github/workflows/proofs.yml`.
 - `internal/xxh32/contract_lean.go`, and the `//lean:requires` and `//lean:ensures` lines of `Write`, `Sum32`, `Sum` and `Reset` in
   `internal/xxh32/xxh32zero.go`: what these promise. `Holds` in `Lz4/TCB/Hash.lean` says what the fields of an `XXHZero` are.
 - `internal/lz4block/contract_lean.go` and the `//lean:requires` and `//lean:ensures` lines of `UncompressBlock` and the two

@@ -52,19 +52,9 @@ func BlockSizeOption(size BlockSize) Option {
 			s := fmt.Sprintf("BlockSizeOption(%s)", size)
 			return lz4errors.Error(s)
 		case *Writer:
-			size := uint32(size)
-			if !lz4block.IsValid(size) {
-				return fmt.Errorf("%w: %d", lz4errors.ErrOptionInvalidBlockSize, size)
-			}
-			w.frame.Descriptor.Flags.BlockSizeIndexSet(lz4block.Index(size))
-			return nil
+			return w.frame.Descriptor.SetBlockSize(uint32(size), true)
 		case *CompressingReader:
-			size := uint32(size)
-			if !lz4block.Index(size).IsValid() { // never legacy, so no Block8Mb
-				return fmt.Errorf("%w: %d", lz4errors.ErrOptionInvalidBlockSize, size)
-			}
-			w.frame.Descriptor.Flags.BlockSizeIndexSet(lz4block.Index(size))
-			return nil
+			return w.frame.Descriptor.SetBlockSize(uint32(size), false) // never legacy, so no Block8Mb
 		}
 		return lz4errors.ErrOptionNotApplicable
 	}
@@ -118,12 +108,10 @@ func SizeOption(size uint64) Option {
 			s := fmt.Sprintf("SizeOption(%d)", size)
 			return lz4errors.Error(s)
 		case *Writer:
-			w.frame.Descriptor.Flags.SizeSet(size > 0)
-			w.frame.Descriptor.ContentSize = size
+			w.frame.Descriptor.SetSize(size)
 			return nil
 		case *CompressingReader:
-			w.frame.Descriptor.Flags.SizeSet(size > 0)
-			w.frame.Descriptor.ContentSize = size
+			w.frame.Descriptor.SetSize(size)
 			return nil
 		}
 		return lz4errors.ErrOptionNotApplicable
@@ -325,12 +313,10 @@ func DictionaryIDOption(id uint32) Option {
 			s := fmt.Sprintf("DictionaryIDOption(%#x)", id)
 			return lz4errors.Error(s)
 		case *Writer:
-			rw.frame.Descriptor.Flags.DictIDSet(id != 0)
-			rw.frame.Descriptor.DictID = id
+			rw.frame.Descriptor.SetDictID(id)
 			return nil
 		case *CompressingReader:
-			rw.frame.Descriptor.Flags.DictIDSet(id != 0)
-			rw.frame.Descriptor.DictID = id
+			rw.frame.Descriptor.SetDictID(id)
 			return nil
 		case *Reader:
 			rw.dictID = id

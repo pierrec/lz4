@@ -5,6 +5,14 @@ open Bridge (bytes bytes_len bytes_set)
 open Fmt (b nib ext encSeq)
 namespace internal.lz4block
 set_option maxHeartbeats 16000000
+/-- Closes a goal that is a part of the conjunction `t`. -/
+macro "part " t:term : tactic => `(tactic| first
+  | exact $t | exact ($t).1 | exact ($t).2 | exact ($t).1.1 | exact ($t).1.2 | exact ($t).2.1 | exact ($t).2.2 | exact ($t).1.1.1 | exact ($t).1.1.2 | exact ($t).2.1.1 | exact ($t).2.1.2
+  | exact ($t).2.2.1 | exact ($t).2.2.2 | exact ($t).1.1.1.1 | exact ($t).1.1.1.2 | exact ($t).2.2.2.1 | exact ($t).2.2.2.2 | exact ($t).1.1.1.1.1 | exact ($t).1.1.1.1.2
+  | exact ($t).2.2.2.2.1 | exact ($t).2.2.2.2.2 | exact ($t).1.1.1.1.1.1 | exact ($t).1.1.1.1.1.2)
+/-- Fails if the goal is not that the measure of a loop gets smaller. On other goals, Lean takes minutes to see that `measure_down` does not fit. -/
+elab "is_measure" : tactic => do
+  unless (← Lean.instantiateMVars (← (← Lean.Elab.Tactic.getMainGoal).getType)).cleanupAnnotations.getAppFn.isConstOf ``Std.WP.Variant.EvalsBelow do throwError "no measure"
 
 /-- What stays the same: the sizes, and `D`, the dictionary. -/
 structure Env (dst src D : Slice UInt8) (c : Option Compressor) : Prop where

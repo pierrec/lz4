@@ -1,4 +1,4 @@
-//go:build (amd64 || arm64) && gc && !nounsafe && !purego
+//go:build (amd64 || arm64) && gc && !nounsafe && !purego && !lean
 
 package lz4block
 

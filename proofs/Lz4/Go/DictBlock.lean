@@ -7,11 +7,6 @@ open Bridge (bytes bytes_len)
 namespace internal.lz4block
 set_option maxHeartbeats 16000000
 set_option experimental.vcgen true
-/-- Closes a goal that is a part of the conjunction `t`. -/
-macro "part " t:term : tactic => `(tactic| first
-  | exact $t | exact ($t).1 | exact ($t).2 | exact ($t).1.1 | exact ($t).1.2 | exact ($t).2.1 | exact ($t).2.2 | exact ($t).1.1.1 | exact ($t).1.1.2 | exact ($t).2.1.1 | exact ($t).2.1.2
-  | exact ($t).2.2.1 | exact ($t).2.2.2 | exact ($t).1.1.1.1 | exact ($t).1.1.1.2 | exact ($t).2.2.2.1 | exact ($t).2.2.2.2 | exact ($t).1.1.1.1.1 | exact ($t).1.1.1.1.2
-  | exact ($t).2.2.2.2.1 | exact ($t).2.2.2.2.2 | exact ($t).1.1.1.1.1.1 | exact ($t).1.1.1.1.1.2)
 section
 variable {src D d : Slice UInt8} {c c' : Option Compressor} {v : Compressor} {r : Option (Option Go2Lean.Err)} {x : Int64}
 theorem no_fault (h : ¬ r.getD default = none ∨ x.toInt ≤ 0) (C : ¬ r = none ∧ (r.getD default = none ↔ (some (none : Option Go2Lean.Err)).getD default = none ∧ ¬ False)) (p : 0 < x.toInt) : False :=
@@ -19,9 +14,6 @@ theorem no_fault (h : ¬ r.getD default = none ∨ x.toInt ≤ 0) (C : ¬ r = no
 theorem ready_in (h : indexed c) : ready c := h.1
 theorem len_ok {n : Int} (P : n + src.data.size < 281474976710624 ∧ indexed c) (n0 : 0 ≤ n) : 0 ≤ src.len.toInt ∧ src.len.toInt < 281474976710656 := by rw [len64]; omega
 end
-/-- Fails if the goal is not that the measure of a loop gets smaller. On other goals, Lean takes minutes to see that `measure_down` does not fit. -/
-elab "is_measure" : tactic => do
-  unless (← Lean.instantiateMVars (← (← Lean.Elab.Tactic.getMainGoal).getType)).cleanupAnnotations.getAppFn.isConstOf ``Std.WP.Variant.EvalsBelow do throwError "no measure"
 theorem Compressor.compressBlockDict.correct : Compressor.compressBlockDict.spec := by
   intro c src dst
   vcgen +jp [Compressor.compressBlockDict, -Slice.set_spec, Slice.set_panics, -Slice.within_spec, Slice.within_panics]

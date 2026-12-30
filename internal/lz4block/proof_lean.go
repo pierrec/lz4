@@ -272,3 +272,21 @@ func seqLen(lit []byte, offset, mLen int) int { return 0 }
 func sequenced(dst0 []byte, di0 int, lit []byte, offset, mLen int, dst []byte, di int) bool {
 	return true
 }
+
+// literalRun is that dst[:di] is sequences up to anchor, a token, and the start of the length of its literals, with l still to add.
+//
+//lean:def HcGo.LitRun (Bridge.bytes dst) [] (Bridge.bytes src) 0 di.toInt anchor.toInt lLen.toInt mLen.toInt l.toInt
+func literalRun(dst, src []byte, di, anchor, lLen, mLen, l int) bool { return true }
+
+// lengthRun is that dst[:di] is sequences up to si, but for the end of the last one's match length, with l still to add.
+//
+//lean:def ∃ m : Int × Int × Int, HcGo.Pos m ∧ m.1 + m.2.1 = si.toInt ∧ HcGo.MatchRun (Bridge.bytes dst) [] (Bridge.bytes src) 0 m di.toInt l.toInt
+func lengthRun(dst, src []byte, si, di, l int) bool { return true }
+
+// repeats is that the n bytes at si are those offset bytes before. repeatsTo is that for the bytes from start-4 up to si.
+//
+//lean:def ∀ k : Nat, k < n.toInt.toNat → src.data[(si.toInt - offset.toInt).toNat + k]! = src.data[si.toInt.toNat + k]!
+func repeats(src []byte, si, offset, n int) bool { return true }
+
+//lean:def ∀ k : Nat, k < (si.toInt - start.toInt + 4).toNat → src.data[(start.toInt - 4 - offset.toInt).toNat + k]! = src.data[(start.toInt - 4).toNat + k]!
+func repeatsTo(src []byte, start, offset, si int) bool { return true }

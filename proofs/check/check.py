@@ -64,14 +64,15 @@ with tempfile.TemporaryDirectory() as T:
     if models['amd64']!=models['arm64']: die('the Go code has another model on arm64 than on amd64')
 for m,s in zip(MODELS,models['amd64']): os.makedirs('.lake/model/'+os.path.dirname(m),exist_ok=True); open('.lake/model/'+m,'w').write(s)
 print('model: up to date with the Go code')
-# go2lean read the files that Linux builds with the tag lean. Without it, every system must build the same, but for the two *_lean.go.
+# go2lean read the files that Linux builds with the tag lean. Without it, every system must build the same, but for the two *_lean.go, and
+# load_unsafe.go in place of load_other.go, which only the Go code that stands in for the assembly may use, below.
 PKGS=['./'+os.path.dirname(m) for m in MODELS]
 def files(goos,arch,cgo,*tags,pkgs=PKGS): return subprocess.run(['go','list',*tags,'-f','{{.ImportPath}}: {{.GoFiles}} {{.CgoFiles}} {{.SFiles}}',*pkgs],
     cwd='..',env=dict(os.environ,GOOS=goos,GOARCH=arch,CGO_ENABLED=cgo,GOFLAGS=''),check=True,capture_output=True,text=True).stdout
 DIST=subprocess.run(['go','tool','dist','list'],check=True,capture_output=True,text=True).stdout
 systems=re.findall(r'^(\w+)/(amd64|arm64)$',DIST,re.M)
 for goos,arch in systems:
-    model,built=re.sub(r' (contract|proof)_lean\.go|\b(contract|proof)_lean\.go ','',files('linux',arch,'0','-tags=lean')),files(goos,arch,'1')
+    model,built=re.sub(r' (contract|proof)_lean\.go|\b(contract|proof)_lean\.go ','',files('linux',arch,'0','-tags=lean')).replace(' load_other.go',' load_unsafe.go'),files(goos,arch,'1')
     if model!=built: die(f'the model is not of the files that {goos}/{arch} builds. It is of\n{model}and not of\n{built}')
 # Where xxh32 has no assembly, it is the model's Go code, and a file that only calls it.
 CALLS='''package xxh32
@@ -87,6 +88,26 @@ without=[(goos,arch,t) for goos,arch in re.findall(r'^(\w+)/(\w+)$',DIST,re.M) f
 with concurrent.futures.ThreadPoolExecutor(8) as ex:
     for b,built in zip(without,ex.map(lambda b:files(*b[:2],'0','-tags='+b[2],pkgs=['./internal/xxh32']),without)):
         if not built.endswith(': [xxh32zero.go xxh32zero_other.go] [] []\n'): die('the proofs of xxh32 are not about the files that this system and tag build:',*b,built)
+# What is proved must not use srcReader, whose methods the build above has in another form than the model, but for compressBlockCoreGo.
+defs=re.findall(r'^(?:noncomputable )?(?:def|abbrev|structure) (\S+)(.*?)(?=^/--|\Z)',models['amd64'][0],re.M|re.S); reach={'srcReader'}
+while more:={n for n,b in defs if n not in reach and reach&set(re.findall(r'[\w.]+',b))}: reach|=more
+proved=set(re.findall(r'^proved ([\w.]+)\.correct\b',open('check/Statements.lean').read(),re.M))
+if reach&proved!={'compressBlockCoreGo'}: die('these are proved, and use srcReader, which is not checked to be what the model has:',*sorted(reach&proved))
+# Where lz4block has no assembly for Fast, a file only calls compressBlockCoreGo, which promises, word for word, what compressBlockCore does.
+CALL='''package lz4block
+
+func compressBlockCore(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint32) (di, anchor int) {
+	return compressBlockCoreGo(dst, src, table, inUse)
+}
+'''
+if re.sub(r'^//go:build .*\n+','',open('../internal/lz4block/encode_other.go').read())!=CALL: die('internal/lz4block/encode_other.go does more than call the function that is proved')
+def contract(f,name): return re.findall(r'^//lean:.*',re.search(r'((?:^//.*\n)*)^func '+name+r'\(',open('../internal/lz4block/'+f).read(),re.M)[1],re.M)
+if [l.replace('result0','di').replace('result1','anchor') for l in contract('block.go','compressBlockCoreGo')]!=contract('encode_asm.go','compressBlockCore'): die('compressBlockCoreGo and compressBlockCore have different contracts')
+without=[(goos,arch,t) for goos,arch in re.findall(r'^(\w+)/(\w+)$',DIST,re.M) for t in ['nounsafe','purego']+['']*(arch not in('amd64','arm64'))]
+with concurrent.futures.ThreadPoolExecutor(8) as ex:
+    for b,built in zip(without,ex.map(lambda b:files(*b[:2],'0','-tags='+b[2],pkgs=['./internal/lz4block']),without)):
+        fs=set(re.findall(r'\w+\.\w+',built.split(': ',1)[1]))
+        if not {'block.go','encode_other.go','load_other.go'}<=fs or fs&{'encode_asm.go','load_unsafe.go'}: die('the proof of compressBlockCoreGo is not about the files that this system and tag build:',*b,built)
 # Other tags choose files too, and no build above sets them: a level of a CPU, as amd64.v3, a version of Go, or race. So a file may use only
 # these. The README says which of them the proofs do not cover.
 TAGS={'amd64','arm64','arm','gc','noasm','nounsafe','purego','lz4contract','lean','ignore'}

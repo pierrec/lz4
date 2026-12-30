@@ -193,6 +193,10 @@ func (c *Compressor) CompressBlock(src, dst []byte) (int, error) {
 // It backs compressBlockCore where there is no assembly encoder, and is the
 // reference the assembly is tested and fuzzed against.
 // Returns (-1, 0) if dst is too short.
+//
+//lean:requires 14 < len(src) && len(dst)+len(src) < space && sized(table, inUse) && unset(inUse)
+//lean:ensures len(dst) == len(old(dst)) && same(src, old(src)) && sized(table, inUse) && inUse != nil
+//lean:ensures (result0 < 0 ==> short(dst, src)) && (result0 >= 0 ==> valid(dst, src, 0, result0, result1))
 func compressBlockCoreGo(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 32]uint32) (int, int) {
 	// adaptSkipLog sets how quickly the compressor begins skipping blocks when data is incompressible.
 	// This significantly speeds up incompressible data and usually has very small impact on compression.
@@ -231,6 +235,9 @@ func compressBlockCoreGo(dst, src []byte, table *[htSize]uint16, inUse *[htSize 
 	r := newSrcReader(src)
 
 	// Fast scan strategy: the hash table only stores the last 4 bytes sequences.
+	//lean:invariant len(dst) == len(old(dst)) && same(src, old(src)) && sized(table, inUse) && inUse != nil
+	//lean:invariant holds(dst, src, table, inUse, si, di, anchor) && si <= 2*len(src)
+	//lean:decreases left(src, anchor, si)
 	for si < sn {
 		// Hash the next 6 bytes (sequence)...
 		match := r.load64(src, si)
@@ -277,6 +284,9 @@ func compressBlockCoreGo(dst, src []byte, table *[htSize]uint16, inUse *[htSize 
 
 		// Extend backwards if we can, reducing literals.
 		tOff := si - offset - 1
+		//lean:invariant anchor <= si && si <= sn+1 && lLen == si-anchor && tOff == si-offset-1 && 0 <= tOff+1
+		//lean:invariant 4 <= mLen && si+mLen == entry(si)+4 && repeats(src, si, offset, mLen)
+		//lean:decreases lLen
 		for lLen > 0 && tOff >= 0 && src[si-1] == src[tOff] {
 			si--
 			tOff--
@@ -289,6 +299,8 @@ func compressBlockCoreGo(dst, src []byte, table *[htSize]uint16, inUse *[htSize 
 		si, mLen = si+mLen, si+minMatch
 
 		// Find the longest match by looking by batches of 8 bytes.
+		//lean:invariant mLen <= si && entry(si) <= si && si <= sn+5 && repeatsTo(src, mLen, offset, si)
+		//lean:decreases sn - si
 		for si+8 <= sn {
 			x := r.load64(src, si) ^ r.load64(src, si-offset)
 			if x == 0 {
@@ -317,6 +329,8 @@ func compressBlockCoreGo(dst, src []byte, table *[htSize]uint16, inUse *[htSize 
 			dst[di] = tok | 0xF0
 			di++
 			l := lLen - 0xF
+			//lean:invariant len(dst) == len(old(dst)) && literalRun(dst, src, di, anchor, lLen, mLen, l)
+			//lean:decreases l
 			for ; l >= 0xFF && di < len(dst); l -= 0xFF {
 				dst[di] = 0xFF
 				di++
@@ -344,6 +358,8 @@ func compressBlockCoreGo(dst, src []byte, table *[htSize]uint16, inUse *[htSize 
 
 		// Encode match length part 2.
 		if mLen >= 0xF {
+			//lean:invariant len(dst) == len(old(dst)) && lengthRun(dst, src, si, di, mLen)
+			//lean:decreases mLen
 			for mLen -= 0xF; mLen >= 0xFF && di < len(dst); mLen -= 0xFF {
 				dst[di] = 0xFF
 				di++

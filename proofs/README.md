@@ -171,10 +171,11 @@ which cut the input into blocks, compress each with a compressor that is new or 
 write the size of each block, the checksums and the end mark, with goroutines or without. `Writes` says what they should do. The setter of
 the size of a block, `initW`, and the methods of the frame's descriptor that the options call are not trusted: `Writes` has the Go code of
 each, and the proofs are about that, with any arguments. It does not matter which option calls which method. The fields of a descriptor are
-not exported, so Go does not compile an option that changes them in another way. It could only put a whole new descriptor in place of the
-old one. That the options, `Writer` and `CompressingReader` do not, and that `internal/lz4stream` changes a `Writer`'s descriptor only as
-`Configured` says, is trusted. `check.py` compares the names of the exported methods with those that it knows, and searches `block.go` for a
-change. That the options reject a dictionary for a legacy frame is only trusted. A bug there or in the rest, such as blocks in the wrong
+not exported, so an option that changes them in another way has to call something else in `internal/lz4stream`, such as `ParseHeaders`,
+which stores the flags that it reads, or put a whole new descriptor in place of the old one. That the options, `Writer` and
+`CompressingReader` do neither, and that `internal/lz4stream` changes a `Writer`'s descriptor only as `Configured` says, is trusted.
+`check.py` compares the names of the exported methods of `FrameDescriptor` and `Frame` with those that it knows, and searches `block.go` for
+a change. That the options reject a dictionary for a legacy frame is only trusted. A bug there or in the rest, such as blocks in the wrong
 order, could still make `Writer` write a file that decodes to other data or not at all. Tests, the race detector and the fuzzers look for
 those.
 

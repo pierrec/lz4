@@ -181,7 +181,7 @@ func (f *Frame) CloseR(src io.Reader) (err error) {
 }
 
 // FrameDescriptor describes a frame. Its fields are not exported, so that other
-// packages can change them only with its methods.
+// packages have to call this one to change them.
 type FrameDescriptor struct {
 	flags       DescriptorFlags
 	contentSize uint64

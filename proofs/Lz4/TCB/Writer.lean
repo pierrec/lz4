@@ -15,8 +15,9 @@ open internal.lz4block (Compressor CompressorHC DictCompressor ready readyHC rea
 /-- `initW` makes `fd` into `fd'`. -/
 def Inits (fd fd' : FrameDescriptor) : Prop := FrameDescriptor.initW (some fd) = .ok (some fd')
 /-- What a descriptor can be after options, and after other frames of the same `Writer`. Each option
-that changes it calls one of the methods here, which are the Go code, with any arguments. Its fields are not exported, so Go does not compile an
-option that does anything else to them. That `internal/lz4stream` does nothing else either is said here by hand. -/
+that changes it calls one of the methods here, which are the Go code, with any arguments. Its fields are not exported, so an option that
+changes it in another way has to call something else in `internal/lz4stream`, or replace all of it. That none does, and that
+`internal/lz4stream` does nothing else either, is said here by hand. -/
 inductive Configured : FrameDescriptor → Prop
   | new : Configured {}
   /-- `BlockSizeOption` returns the error, if there is one, and then the descriptor is as it was. -/

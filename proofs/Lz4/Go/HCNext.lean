@@ -124,7 +124,7 @@ theorem next_post (h : sound (some t) src start) (h6 : (src.data.size : Int) ≤
 end
 theorem fits16 {n : Nat} (h : HcGo.Fits UInt16 n) : (n : Int) ≤ 65536 := by
   refine Int.not_lt.1 fun l => ?_
-  have := h 65536 (by omega)
+  have := h.1 65536 (by omega)
   exact absurd this (by decide)
 
 theorem checkHC.correct : checkHC.spec := by

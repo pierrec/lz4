@@ -182,11 +182,29 @@ theorem Sound.placed {T : Type} [Inhabited T] [Go2Lean.GoInteger T] {src : List 
   refine (H rfl h hh).imp id fun e => ⟨e, by omega, ?_⟩
   have : entry hash.data[h]! < a.toNat := o.lt _ s
   omega
-/-- `T` can hold each position in a source of `n` bytes. -/
-def Fits (T : Type) [Go2Lean.GoInteger T] (n : Nat) : Prop := ∀ p : Nat, p < n → Go2Lean.GoInteger.toGoInt (Go2Lean.GoInteger.ofGoInt p : T) = p
+/-- `T` can hold each position in a source of `n` bytes, and nothing that takes more than 32 bits. -/
+def Fits (T : Type) [Go2Lean.GoInteger T] (n : Nat) : Prop := (∀ p : Nat, p < n → Go2Lean.GoInteger.toGoInt (Go2Lean.GoInteger.ofGoInt p : T) = p) ∧
+  ∀ x : T, -2147483648 ≤ Go2Lean.GoInteger.toGoInt x ∧ Go2Lean.GoInteger.toGoInt x < 2147483648
 /-- `l` are matches that a call may find, if it can return `room` of them. -/
 def Finds (src : List Byte) (l : List (Int × Int × Int)) (room : Nat) (low longest nxt : Int) : Prop :=
   (∀ m ∈ l, Pos m ∧ longest.toNat < (M m).len ∧ (M m).pos < nxt.toNat) ∧ ∃ e, Matches src low.toNat (l.map M) e ∧ (l.length = room → nxt.toNat + 3 ≤ e)
+/-- `l` are matches in order, from `low` or later up to `last`, longer than `longest`, that start before `si`. -/
+def UpTo (src : List Byte) (l : List (Int × Int × Int)) (low longest si last : Int) : Prop :=
+  (∀ m ∈ l, Pos m ∧ longest.toNat < (M m).len ∧ (M m).pos < si.toNat) ∧ Matches src low.toNat (l.map M) last.toNat
+/-- The tables have positions up to `si`, and `next` is one of those before it, or 0. -/
+def Walks {T : Type} [Inhabited T] [Go2Lean.GoInteger T] (hash chain : Slice T) (si next : Int) : Prop :=
+  0 ≤ next ∧ next ≤ si ∧ ∃ S, (tabs hash chain).Ok S (si.toNat + 1) ∧ (next = 0 ∨ S next.toNat ∧ next < si)
+/-- The `best` bytes from `back` bytes before `si` on are those `off` bytes before them, and may be a match that a call finds. -/
+structure Chosen (a : Array UInt8) (si low sn longest best back off : Int) : Prop where
+  o1 : 1 ≤ off
+  o2 : off ≤ 65535
+  o3 : off ≤ si - back
+  b0 : 0 ≤ back
+  b1 : back ≤ si - low
+  long : longest < best
+  l4 : back + 4 ≤ best
+  end_ : si - back + best ≤ sn + 7
+  eq : ∀ k : Nat, k < best.toNat → a[(si - back - off).toNat + k]! = a[(si - back).toNat + k]!
 def One (src : List Byte) (m : Int × Int × Int) (low longest nxt : Int) : Prop := Pos m ∧ (M m).One src low.toNat longest.toNat nxt.toNat
 def At2 (src : List Byte) (m0 m1 : Int × Int × Int) (start a : Int) : Prop := Pos m0 ∧ Pos m1 ∧ Search2 src start.toNat a.toNat (M m0) (M m1)
 def At3 (src : List Byte) (m1 m2 : Int × Int × Int) (start a : Int) : Prop := Pos m1 ∧ Pos m2 ∧ Search3 src start.toNat a.toNat (M m1) (M m2)

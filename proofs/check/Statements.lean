@@ -4,6 +4,7 @@ import Lz4.Go.DictFast
 import Lz4.Go.HCDict
 import Lz4.Go.DictBoth
 import Lz4.Go.FastGoLoop
+import Lz4.Go.HCGoLoop
 import Lz4.Go.Hash
 import Lz4.Go.HashGo
 import Lz4.Go.Reader
@@ -172,6 +173,8 @@ proved CompressorHC.CompressBlockWithDict.correct : CompressorHC.CompressBlockWi
 proved DictCompressor.CompressBlock.correct : DictCompressor.CompressBlock.spec given compressBlockChunk.trusted, hcNext16.trusted, hcNext32.trusted
 -- Where there is no assembly, this is in place of compressBlockCore. check.py compares what the two promise.
 proved compressBlockCoreGo.correct : compressBlockCoreGo.spec
+-- And this is in place of next, which calls the assembly for HC. check.py compares these two as well.
+proved hcTables.nextOther.correct : hcTables.nextOther.spec
 -- The zero values are what these ask for.
 proved Compressor.zero : ready (some {}) ∧ readyDict (some {})
 proved CompressorHC.zero : readyHC (some {}) ∧ readyDictHC (some {})

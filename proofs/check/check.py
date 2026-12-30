@@ -21,7 +21,7 @@ def die(*a): print('FAIL:',*a); sys.exit(1)
 
 # The files that it uses of each repository. Git names a commit by a hash of its files, so this fixes what they say.
 REPOS={'verified-garbage':('https://github.com/pyca/verified-garbage','54397710f36654635cebd3e1db73f6e6efe014fa',['/lean/VerifiedGarbage/TCB/','/LICENSE*']),
-  'go2lean':('https://github.com/lizthegrey/go2lean','b96a9410cefde17d69519667095648804769a6f8',['/lean/','/cmd/','/internal/','/std/','/go.*','/.gitignore','/LICENSE*']),
+  'go2lean':('https://github.com/lizthegrey/go2lean','e86bfbca25d07ece3f87fe665df09cf531916339',['/lean/','/cmd/','/internal/','/std/','/go.*','/.gitignore','/LICENSE*']),
   'lz4':('https://github.com/lz4/lz4','9ee3b8ac10430d2899160d578dc5c247abb5e5bd',['/contrib/verified/spec/Lz4/Basic.lean','/contrib/verified/spec/Lz4/Block.lean','/LICENSE*'])}
 for name,(url,commit,files) in REPOS.items():
     repo='.lake/'+name
@@ -88,11 +88,11 @@ without=[(goos,arch,t) for goos,arch in re.findall(r'^(\w+)/(\w+)$',DIST,re.M) f
 with concurrent.futures.ThreadPoolExecutor(8) as ex:
     for b,built in zip(without,ex.map(lambda b:files(*b[:2],'0','-tags='+b[2],pkgs=['./internal/xxh32']),without)):
         if not built.endswith(': [xxh32zero.go xxh32zero_other.go] [] []\n'): die('the proofs of xxh32 are not about the files that this system and tag build:',*b,built)
-# What is proved must not use srcReader, whose methods the build above has in another form than the model, but for compressBlockCoreGo.
+# What is proved must not use srcReader, whose methods the build above has in another form than the model, but for these two.
 defs=re.findall(r'^(?:noncomputable )?(?:def|abbrev|structure) (\S+)(.*?)(?=^/--|\Z)',models['amd64'][0],re.M|re.S); reach={'srcReader'}
 while more:={n for n,b in defs if n not in reach and reach&set(re.findall(r'[\w.]+',b))}: reach|=more
 proved=set(re.findall(r'^proved ([\w.]+)\.correct\b',open('check/Statements.lean').read(),re.M))
-if reach&proved!={'compressBlockCoreGo'}: die('these are proved, and use srcReader, which is not checked to be what the model has:',*sorted(reach&proved))
+if reach&proved!={'compressBlockCoreGo','hcTables.nextOther'}: die('these are proved, and use srcReader, which is not checked to be what the model has:',*sorted(reach&proved))
 # Where lz4block has no assembly for Fast, a file only calls compressBlockCoreGo, which promises, word for word, what compressBlockCore does.
 CALL='''package lz4block
 
@@ -101,13 +101,18 @@ func compressBlockCore(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 
 }
 '''
 if re.sub(r'^//go:build .*\n+','',open('../internal/lz4block/encode_other.go').read())!=CALL: die('internal/lz4block/encode_other.go does more than call the function that is proved')
-def contract(f,name): return re.findall(r'^//lean:.*',re.search(r'((?:^//.*\n)*)^func '+name+r'\(',open('../internal/lz4block/'+f).read(),re.M)[1],re.M)
+def contract(f,name): return re.findall(r'^//lean:.*',re.search(r'((?:^//.*\n)*)^func '+re.escape(name)+r'\(',open('../internal/lz4block/'+f).read(),re.M)[1],re.M)
 if [l.replace('result0','di').replace('result1','anchor') for l in contract('block.go','compressBlockCoreGo')]!=contract('encode_asm.go','compressBlockCore'): die('compressBlockCoreGo and compressBlockCore have different contracts')
+# Where it has none for HC, a file only has next, which calls nextGo. go2lean reads the other next, so proof_lean.go has this one as nextOther.
+NEXT='func (t *hcTables[T]) next'; text={f:open(f'../internal/lz4block/{f}').read() for f in ['hc_other.go','proof_lean.go']}
+def body(f,name): return re.search('^'+re.escape(name)+r'(\(.*?^}\n)',text[f],re.M|re.S)[1]
+if re.sub(r'^//.*\n+','',text['hc_other.go'],flags=re.M)!='package lz4block\n\n'+NEXT+body('proof_lean.go',NEXT+'Other'): die('internal/lz4block/hc_other.go is not nextOther in proof_lean.go, which is proved')
+if contract('proof_lean.go',NEXT[5:]+'Other')!=contract('hc_asm.go',NEXT[5:]): die('nextOther and next have different contracts')
 without=[(goos,arch,t) for goos,arch in re.findall(r'^(\w+)/(\w+)$',DIST,re.M) for t in ['nounsafe','purego']+['']*(arch not in('amd64','arm64'))]
 with concurrent.futures.ThreadPoolExecutor(8) as ex:
     for b,built in zip(without,ex.map(lambda b:files(*b[:2],'0','-tags='+b[2],pkgs=['./internal/lz4block']),without)):
         fs=set(re.findall(r'\w+\.\w+',built.split(': ',1)[1]))
-        if not {'block.go','encode_other.go','load_other.go'}<=fs or fs&{'encode_asm.go','load_unsafe.go'}: die('the proof of compressBlockCoreGo is not about the files that this system and tag build:',*b,built)
+        if not {'block.go','encode_other.go','hc_other.go','load_other.go'}<=fs or fs&{'encode_asm.go','hc_asm.go','load_unsafe.go'}: die('the proofs of compressBlockCoreGo and nextOther are not about the files that this system and tag build:',*b,built)
 # Other tags choose files too, and no build above sets them: a level of a CPU, as amd64.v3, a version of Go, or race. So a file may use only
 # these. The README says which of them the proofs do not cover.
 TAGS={'amd64','arm64','arm','gc','noasm','nounsafe','purego','lz4contract','lean','ignore'}

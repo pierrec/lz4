@@ -457,12 +457,23 @@ func (t *hcTables[T]) unset(src []byte) {
 // it, for any match, until seqs is full. It returns the number of matches and
 // the last position it looked at, and has added none after that. If longest
 // is more, seqs must have length 1.
+//
+//lean:requires sound(t, src, from) && wide(t, src) && from <= si && 0 <= low && low <= si && si < sn && sn+14 <= len(src) && len(src) <= 2147483647
+//lean:requires 3 <= longest && low+longest+5 <= len(src) && 1 <= len(seqs) && (longest != 3 ==> len(seqs) == 1)
+//lean:ensures soundTo(t, src, searched) && keepsStart(t, old(t)) && si <= searched && searched < sn && (longest != 3 ==> searched == si)
+//lean:ensures same(src, old(src)) && len(seqs) == len(old(seqs)) && 0 <= n && n <= len(seqs) && findsTo(src, seqs, n, low, longest, searched)
 func (t *hcTables[T]) nextGo(src []byte, seqs []hcSeq, from, si, low, sn, longest, depth int) (n, searched int) {
 	// All loads are within src: positions searched are below sn, mfLimit
 	// bytes before its end, matches end at most 7 bytes past sn, and
 	// candidates are earlier positions.
 	r := newSrcReader(src)
+	//lean:invariant sound(t, src, from) && keepsStart(t, old(t)) && same(src, old(src)) && len(seqs) == len(old(seqs)) && 0 <= n && n < len(seqs)
+	//lean:invariant from <= si && old(si) <= si && si < sn && 0 <= low && low <= si && longest == old(longest) && low+longest+5 <= len(src)
+	//lean:invariant (longest != 3 ==> si == old(si)) && upTo(src, seqs, n, old(low), longest, si, low)
+	//lean:decreases sn - si
 	for {
+		//lean:invariant sound(t, src, from) && keepsStart(t, old(t)) && from <= si
+		//lean:decreases si - from
 		for ; from < si; from++ {
 			h := blockHashHC(r.load32(src, from))
 			t.chainTable[from&winMask] = t.hashTable[h]
@@ -484,6 +495,9 @@ func (t *hcTables[T]) nextGo(src []byte, seqs []hcSeq, from, si, low, sn, longes
 		// The comparison advances 8 bytes at a time while ml < sn-si, so no
 		// match can go further than sn-si rounded up to a multiple of 8.
 		maxLen := (sn - si + 7) &^ 7
+		//lean:invariant walks(t, si, next) && leads(src, si, low, sn, longest, best, back, offset)
+		//lean:invariant 0 <= end && (end == 0 || end <= best-maxBack-3) && loadsAt(src, si, end, tail)
+		//lean:decreases try
 		for try := depth; try > 0 && next > 0 && si-next < winSize; try-- {
 			// Load the following position first: it does not depend on the
 			// comparison, and the walk is bound by these dependent loads.
@@ -493,6 +507,9 @@ func (t *hcTables[T]) nextGo(src []byte, seqs []hcSeq, from, si, low, sn, longes
 				continue
 			}
 			ml := 0
+			//lean:invariant 0 <= ml && ml <= maxLen && equal(src, cand, si, ml) && (ml%8 == 0 || differs(src, cand, si, ml))
+			//lean:invariant ended() ==> ml >= maxLen || differs(src, cand, si, ml)
+			//lean:decreases maxLen - ml
 			for ml < maxLen {
 				if x := r.load64(src, cand+ml) ^ r.load64(src, si+ml); x != 0 {
 					ml += bits.TrailingZeros64(x) >> 3
@@ -504,6 +521,8 @@ func (t *hcTables[T]) nextGo(src []byte, seqs []hcSeq, from, si, low, sn, longes
 				continue
 			}
 			b, limit := 0, min(maxBack, cand)
+			//lean:invariant 0 <= b && b <= limit && equalBack(src, cand, si, b)
+			//lean:decreases limit - b
 			for b < limit && src[si-b-1] == src[cand-b-1] {
 				b++
 			}

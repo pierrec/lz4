@@ -217,13 +217,17 @@ go_spec compressBlockHC.correct
 /-! ### `CompressorHC.CompressBlock` -/
 open Bridge (bytes bytes_len)
 open HcGo (entry tabs)
-theorem fits_i32 {n : Nat} (h : n ≤ 2147483647) : HcGo.Fits Int32 n := fun p hp => by
+theorem fits_i32 {n : Nat} (h : n ≤ 2147483647) : HcGo.Fits Int32 n := by
+  refine ⟨fun p hp => ?_, fun x => ⟨x.le_toInt, x.toInt_lt⟩⟩
   show (Int32.ofInt p).toInt = p
   rw [Int32.toInt_ofInt]; exact Int.bmod_eq_of_le (by simp) (by simp; omega)
-theorem fits_u16 {n : Nat} (h : n ≤ 65536) : HcGo.Fits UInt16 n := fun p hp => by
-  show ((UInt16.ofInt p).toNat : Int) = p
-  have e : (UInt16.ofInt p).toNat = ((p : Int) % 65536).toNat := by simp [UInt16.ofInt, UInt16.toNat_ofNat']; omega
-  rw [e]; omega
+theorem fits_u16 {n : Nat} (h : n ≤ 65536) : HcGo.Fits UInt16 n := by
+  refine ⟨fun p hp => ?_, fun x => ?_⟩
+  · show ((UInt16.ofInt p).toNat : Int) = p
+    have e : (UInt16.ofInt p).toNat = ((p : Int) % 65536).toNat := by simp [UInt16.ofInt, UInt16.toNat_ofNat']; omega
+    rw [e]; omega
+  · show -2147483648 ≤ (x.toNat : Int) ∧ (x.toNat : Int) < 2147483648
+    have := x.toNat_lt; omega
 section
 variable {T : Type} [Inhabited T] [DecidableEq T] [GoInteger T] {t : hcTables T} {h : Slice T} {src : Slice UInt8}
 /-- Tables that hold no position, whatever is in `chainTable`. -/

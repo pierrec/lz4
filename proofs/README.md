@@ -95,12 +95,14 @@ The header that a `Writer` starts a frame with comes from the same file:
 | `FrameDescriptor.header.correct` | If the fields of a `FrameDescriptor` are those of a descriptor by `Fmt.Desc`, `header` writes the magic number, that descriptor and its checksum, and returns their length. |
 | `FrameDescriptor.header.legacy` | For a legacy frame it writes the magic number, and returns 4. |
 
-The methods that three of the options call:
+The methods that five of the options call:
 
 | What | What is proved, in `Lz4/Go/Writer.lean` |
 |---|---|
 | `FrameDescriptor.SetSize.sets` | `SetSize` stores the content size, and sets its flag if it is not 0. |
 | `FrameDescriptor.SetDictID.sets` | `SetDictID` does the same for the dictionary ID. |
+| `FrameDescriptor.SetBlockChecksum.sets` | `SetBlockChecksum` sets or clears the flag for checksums of the blocks. |
+| `FrameDescriptor.SetContentChecksum.sets` | `SetContentChecksum` does the same for the checksum of the content. |
 | `FrameDescriptor.SetBlockSize.sets` | `SetBlockSize` sets the code of a block size of the format, and for a frame that can be legacy also that of 8 MB. |
 | `FrameDescriptor.SetBlockSize.rejects` | For any other size it returns an error, and changes nothing. |
 
@@ -166,11 +168,12 @@ those. The block checksums, the content checksum and the content size, where a f
 
 **The code around the compressors is trusted too, and not proved.** That is `Writer`, `CompressingReader`, `Frame` and `FrameDataBlock`,
 which cut the input into blocks, compress each with a compressor that is new or has been used before, store data that does not compress, and
-write the size of each block, the checksums and the end mark, with goroutines or without. `Writes` says what they should do. The setters of
-the flags and of the size of a block, `initW`, and the methods that set the block size, the content size and the dictionary ID, are not
-trusted: `Writes` has the Go code of each, and the proofs are about that, with any arguments. It does not matter which option calls which
-method. That nothing else changes the descriptor of a `Writer` is said by hand, in `Configured`, and not proved. `check.py` searches the
-options, `Writer`, `CompressingReader` and `FrameDataBlock` for code that does, but not `Frame`, which has the methods. That the options
+write the size of each block, the checksums and the end mark, with goroutines or without. `Writes` says what they should do. The setter of
+the size of a block, `initW`, and the methods of the frame's descriptor that the options call are not trusted: `Writes` has the Go code of
+each, and the proofs are about that, with any arguments. It does not matter which option calls which method. The fields of a descriptor are
+not exported, so Go does not compile an option that changes them in another way. It could only put a whole new descriptor in place of the
+old one. That `Writer` does not, and that `internal/lz4stream` changes a `Writer`'s descriptor only as `Configured` says, is trusted.
+`check.py` compares the names of the exported methods with those that it knows, and searches `block.go` for a change. That the options
 reject a dictionary for a legacy frame is only trusted. A bug there or in the rest, such as blocks in the wrong order, could still make
 `Writer` write a file that decodes to other data or not at all. Tests, the race detector and the fuzzers look for those.
 

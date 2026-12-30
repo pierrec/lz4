@@ -35,11 +35,11 @@ theorem stands_iff {data new : List Byte} : Stands dict seen p data new ↔ new.
   · exact And.comm
 
 /-! ### Where the parser is -/
-abbrev desc (p : parser) : Desc := descOf p.Descriptor.Flags.toNat p.Descriptor.ContentSize.toNat p.Descriptor.DictID.toNat
+abbrev desc (p : parser) : Desc := descOf p.Descriptor.flags.toNat p.Descriptor.contentSize.toNat p.Descriptor.dictID.toNat
 /-- In a legacy frame, after `seen`. -/
 structure InLegacy (p : parser) (seen : List Byte) : Prop where
   legacy : p.legacy = true
-  flags : p.Descriptor.Flags = 0
+  flags : p.Descriptor.flags = 0
   most : p.most = 8421520
   size : p.size = .ofNat seen.length
 /-- In a frame with this descriptor, after `seen`. -/
@@ -276,7 +276,7 @@ theorem Reads.means (h : Reads dict p seen file out) : seen.length + out.length 
       split at hn
       · next b3 =>
         cases hn
-        by_cases z : p.Descriptor.ContentSize = 0
+        by_cases z : p.Descriptor.contentSize = 0
         · exact .inr (by rw [z]; rfl)
         · have := h2 ⟨fun h => by have := (size_bit _).1 h; omega, z⟩
           rw [f.size] at this; have := congrArg UInt64.toNat this
@@ -316,10 +316,10 @@ theorem read_blocks {d : Desc} {enc fin : List Byte} (b : Blocks d dict seen enc
     intro p n f
     refine ⟨[], (List.append_nil _).symm, ?_⟩
     have hc : contentSum p = d.contentSum := by rw [← f.desc]; rfl
-    have hz : sized { p with next := 6 } → p.size = p.Descriptor.ContentSize := by
+    have hz : sized { p with next := 6 } → p.size = p.Descriptor.contentSize := by
       rintro ⟨h1, h2⟩
-      have b3 : p.Descriptor.Flags.toNat / 8 % 2 = 1 := by have h1 := mt (size_bit _).2 h1; dsimp only at h1; omega
-      have := sz p.Descriptor.ContentSize.toNat (by rw [← f.desc]; simp only [desc, descOf, b3, ite_true]; rfl)
+      have b3 : p.Descriptor.flags.toNat / 8 % 2 = 1 := by have h1 := mt (size_bit _).2 h1; dsimp only at h1; omega
+      have := sz p.Descriptor.contentSize.toNat (by rw [← f.desc]; simp only [desc, descOf, b3, ite_true]; rfl)
       rcases this with h | h
       · rw [f.size, ← h]; exact UInt64.ofNat_toNat
       · exact absurd (UInt64.toNat_inj.1 h) h2

@@ -51,14 +51,14 @@ theorem fields_eq {f size id : Nat} {d : Desc} (hf : le 2 f = [Fmt.b d.flg, Fmt.
 /-- What `header` returns. -/
 structure Wrote (fd : FrameDescriptor) (size : Nat) (d : Desc) (n : Int64) (fd' : Option FrameDescriptor) (b : Slice UInt8) : Prop where
   len : n.toInt = (d.header.length : Int)
-  same : ∃ c, fd' = some { fd with Checksum := c }
+  same : ∃ c, fd' = some { fd with checksum := c }
   size : b.data.size = size
   starts : (bytes b).take d.header.length = d.header
 theorem wrote_of {fd : FrameDescriptor} {d : Desc} {b a b' : Slice UInt8} {F : List Byte} {o n : Int64} {r : UInt32} {size : Nat} (s : Starts b (le 4 0x184D2204 ++ F)) (E : d.fields = F)
     (C : xxh32.checks a r) (hb : ∀ i : Nat, b'.data[i]! = if i = o.toInt.toNat then conv (r >>> 8) else b.data[i]!)
     (az : a.data.size = F.length) (av : ∀ k : Nat, k < a.data.size → a.data[k]! = b.data[(4 : Int64).toInt.toNat + k]!) (z : b'.data.size = b.data.size) (sz : b.data.size = size)
     (e : o.toInt = 4 + (F.length : Int)) (l : 4 + F.length < size) (en : n.toInt = 5 + (F.length : Int)) :
-    Wrote fd size d n (some { fd with Checksum := conv (r >>> 8) }) b' := by
+    Wrote fd size d n (some { fd with checksum := conv (r >>> 8) }) b' := by
   have L : (le 4 0x184D2204 ++ F).length = 4 + F.length := by rw [List.length_append, le_length]
   have t4 : (4 : Int64).toInt.toNat = 4 := rfl
   rw [t4] at av
@@ -84,8 +84,8 @@ theorem legacy_spec {fd : FrameDescriptor} {b : Slice UInt8} (z : 4 ≤ b.data.s
     | exact starts_put ⟪_ ∧ _⟫.2
 /-- A length, of bytes that are written one field after another. -/
 macro "num" : tactic => `(tactic| (simp only [List.length_append, le_length]; first | rfl | omega))
-theorem header_spec {fd : FrameDescriptor} {b : Slice UInt8} {d : Desc} (z : 19 ≤ b.data.size) (hf : le 2 fd.Flags.toNat = [Fmt.b d.flg, Fmt.b (16 * d.maxCode)])
-    (hs : ∀ n ∈ d.size, n = fd.ContentSize.toNat) (hi : ∀ n ∈ d.dictID, n = fd.DictID.toNat) :
+theorem header_spec {fd : FrameDescriptor} {b : Slice UInt8} {d : Desc} (z : 19 ≤ b.data.size) (hf : le 2 fd.flags.toNat = [Fmt.b d.flg, Fmt.b (16 * d.maxCode)])
+    (hs : ∀ n ∈ d.size, n = fd.contentSize.toNat) (hi : ∀ n ∈ d.dictID, n = fd.dictID.toNat) :
     ⦃ fun _ => True ⦄ FrameDescriptor.header (some fd) b false ⦃ fun r _ => Wrote fd b.data.size d r.1 r.2.1 r.2.2 ⦄ := by
   have E := fields_eq hf hs hi
   have t4 : (4 : Int64).toInt = 4 := rfl
@@ -109,8 +109,8 @@ theorem header_spec {fd : FrameDescriptor} {b : Slice UInt8} {d : Desc} (z : 19 
     have S := starts_put ⟪_ = Binary.bytesOf false 4 (UInt32.toNat 407708164) ++ _⟫
     have S := starts_add S ⟪_ = Binary.bytesOf false 2 _ ++ _⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ (by num) (by num)
     try have S := starts_add S ⟪_ = Binary.bytesOf false 8 _ ++ _⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ (by num) (by num)
-    try have S := starts_add S ⟪_ = Binary.bytesOf false 4 fd.DictID.toNat ++ _⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ (by num) (by num)
-    by_cases h8 : fd.Flags.toNat / 8 % 2 = 0 <;> by_cases h1 : fd.Flags.toNat % 2 = 0 <;> first
+    try have S := starts_add S ⟪_ = Binary.bytesOf false 4 fd.dictID.toNat ++ _⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ (by num) (by num)
+    by_cases h8 : fd.flags.toNat / 8 % 2 = 0 <;> by_cases h1 : fd.flags.toNat % 2 = 0 <;> first
       | contradiction
       | (try simp only [List.append_assoc] at S
          simp only [h8, h1, ite_true, ite_false, List.append_nil, List.nil_append] at E
@@ -127,9 +127,9 @@ theorem FrameDescriptor.header.legacy (fd : FrameDescriptor) (b : Slice UInt8) (
   obtain ⟨⟨n, fd', b'⟩, w', e, h1, h2, h3, h4⟩ := returns (legacy_spec (fd := fd) z) w
   cases h2; obtain rfl : n = 4 := Int64.toInt_inj.1 h1
   exact ⟨b', w', e, h3, h4⟩
-theorem FrameDescriptor.header.correct (fd : FrameDescriptor) (d : Desc) (b : Slice UInt8) (w : World) (hf : le 2 fd.Flags.toNat = [Fmt.b d.flg, Fmt.b (16 * d.maxCode)])
-    (hs : ∀ n ∈ d.size, n = fd.ContentSize.toNat) (hi : ∀ n ∈ d.dictID, n = fd.DictID.toNat) (z : 19 ≤ b.data.size) :
-    ∃ n c b' w', FrameDescriptor.header (some fd) b false w = .ok ((n, some { fd with Checksum := c }, b'), w') ∧ n.toInt = d.header.length ∧
+theorem FrameDescriptor.header.correct (fd : FrameDescriptor) (d : Desc) (b : Slice UInt8) (w : World) (hf : le 2 fd.flags.toNat = [Fmt.b d.flg, Fmt.b (16 * d.maxCode)])
+    (hs : ∀ n ∈ d.size, n = fd.contentSize.toNat) (hi : ∀ n ∈ d.dictID, n = fd.dictID.toNat) (z : 19 ≤ b.data.size) :
+    ∃ n c b' w', FrameDescriptor.header (some fd) b false w = .ok ((n, some { fd with checksum := c }, b'), w') ∧ n.toInt = d.header.length ∧
       b'.data.size = b.data.size ∧ (bytes b').take d.header.length = d.header := by
   obtain ⟨⟨n, _, b'⟩, w', e, h1, ⟨c, rfl⟩, h3, h4⟩ := returns (header_spec z hf hs hi) w
   exact ⟨n, c, b', w', e, h1, h3, h4⟩

@@ -246,9 +246,9 @@ If the fields of `fd` are those of the descriptor `d`, `header` writes `d.header
 section
 open internal.lz4stream
 open Fmt (le)
-proved FrameDescriptor.header.correct : ∀ (fd : FrameDescriptor) (d : Fmt.Desc) b w, le 2 fd.Flags.toNat = [Fmt.b d.flg, Fmt.b (16 * d.maxCode)] →
-  (∀ n ∈ d.size, n = fd.ContentSize.toNat) → (∀ n ∈ d.dictID, n = fd.DictID.toNat) → 19 ≤ b.data.size →
-  ∃ n c b' u, FrameDescriptor.header (some fd) b false w = .ok ((n, some { fd with Checksum := c }, b'), u) ∧ n.toInt = d.header.length ∧
+proved FrameDescriptor.header.correct : ∀ (fd : FrameDescriptor) (d : Fmt.Desc) b w, le 2 fd.flags.toNat = [Fmt.b d.flg, Fmt.b (16 * d.maxCode)] →
+  (∀ n ∈ d.size, n = fd.contentSize.toNat) → (∀ n ∈ d.dictID, n = fd.dictID.toNat) → 19 ≤ b.data.size →
+  ∃ n c b' u, FrameDescriptor.header (some fd) b false w = .ok ((n, some { fd with checksum := c }, b'), u) ∧ n.toInt = d.header.length ∧
     b'.data.size = b.data.size ∧ (Bridge.bytes b').take d.header.length = d.header given internal.xxh32.ChecksumZero.trusted
 proved FrameDescriptor.header.legacy : ∀ fd b w, 4 ≤ b.data.size →
   ∃ b' u, FrameDescriptor.header (some fd) b true w = .ok ((4, some fd, b'), u) ∧ b'.data.size = b.data.size ∧ (Bridge.bytes b').take 4 = le 4 0x184C2102
@@ -267,12 +267,16 @@ proved Writes.reads : ∀ legacy dict src file out p, Writes legacy dict src fil
   given internal.xxh32.ChecksumZero.trusted, compressBlockChunk.trusted, hcNext16.trusted, hcNext32.trusted
 -- What the options set, and that they leave the other fields and flags as they were.
 proved FrameDescriptor.SetSize.sets : ∀ fd n,
-  FrameDescriptor.SetSize (some fd) n = .ok (some { fd with ContentSize := n, Flags := fd.Flags &&& ~~~8 ||| if n = 0 then 0 else 8 })
+  FrameDescriptor.SetSize (some fd) n = .ok (some { fd with contentSize := n, flags := fd.flags &&& ~~~8 ||| if n = 0 then 0 else 8 })
 proved FrameDescriptor.SetDictID.sets : ∀ fd id,
-  FrameDescriptor.SetDictID (some fd) id = .ok (some { fd with DictID := id, Flags := fd.Flags &&& ~~~1 ||| if id = 0 then 0 else 1 })
+  FrameDescriptor.SetDictID (some fd) id = .ok (some { fd with dictID := id, flags := fd.flags &&& ~~~1 ||| if id = 0 then 0 else 1 })
+proved FrameDescriptor.SetBlockChecksum.sets : ∀ fd v,
+  FrameDescriptor.SetBlockChecksum (some fd) v = .ok (some { fd with flags := fd.flags &&& ~~~16 ||| if v then 16 else 0 })
+proved FrameDescriptor.SetContentChecksum.sets : ∀ fd v,
+  FrameDescriptor.SetContentChecksum (some fd) v = .ok (some { fd with flags := fd.flags &&& ~~~4 ||| if v then 4 else 0 })
 proved FrameDescriptor.SetBlockSize.sets : ∀ fd size legacy (i : UInt16),
   (size, i) ∈ [(65536, 4), (262144, 5), (1048576, 6), (4194304, 7)] ∨ legacy = true ∧ size = 8388608 ∧ i = 3 →
-  FrameDescriptor.SetBlockSize (some fd) size legacy = .ok (none, some { fd with Flags := fd.Flags &&& ~~~(0x7000 : UInt16) ||| i <<< 12 })
+  FrameDescriptor.SetBlockSize (some fd) size legacy = .ok (none, some { fd with flags := fd.flags &&& ~~~(0x7000 : UInt16) ||| i <<< 12 })
 proved FrameDescriptor.SetBlockSize.rejects : ∀ fd size legacy, size ∉ [65536, 262144, 1048576, 4194304] → ¬(legacy = true ∧ size = 8388608) →
   ∃ e, FrameDescriptor.SetBlockSize (some fd) size legacy = .ok (some e, some fd)
 -- There is such a file for every input.

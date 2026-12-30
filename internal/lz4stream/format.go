@@ -55,7 +55,7 @@ func (p *parser) magic(x uint32) error {
 		p.legacy = true
 		p.most = lz4block.CompressBlockBound(int(lz4block.Block8Mb))
 		p.size = 0
-		p.Descriptor.Flags = 0
+		p.Descriptor.flags = 0
 	case x>>4 == frameSkipMagic>>4: // all 16 values are valid
 		p.next = atSkip
 	default:
@@ -88,26 +88,26 @@ func (p *parser) descriptor(b []byte) error {
 	p.legacy = false // only now, as magic may have ended a legacy frame
 	p.size = 0
 	fd := &p.Descriptor
-	fd.Flags = DescriptorFlags(binary.LittleEndian.Uint16(b))
-	if fd.Flags.Size() {
-		fd.ContentSize = binary.LittleEndian.Uint64(b[2:])
+	fd.flags = DescriptorFlags(binary.LittleEndian.Uint16(b))
+	if fd.flags.Size() {
+		fd.contentSize = binary.LittleEndian.Uint64(b[2:])
 	}
 	n := len(b) - 1
-	fd.Checksum = b[n]
-	if c := descriptorChecksum(b[:n]); fd.Checksum != c {
-		return fmt.Errorf("%w: got %x; expected %x", lz4errors.ErrInvalidHeaderChecksum, c, fd.Checksum)
+	fd.checksum = b[n]
+	if c := descriptorChecksum(b[:n]); fd.checksum != c {
+		return fmt.Errorf("%w: got %x; expected %x", lz4errors.ErrInvalidHeaderChecksum, c, fd.checksum)
 	}
-	if v := fd.Flags.Version(); v != 1 {
+	if v := fd.flags.Version(); v != 1 {
 		return fmt.Errorf("%w: version %d", lz4errors.ErrInvalidFrameDescriptor, v)
 	}
-	if fd.Flags&descriptorReserved != 0 {
-		return fmt.Errorf("%w: reserved bits %#04x set", lz4errors.ErrInvalidFrameDescriptor, uint16(fd.Flags&descriptorReserved))
+	if fd.flags&descriptorReserved != 0 {
+		return fmt.Errorf("%w: reserved bits %#04x set", lz4errors.ErrInvalidFrameDescriptor, uint16(fd.flags&descriptorReserved))
 	}
-	fd.DictID = 0
-	if fd.Flags.DictID() {
-		fd.DictID = binary.LittleEndian.Uint32(b[n-4:])
+	fd.dictID = 0
+	if fd.flags.DictID() {
+		fd.dictID = binary.LittleEndian.Uint32(b[n-4:])
 	}
-	size := fd.Flags.BlockSizeIndex()
+	size := fd.flags.BlockSizeIndex()
 	if !size.IsValid() {
 		return lz4errors.ErrOptionInvalidBlockSize
 	}
@@ -175,8 +175,8 @@ func (p *parser) end(want, got uint32) error {
 	}
 	// A declared size of 0 means unknown, as in the C library: releases up to
 	// v4.1.30 wrote it for data of any size after SizeOption and Reset.
-	if fd := &p.Descriptor; fd.Flags.Size() && fd.ContentSize != 0 && p.size != fd.ContentSize {
-		return fmt.Errorf("%w: got %d; expected %d", lz4errors.ErrInvalidContentSize, p.size, fd.ContentSize)
+	if fd := &p.Descriptor; fd.flags.Size() && fd.contentSize != 0 && p.size != fd.contentSize {
+		return fmt.Errorf("%w: got %d; expected %d", lz4errors.ErrInvalidContentSize, p.size, fd.contentSize)
 	}
 	p.next = atMagic
 	return nil
@@ -191,18 +191,18 @@ func (fd *FrameDescriptor) header(b []byte, legacy bool) int {
 		return 4
 	}
 	binary.LittleEndian.PutUint32(b, frameMagic)
-	binary.LittleEndian.PutUint16(b[4:], uint16(fd.Flags))
+	binary.LittleEndian.PutUint16(b[4:], uint16(fd.flags))
 	n := 6
-	if fd.Flags.Size() {
-		binary.LittleEndian.PutUint64(b[n:], fd.ContentSize)
+	if fd.flags.Size() {
+		binary.LittleEndian.PutUint64(b[n:], fd.contentSize)
 		n += 8
 	}
-	if fd.Flags.DictID() {
-		binary.LittleEndian.PutUint32(b[n:], fd.DictID)
+	if fd.flags.DictID() {
+		binary.LittleEndian.PutUint32(b[n:], fd.dictID)
 		n += 4
 	}
-	fd.Checksum = descriptorChecksum(b[4:n])
-	b[n] = fd.Checksum
+	fd.checksum = descriptorChecksum(b[4:n])
+	b[n] = fd.checksum
 	return n + 1
 }
 

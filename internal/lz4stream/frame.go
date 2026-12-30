@@ -45,9 +45,9 @@ func (f *Frame) Reset(num int) {
 	f.NextFrame(num)
 	f.next = atMagic
 	f.legacy = false
-	// ContentSize is kept: it is a Writer option, and readers only use it
+	// contentSize is kept: it is a Writer option, and readers only use it
 	// when the descriptor they parsed has the size flag.
-	f.Descriptor.Checksum = 0
+	f.Descriptor.checksum = 0
 }
 
 // NextFrame is Reset for a reader that goes on with the same source.
@@ -72,14 +72,14 @@ func (f *Frame) CloseW(dst io.Writer, num int) error {
 	if f.isLegacy() {
 		return nil
 	}
-	if f.Descriptor.Flags.Size() && f.size != f.Descriptor.ContentSize {
+	if f.Descriptor.flags.Size() && f.size != f.Descriptor.contentSize {
 		// Leave the frame without its end mark: it is invalid anyway.
-		return fmt.Errorf("%w: wrote %d; expected %d", lz4errors.ErrInvalidContentSize, f.size, f.Descriptor.ContentSize)
+		return fmt.Errorf("%w: wrote %d; expected %d", lz4errors.ErrInvalidContentSize, f.size, f.Descriptor.contentSize)
 	}
 	buf := f.buf[:0]
 	// End mark (data block size of uint32(0)).
 	buf = append(buf, 0, 0, 0, 0)
-	if f.Descriptor.Flags.ContentChecksum() {
+	if f.Descriptor.flags.ContentChecksum() {
 		buf = f.checksum.Sum(buf)
 	}
 	_, err := WriteAll(dst, buf)
@@ -96,7 +96,7 @@ func (f *Frame) BlockSizeIndex() lz4block.BlockSizeIndex {
 	if f.isLegacy() {
 		return lz4block.Index(lz4block.Block8Mb)
 	}
-	return f.Descriptor.Flags.BlockSizeIndex()
+	return f.Descriptor.flags.BlockSizeIndex()
 }
 
 // ParseHeaders reads up to the first block of the next frame.
@@ -171,7 +171,7 @@ func (f *Frame) CloseR(src io.Reader) (err error) {
 		f.parser, f.checksum = r.frame.parser, r.frame.checksum
 	}
 	var want, got uint32
-	if f.Descriptor.Flags.ContentChecksum() {
+	if f.Descriptor.flags.ContentChecksum() {
 		if want, err = f.readUint32(src); err != nil {
 			return err
 		}
@@ -180,16 +180,27 @@ func (f *Frame) CloseR(src io.Reader) (err error) {
 	return f.end(want, got)
 }
 
+// FrameDescriptor describes a frame. Its fields are not exported, so that other
+// packages can change them only with its methods.
 type FrameDescriptor struct {
-	Flags       DescriptorFlags
-	ContentSize uint64
-	DictID      uint32 // read from the descriptor if Flags.DictID()
-	Checksum    uint8
+	flags       DescriptorFlags
+	contentSize uint64
+	dictID      uint32 // read from the descriptor if flags.DictID()
+	checksum    uint8
 }
 
+// Flags returns a copy of the flags.
+func (fd *FrameDescriptor) Flags() DescriptorFlags { return fd.flags }
+
+// ContentSize returns the size of the content, if Flags().Size().
+func (fd *FrameDescriptor) ContentSize() uint64 { return fd.contentSize }
+
+// DictID returns the ID of the dictionary, if Flags().DictID().
+func (fd *FrameDescriptor) DictID() uint32 { return fd.dictID }
+
 func (fd *FrameDescriptor) initW() {
-	fd.Flags.VersionSet(1)
-	fd.Flags.BlockIndependenceSet(true)
+	fd.flags.VersionSet(1)
+	fd.flags.BlockIndependenceSet(true)
 }
 
 // SetBlockSize sets the size of the blocks. Only a frame that can be legacy
@@ -199,24 +210,30 @@ func (fd *FrameDescriptor) SetBlockSize(size uint32, legacy bool) error {
 	if !i.IsValid() && !(legacy && lz4block.IsValid(size)) {
 		return fmt.Errorf("%w: %d", lz4errors.ErrOptionInvalidBlockSize, size)
 	}
-	fd.Flags.BlockSizeIndexSet(i)
+	fd.flags.BlockSizeIndexSet(i)
 	return nil
 }
 
 // SetSize sets the size of the content, which 0 leaves out of the header.
 func (fd *FrameDescriptor) SetSize(size uint64) {
-	fd.Flags.SizeSet(size > 0)
-	fd.ContentSize = size
+	fd.flags.SizeSet(size > 0)
+	fd.contentSize = size
 }
 
 // SetDictID sets the ID of the dictionary, which 0 leaves out of the header.
 func (fd *FrameDescriptor) SetDictID(id uint32) {
-	fd.Flags.DictIDSet(id != 0)
-	fd.DictID = id
+	fd.flags.DictIDSet(id != 0)
+	fd.dictID = id
 }
 
+// SetBlockChecksum sets whether each block has a checksum.
+func (fd *FrameDescriptor) SetBlockChecksum(v bool) { fd.flags.BlockChecksumSet(v) }
+
+// SetContentChecksum sets whether the frame ends with a checksum of its content.
+func (fd *FrameDescriptor) SetContentChecksum(v bool) { fd.flags.ContentChecksumSet(v) }
+
 func (fd *FrameDescriptor) Write(f *Frame, dst io.Writer) error {
-	if fd.Checksum > 0 {
+	if fd.checksum > 0 {
 		// Header already written.
 		return nil
 	}

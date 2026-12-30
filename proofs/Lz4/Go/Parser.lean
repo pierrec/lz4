@@ -14,7 +14,7 @@ theorem mayEnd_eq : parser.mayEnd (some p) = .ok (decide (p.next = 0 ∨ p.legac
 theorem bound_eq : internal.lz4block.CompressBlockBound 8388608 = .ok 8421520 := by rfl
 theorem magic_eq : Goes (parser.magic (some p) x) q ↔
     x = 407708164 ∧ q = { p with next := 2 } ∨
-    x = 407642370 ∧ q = { p with next := 3, legacy := true, most := 8421520, size := 0, Descriptor := { p.Descriptor with Flags := 0 } } ∨
+    x = 407642370 ∧ q = { p with next := 3, legacy := true, most := 8421520, size := 0, Descriptor := { p.Descriptor with flags := 0 } } ∨
     x >>> 4 = 25481893 ∧ q = { p with next := 1 } := by
   unfold Goes parser.magic
   by_cases h1 : x = 407708164
@@ -68,11 +68,11 @@ theorem peek_true : Goes (parser.peek (some p) true) q ↔ sizeOf (conv p.size) 
     simp only [Goes, h, h', Ptr.get, bind, Except.bind, pure, Except.pure, Bool.not_true, ite_false, Bool.false_eq_true, ne_eq, not_false_eq_true, true_and]
     cases parser.data (some p) (conv p.size) <;> simp [Prod.ext_iff]
 /-- A content size that is given, and is not 0. -/
-def sized (p : parser) : Prop := (p.Descriptor.Flags >>> 3) &&& 1 ≠ 0 ∧ p.Descriptor.ContentSize ≠ 0
-theorem end_eq {want got : UInt32} : Goes (parser.end (some p) want got) q ↔ want = got ∧ (sized p → p.size = p.Descriptor.ContentSize) ∧ q = { p with next := 0 } := by
+def sized (p : parser) : Prop := (p.Descriptor.flags >>> 3) &&& 1 ≠ 0 ∧ p.Descriptor.contentSize ≠ 0
+theorem end_eq {want got : UInt32} : Goes (parser.end (some p) want got) q ↔ want = got ∧ (sized p → p.size = p.Descriptor.contentSize) ∧ q = { p with next := 0 } := by
   unfold Goes parser.end DescriptorFlags.Size sized
   by_cases h : want = got
-  · by_cases h1 : (p.Descriptor.Flags >>> 3) &&& 1 = 0 <;> by_cases h2 : p.Descriptor.ContentSize = 0 <;> by_cases h3 : p.size = p.Descriptor.ContentSize <;>
+  · by_cases h1 : (p.Descriptor.flags >>> 3) &&& 1 = 0 <;> by_cases h2 : p.Descriptor.contentSize = 0 <;> by_cases h3 : p.size = p.Descriptor.contentSize <;>
       simp [h, h1, h2, h3, Ptr.modify, Ptr.get, bind, Except.bind, pure, Except.pure, eq_comm, errorfW]
   · simp [h, pure, Except.pure, errorfW]
 end internal.lz4stream

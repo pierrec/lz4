@@ -32,25 +32,25 @@ func TestFrameDescriptor(t *testing.T) {
 			}
 			fd := f.Descriptor
 
-			if got, want := fd.Flags.BlockChecksum(), tc.bsum; got != want {
+			if got, want := fd.flags.BlockChecksum(), tc.bsum; got != want {
 				t.Fatalf("got %v; want %v\n", got, want)
 			}
-			if got, want := fd.Flags.Size(), tc.csize; got != want {
+			if got, want := fd.flags.Size(), tc.csize; got != want {
 				t.Fatalf("got %v; want %v\n", got, want)
 			}
-			if got, want := fd.Flags.ContentChecksum(), tc.csum; got != want {
+			if got, want := fd.flags.ContentChecksum(), tc.csum; got != want {
 				t.Fatalf("got %v; want %v\n", got, want)
 			}
-			if got, want := fd.ContentSize, tc.size; got != want {
+			if got, want := fd.contentSize, tc.size; got != want {
 				t.Fatalf("got %v; want %v\n", got, want)
 			}
-			if got, want := fd.Flags.BlockSizeIndex(), lz4block.Index(tc.bsize); got != want {
+			if got, want := fd.flags.BlockSizeIndex(), lz4block.Index(tc.bsize); got != want {
 				t.Fatalf("got %v; want %v\n", got, want)
 			}
 
 			buf := new(bytes.Buffer)
 			fd.initW()
-			fd.Checksum = 0
+			fd.checksum = 0
 			if err := fd.Write(f, buf); err != nil {
 				t.Fatal(err)
 			}
@@ -95,10 +95,10 @@ func TestFrameDataBlock(t *testing.T) {
 			size := tc.size
 			zbuf := new(bytes.Buffer)
 			f := NewFrame()
-			f.Descriptor.Flags.BlockSizeIndexSet(lz4block.Index(size))
+			f.Descriptor.flags.BlockSizeIndexSet(lz4block.Index(size))
 			if size == lz4block.Block8Mb {
 				f.legacy = true
-				f.Descriptor.Flags = 0
+				f.Descriptor.flags = 0
 			}
 
 			block := NewFrameDataBlock(f)
@@ -133,7 +133,7 @@ func TestFrameDataBlock(t *testing.T) {
 func TestBlocksReuseBlockAcrossReset(t *testing.T) {
 	for _, name := range []string{"reader", "writer"} {
 		f := NewFrame()
-		f.Descriptor.Flags.BlockSizeIndexSet(lz4block.Index(lz4block.Block64Kb))
+		f.Descriptor.flags.BlockSizeIndexSet(lz4block.Index(lz4block.Block64Kb))
 		init := func() {
 			if name == "reader" {
 				if _, err := f.InitR(strings.NewReader(""), 1, nil); err != nil {

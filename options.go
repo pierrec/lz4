@@ -68,10 +68,10 @@ func BlockChecksumOption(flag bool) Option {
 			s := fmt.Sprintf("BlockChecksumOption(%v)", flag)
 			return lz4errors.Error(s)
 		case *Writer:
-			w.frame.Descriptor.Flags.BlockChecksumSet(flag)
+			w.frame.Descriptor.SetBlockChecksum(flag)
 			return nil
 		case *CompressingReader:
-			w.frame.Descriptor.Flags.BlockChecksumSet(flag)
+			w.frame.Descriptor.SetBlockChecksum(flag)
 			return nil
 		}
 		return lz4errors.ErrOptionNotApplicable
@@ -86,10 +86,10 @@ func ChecksumOption(flag bool) Option {
 			s := fmt.Sprintf("ChecksumOption(%v)", flag)
 			return lz4errors.Error(s)
 		case *Writer:
-			w.frame.Descriptor.Flags.ContentChecksumSet(flag)
+			w.frame.Descriptor.SetContentChecksum(flag)
 			return nil
 		case *CompressingReader:
-			w.frame.Descriptor.Flags.ContentChecksumSet(flag)
+			w.frame.Descriptor.SetContentChecksum(flag)
 			return nil
 		}
 		return lz4errors.ErrOptionNotApplicable

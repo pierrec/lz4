@@ -290,3 +290,54 @@ func repeats(src []byte, si, offset, n int) bool { return true }
 
 //lean:def ∀ k : Nat, k < (si.toInt - start.toInt + 4).toNat → src.data[(start.toInt - 4 - offset.toInt).toNat + k]! = src.data[(start.toInt - 4).toNat + k]!
 func repeatsTo(src []byte, start, offset, si int) bool { return true }
+
+// In what follows, nextGo looks for a match that covers si.
+
+// soundTo is sound for the positions up to last, and findsTo is finds with those as the ones that were searched.
+//
+//lean:def t ≠ none ∧ (0 ≤ (t.getD default).start.toInt ∧ (t.getD default).start.toInt ≤ src.data.size) ∧ HcGo.Sound (Bridge.bytes src) (t.getD default).hashTable (t.getD default).chainTable (t.getD default).start.toInt (last.toInt + 1)
+func soundTo[T hcPosition](t *hcTables[T], src []byte, last int) bool { return true }
+
+//lean:def HcGo.Finds (Bridge.bytes src) ((seqs.data.toList.map fun s => (s.pos.toInt, s.mLen.toInt, s.offset.toInt)).take n.toInt.toNat) seqs.data.size low.toInt longest.toInt (last.toInt + 1)
+func findsTo(src []byte, seqs []hcSeq, n, low, longest, last int) bool { return true }
+
+// upTo is that seqs[:n] are matches in order, longer than longest, that start before si. The first starts at low or later, and the
+// last ends at last.
+//
+//lean:def HcGo.UpTo (Bridge.bytes src) ((seqs.data.toList.map fun s => (s.pos.toInt, s.mLen.toInt, s.offset.toInt)).take n.toInt.toNat) low.toInt longest.toInt si.toInt last.toInt
+func upTo(src []byte, seqs []hcSeq, n, low, longest, si, last int) bool { return true }
+
+// walks is that t has the positions up to si, and that next is one of those before it, or 0.
+//
+//lean:def HcGo.Walks (t.getD default).hashTable (t.getD default).chainTable si.toInt next.toInt
+func walks[T hcPosition](t *hcTables[T], si, next int) bool { return true }
+
+// leads is that there is no match yet, or one of best bytes that is longer than longest, starts back bytes before si and has at least
+// 4 bytes from there on.
+//
+//lean:def offset.toInt = 0 ∧ back.toInt = 0 ∧ best = longest ∨ HcGo.Chosen src.data si.toInt low.toInt sn.toInt longest.toInt best.toInt back.toInt offset.toInt
+func leads(src []byte, si, low, sn, longest, best, back, offset int) bool { return true }
+
+// loadsAt is that x is the 4 bytes at si+off, and equalBack that the b bytes before cand are those before si.
+//
+//lean:def DictGo.Word src.data (si.toInt + off.toInt).toNat x
+func loadsAt(src []byte, si, off int, x uint32) bool { return true }
+
+//lean:def ∀ k : Nat, k < b.toInt.toNat → src.data[(cand.toInt - b.toInt).toNat + k]! = src.data[(si.toInt - b.toInt).toNat + k]!
+func equalBack(src []byte, cand, si, b int) bool { return true }
+
+// differs is that the bytes at cand+n and si+n do.
+//
+//lean:def src.data[cand.toInt.toNat + n.toInt.toNat]! ≠ src.data[si.toInt.toNat + n.toInt.toNat]!
+func differs(src []byte, cand, si, n int) bool { return true }
+
+// nextOther is next where there is no assembly, word for word, as proofs/check/check.py checks. It promises what the other next does.
+//
+//lean:requires sound(t, src, from) && wide(t, src) && from <= si && 0 <= low && low <= si && si < sn && sn+14 <= len(src) && len(src) <= 2147483647
+//lean:requires 3 <= longest && low+longest+5 <= len(src) && 1 <= depth && 1 <= len(seqs) && len(seqs) <= 64 && (longest != 3 ==> len(seqs) == 1)
+//lean:ensures sound(t, src, result1) && keepsStart(t, old(t)) && from < result1 && si < result1 && result1 <= sn && (longest != 3 ==> result1 == si+1)
+//lean:ensures same(src, old(src)) && len(seqs) == len(old(seqs)) && 0 <= result0 && result0 <= len(seqs) && finds(src, seqs, result0, low, longest, result1)
+func (t *hcTables[T]) nextOther(src []byte, seqs []hcSeq, from, si, low, sn, longest, depth int) (int, int) {
+	n, searched := t.nextGo(src, seqs, max(from, si-winSize), si, low, sn, longest, depth)
+	return n, searched + 1
+}

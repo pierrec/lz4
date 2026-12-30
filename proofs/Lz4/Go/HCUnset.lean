@@ -56,7 +56,7 @@ theorem placed_step (w : HcGo.Fits T src.data.size) (p : placed (some t) src i) 
   rw [s k, conv_u32]
   split
   · left
-    have := w 0 (by omega)
+    have := w.1 0 (by omega)
     show (GoInteger.toGoInt (GoInteger.ofGoInt (Int64.toInt 0) : T) % 4294967296).toNat = 0
     have z0 : Int64.toInt 0 = ((0 : Nat) : Int) := by decide
     rw [z0, this]; decide

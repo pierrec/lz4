@@ -168,10 +168,12 @@ those. The block checksums, the content checksum and the content size, where a f
 cut the input into blocks, compress each with a compressor that is new or has been used before, store data that does not compress, and write
 the size of each block, the checksums and the end mark, with goroutines or without. `Writes` says what they should do. The setters of the
 flags and of the size of a block, `initW`, and the methods that set the block size, the content size and the dictionary ID, are not trusted:
-`Writes` has the Go code of each, and the proofs are about that, with any arguments. That the options change the descriptor only by calling
-these is trusted: `Configured` says so by hand, and `check.py` does not notice a change there. A bug there or in the rest, such as blocks in
-the wrong order, could still make `Writer` write a file that decodes to other data or not at all. Tests, the race detector and the fuzzers
-look for those.
+`Writes` has the Go code of each, and the proofs are about that, with any arguments. It does not matter which
+option calls which method. That nothing else changes the descriptor of a `Writer` is said by hand, in `Configured`, and not proved. `check.py`
+looks for it: it fails if a line in the package or in `internal/lz4stream` uses a descriptor in any other way than those that it lists. That
+is a search of the text, which finds mistakes and not every way to write one. That the options reject a dictionary for a legacy frame is only
+trusted. A bug there or in the rest, such as blocks in the wrong order, could still make `Writer` write a file that decodes to other data or
+not at all. Tests, the race detector and the fuzzers look for those.
 
 **The checksum is proved, but not always that it is of the right data.** The checksums of a block and of a frame's header are each one call of
 `ChecksumZero`. That of a frame's content comes from `Write` and `Sum32`. That `Reader` compares the header's is proved, and so is that it

@@ -43,7 +43,7 @@ theorem compressBlockCoreGo.correct : compressBlockCoreGo.spec := by
   -- A candidate, or none.
   all_goals (try with_reducible (have c := ⟪¬ ((_ - _ : Int64) ≤ 0 ∨ (65536 : Int64) ≤ _ - _)⟫; have G := near c ⟪_⟫ X.T (by omega) (by omega) (by omega); omega))
   all_goals (try with_reducible (have c := ⟪¬ ((_ - _ : Int64) ≤ 0 ∨ (65536 : Int64) ≤ _ - _)⟫; have G := near3 X ⟪_⟫ ⟪_⟫ c ⟪_⟫; omega))
-  all_goals (try with_reducible (have C := leap rfl X (⟪Stored _ _ (_ + 1 + 1) _ _⟫).1 (three X ⟪_⟫ ⟪_⟫ ⟪_⟫); first | exact C.1 | exact C.2.1 | (is_measure; exact measure_down E C.2.2)))
+  all_goals (try with_reducible (have C := leap rfl X (⟪Stored _ _ (_ + 1 + 1) _ _⟫).1 (tab3 X ⟪_⟫ ⟪_⟫ ⟪_⟫); first | exact C.1 | exact C.2.1 | (is_measure; exact measure_down E C.2.2)))
   -- Where a match starts.
   all_goals (try with_reducible have H := hit X ⟪Cut src _ _ 8⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫ ⟪_⟫)
   all_goals (try with_reducible first | exact H.2.1.1 | exact H.2.1.2)

@@ -52,7 +52,7 @@ theorem sq (X : Top dst d src t u si di an) (H : Hit src an s off) (K : Back src
   · show p.toInt.toNat + (e.toInt - p.toInt).toNat + 5 ≤ (bytes src).length; rw [bytes_len]; omega
 
 /-! ### Where it gives up -/
-theorem tight_short (h : HcGo.Tight (bytes c) (bytes src) ([] : List (BitVec 8)).length 0) (z : c.data.size = d.data.size) : short d src := by
+theorem from_tight (h : HcGo.Tight (bytes c) (bytes src) ([] : List (BitVec 8)).length 0) (z : c.data.size = d.data.size) : short d src := by
   simp only [HcGo.Tight, bytes_len, List.length_nil] at h
   show d.data.size < Lz4.Enc.bound (src.data.size - Int64.toInt 0 |>.toNat)
   simp only [Lz4.Enc.bound, zero64]; omega
@@ -124,7 +124,7 @@ theorem Sq.lit_last (Q : Sq dst d src di an p e off lL mL) (z : (c.data.size : I
 theorem Sq.no_lit (Q : Sq dst d src di an p e off lL mL) (z : (c.data.size : Int) = dst.data.size) (R : literalRun c src q an lL mL l) (h : c.len ≤ q) : short c src := by
   have h := le64.1 h; rw [len64] at h
   have := Q.L; have := Q.pl; have := R.1
-  exact tight_short (HcGo.LitRun.short R (by rw [bytes_len]; omega) (by rw [bytes_len]; exact h)) rfl
+  exact from_tight (HcGo.LitRun.short R (by rw [bytes_len]; omega) (by rw [bytes_len]; exact h)) rfl
 
 /-! ### The literals and the offset -/
 theorem Sq.nums (Q : Sq dst d src di an p e off lL mL) (H : Hdr dst c src q an lL mL) :
@@ -144,12 +144,12 @@ theorem Sq.no_copy (Q : Sq dst d src di an p e off lL mL) (H : Hdr dst c src q a
   obtain ⟨n1, n2, _, _, _, n6⟩ := Q.nums H
   have h := lt64.1 h; rw [len64] at h
   have := Q.L; have := Q.pl; have := H.1.1; have := Q.a0
-  exact tight_short (HcGo.Head.short H.2 (by rw [bytes_len]; omega) (by rw [bytes_len]; omega)) z.symm
+  exact from_tight (HcGo.Head.short H.2 (by rw [bytes_len]; omega) (by rw [bytes_len]; omega)) z.symm
 theorem Sq.no_off (Q : Sq dst d src di an p e off lL mL) (H : Hdr dst c src q an lL mL) (z : a.data.size = c.data.size) (h : a.len < q + (lL + 2)) : short a src := by
   obtain ⟨_, n2, n3, _, _, n6⟩ := Q.nums H
   have h := lt64.1 h; rw [len64] at h
   have := Q.L; have := Q.pl; have := H.1.1; have := Q.a0
-  exact tight_short (HcGo.Head.short H.2 (by rw [bytes_len]; omega) (by rw [bytes_len]; omega)) z.symm
+  exact from_tight (HcGo.Head.short H.2 (by rw [bytes_len]; omega) (by rw [bytes_len]; omega)) z.symm
 theorem Sq.off_in (Q : Sq dst d src di an p e off lL mL) (H : Hdr dst c src q an lL mL) (z : a.data.size = c.data.size) (h : ¬ a.len < q + (lL + 2)) :
     (0 ≤ (q + (lL + 2) - 2).toInt ∧ (q + (lL + 2) - 2).toInt < a.data.size) ∧ 0 ≤ (q + (lL + 2) - 1).toInt ∧ (q + (lL + 2) - 1).toInt < a.data.size := by
   obtain ⟨_, _, n3, n4, n5, n6⟩ := Q.nums H
@@ -197,12 +197,12 @@ theorem Sq.offs (Q : Sq dst d src di an p e off lL mL) (H : Hdr dst c src q an l
   exact R
 
 /-! ### The rest of the match length -/
-theorem ends_at (Q : Sq dst d src di an p e off lL mL) : (HcGo.M (Mt p e off)).pos + (HcGo.M (Mt p e off)).len = e.toInt.toNat := by
+theorem match_ends (Q : Sq dst d src di an p e off lL mL) : (HcGo.M (Mt p e off)).pos + (HcGo.M (Mt p e off)).len = e.toInt.toNat := by
   have := Q.a0; have := Q.le; have := Q.m4
   show p.toInt.toNat + (e.toInt - p.toInt).toNat = _; omega
 theorem valid_from {n : Int64} (Q : Sq dst d src di an p e off lL mL) (h : HcGo.From [] (bytes src) 0 ((bytes c).take n.toInt.toNat) ((HcGo.M (Mt p e off)).pos + (HcGo.M (Mt p e off)).len))
     (l : n.toInt ≤ c.data.size) : valid c src 0 n e := by
-  rw [ends_at Q] at h
+  rw [match_ends Q] at h
   have := Q.a0; have := Q.le; have := Q.m4; have := Q.el
   exact ⟨from_nil.1 h, l, by omega, by omega⟩
 theorem Sq.small (Q : Sq dst d src di an p e off lL mL) (O : Offs dst c src q p e off) (h : ¬ 15 ≤ mL) : valid c src 0 q e := by
@@ -244,7 +244,7 @@ theorem Sq.len_last (Q : Sq dst d src di an p e off lL mL) (z : (c.data.size : I
 theorem Sq.no_len (R : lengthRun c src e q l) (h : c.len ≤ q) : short c src := by
   have h := le64.1 h; rw [len64] at h
   obtain ⟨m, m1, m2, R⟩ := R
-  exact tight_short (HcGo.MatchRun.short R (by rw [bytes_len]; exact h)) rfl
+  exact from_tight (HcGo.MatchRun.short R (by rw [bytes_len]; exact h)) rfl
 
 /-! ### The ways to get to the same place, as `vcgen +jp` writes them -/
 theorem Sq.hdr_of (Q : Sq dst d src di an p e off lL mL) (h : ¬ d.len ≤ di) (T : Tok v mL)

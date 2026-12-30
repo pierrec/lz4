@@ -162,18 +162,18 @@ theorem fwd_add {n : Nat} (z : (src.data.size : Int) < 281474976710656) (S : (sr
 abbrev Stored (t : Option (Slice UInt16)) (u : Option (Slice UInt32)) (s : Int64) (t' : Option (Slice UInt16)) (u' : Option (Slice UInt32)) : Prop :=
   Arr t' u' ∧ ∀ q : Int, s.toInt ≤ q → Tab t u q → Tab t' u' q
 variable {t1 t2 t3 T : Option (Slice UInt16)} {u1 u2 u3 U : Option (Slice UInt32)} {r1 r2 r3 : Int64} {B1 : Bool} {h0 hh : UInt32}
-theorem two (X : Top dst d src t u si di an) (P1 : Stored t u si t1 u1) (P2 : Stored t1 u1 (si + 1) t2 u2) : Tab t2 u2 (si.toInt + 1) := by
+theorem tab2 (X : Top dst d src t u si di an) (P1 : Stored t u si t1 u1) (P2 : Stored t1 u1 (si + 1) t2 u2) : Tab t2 u2 (si.toInt + 1) := by
   have := (plus X).1
   exact P2.2 _ (by omega) (P1.2 _ (by omega) (X.T.mono (by omega)))
-theorem three (X : Top dst d src t u si di an) (P1 : Stored t u si t1 u1) (P2 : Stored t1 u1 (si + 1) t2 u2) (P3 : Stored t2 u2 (si + 1 + 1) t3 u3) : Tab t3 u3 (si.toInt + 2) := by
+theorem tab3 (X : Top dst d src t u si di an) (P1 : Stored t u si t1 u1) (P2 : Stored t1 u1 (si + 1) t2 u2) (P3 : Stored t2 u2 (si + 1 + 1) t3 u3) : Tab t3 u3 (si.toInt + 2) := by
   have := (plus X).2.2.1
-  exact P3.2 _ (by omega) ((two X P1 P2).mono (by omega))
+  exact P3.2 _ (by omega) ((tab2 X P1 P2).mono (by omega))
 theorem near3 (X : Top dst d src t u si di an) (P1 : Stored t u si t1 u1) (P2 : Stored t1 u1 (si + 1) t2 u2) (c : ¬ Far (si + 1 + 1) r) (G : Got t2 u2 (si + 2) r) :
     0 ≤ r.toInt ∧ (r + 4).toInt = r.toInt + 4 ∧ r.toInt < si.toInt + 2 := by
   obtain ⟨_, _, p3, _⟩ := plus X
   have := X.a0; have := X.le; have := X.l; have := X.z; have g := G.1
   rw [show si + 2 = si + 1 + 1 from Int64.toInt_inj.1 (by omega)] at G
-  have N := near c G (two X P1 P2) (by omega) (by omega) (by omega)
+  have N := near c G (tab2 X P1 P2) (by omega) (by omega) (by omega)
   omega
 theorem hit (X : Top dst d src t u si di an) (C : Cut src a si 8) (hM : M.toNat = Binary.valueOf false (a.data.toList.take 8)) (G1 : Got t u si r1) (G2 : Got t u (si + 1) r2)
     (P1 : Stored t u si t1 u1) (P2 : Stored t1 u1 (si + 1) t2 u2) (D1 : Cand src si r1 M B1)
@@ -182,10 +182,10 @@ theorem hit (X : Top dst d src t u si di an) (C : Cut src a si 8) (hM : M.toNat 
           ¬ B2 = true ∧ T = t2 ∧ U = u2 ∧ s = si + 1 ∧ hh = w ∧ off = si + 1 - r2)) ∨
       ¬ B1 = true ∧ T = t2 ∧ U = u2 ∧ s = si ∧ hh = h0 ∧ off = si - r1) : Hit src an s off ∧ Arr T U ∧ Tab T U (si.toInt + 2) ∧ si.toInt ≤ s.toInt := by
   obtain ⟨p1, p2, p3, _⟩ := plus X
-  have W := two X P1 P2
+  have W := tab2 X P1 P2
   rcases D with ⟨_, w, _, r3, G3, B2, D2, ⟨_, t3, u3, P3, B3, D3, h, rfl, rfl, rfl, _, rfl⟩ | ⟨h, rfl, rfl, rfl, _, rfl⟩⟩ | ⟨h, rfl, rfl, rfl, _, rfl⟩
   · rw [show si + 2 = si + 1 + 1 from Int64.toInt_inj.1 (by omega)] at G3
-    exact ⟨hit_of (j := 2) X C hM (by omega) (by omega) (shr_bytes (by rfl) (by omega)) G3 W (by omega) D3 h, P3.1, three X P1 P2 P3, by omega⟩
+    exact ⟨hit_of (j := 2) X C hM (by omega) (by omega) (shr_bytes (by rfl) (by omega)) G3 W (by omega) D3 h, P3.1, tab3 X P1 P2 P3, by omega⟩
   · exact ⟨hit_of (j := 1) X C hM (by omega) (by omega) (shr_bytes (by rfl) (by omega)) G2 X.T (by omega) D2 h, P2.1, W.mono (by omega), by omega⟩
   · exact ⟨hit_of (j := 0) X C hM (by omega) (by omega) (by rw [Nat.pow_zero, Nat.div_one]) G1 X.T (by omega) D1 h, P2.1, W.mono (by omega), by omega⟩
 

@@ -119,6 +119,11 @@ with concurrent.futures.ThreadPoolExecutor(8) as ex:
     for b,built in zip(without,ex.map(lambda b:files(*b[:2],'0','-tags='+b[2],pkgs=['./internal/lz4block']),without)):
         fs=set(re.findall(r'\w+\.\w+',built.split(': ',1)[1]))
         if not {'block.go','encode_other.go','hc_other.go','load_other.go'}<=fs or fs&{'encode_asm.go','hc_asm.go','load_unsafe.go'}: die('the proofs of compressBlockCoreGo and nextOther are not about the files that this system and tag build:',*b,built)
+# A Writer's frame descriptor changes only by methods that are proved, says `Configured` in Lz4/TCB/Writer.lean. So the options and the code
+# around them may only call those, and ask for flags.
+MAY=r'(?:Set(?:BlockSize|Size|DictID)|Write|Flags\.(?:(?:Block|Content)Checksum(?:Set)?|Size|DictID|BlockIndependence|BlockSizeIndex))\('
+for f in sorted(f for f in os.listdir('..') if f.endswith('.go') and not f.endswith('_test.go') and f!='reader.go')+['internal/lz4stream/block.go']:
+    if x:=re.search(r'.*(?:\bDescriptor\b(?!\.'+MAY+r')|\)\.\w+Set\().*',re.sub(r'//.*','',open('../'+f).read())): die(f,'uses a frame descriptor in a way that is not proved:',x[0].strip())
 # Other tags choose files too, and no build above sets them: a level of a CPU, as amd64.v3, a version of Go, or race. So a file may use only
 # these. The README says which of them the proofs do not cover.
 TAGS={'amd64','arm64','arm','gc','noasm','nounsafe','purego','lz4contract','lean','ignore'}

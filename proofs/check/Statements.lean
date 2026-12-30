@@ -64,7 +64,7 @@ elab_rules : command
     IO.println s!"proved: {t}{if ts.isEmpty then "" else ", given "}{", ".intercalate (ts.toList.map toString)}"
 
 /-- Short forms of terms that only proofs use. No trusted file may have one. -/
-def short : List Lean.Name := [`Lz4.termW64, `Lz4.Fast.termLz, `Lz4.Fast.termFx_, `Lz4.Fast.«termFk_,_», `Lz4.Fast.termEn_, `Lz4.Decode.termW',
+def short : List Lean.Name := [`Lz4.termW64, `Lz4.Fast.termLz, `Lz4.Fast.termFx_, `Lz4.Fast.«termFk_,_», `Lz4.Fast.termEn_, `Lz4.Decode.termWcx,
   `Lz4.Decode.Dec.termDy_, `internal.lz4block.«term⟪_⟫»]
 /-- lz4's own specification, which check.py fetches at a fixed commit. -/
 def spec : List Lean.Name := [`Lz4.Basic, `Lz4.Block]

@@ -55,9 +55,9 @@ theorem farLoop (hq : Lands D off n M Q) (s : St) (T k : Nat) (w : Wild W D off 
   | _ j ih =>
   cases arch <;> (
   open_w; zs; zj h
-  · refine ih _ ?_ _ w' ?_ ?_ ?_ ?_ ?_ rfl <;> (try dsimp only) <;> try omega
+  · refine ih _ ?_ _ wcx ?_ ?_ ?_ ?_ ?_ rfl <;> (try dsimp only) <;> try omega
     bytes hk
-  · refine .jmp (wildDone hq _ T w' ?_)
+  · refine .jmp (wildDone hq _ T wcx ?_)
     try dsimp only
     bytes hk)
 
@@ -69,9 +69,9 @@ theorem farLoop64 (hq : Lands D off n M Q) (s : St) (T k : Nat) (w : Wild W D of
   | _ j ih =>
   cases arch <;> (
   open_w; zs; zj h
-  · refine ih _ ?_ _ w' ?_ ?_ ?_ ?_ ?_ ?_ rfl <;> (try dsimp only) <;> try omega
+  · refine ih _ ?_ _ wcx ?_ ?_ ?_ ?_ ?_ ?_ rfl <;> (try dsimp only) <;> try omega
     bytes hk
-  · (first | refine .jmp (.jmp ?_) | refine .jmp ?_) <;> refine farLoop hq _ T k w' ?_ ?_ ?_ hk ?_ ?_ ?_ <;> (try dsimp only) <;> try omega
+  · (first | refine .jmp (.jmp ?_) | refine .jmp ?_) <;> refine farLoop hq _ T k wcx ?_ ?_ ?_ hk ?_ ?_ ?_ <;> (try dsimp only) <;> try omega
     bytes hk)
 
 /-- Both loops with 64-byte steps on amd64, which differ only in a prefetch. -/
@@ -84,10 +84,10 @@ theorem farLoopWide {l} (hl : l = .L_farLoopAVX2 ∨ l = .L_farLoopPrefetchW)
   | _ j ih =>
   rcases hl with rfl | rfl <;> (
   open_w; zs; zj h
-  · refine ih _ ?_ _ w' ?_ ?_ ?_ ?_ ?_ ?_ rfl <;> (try dsimp only) <;> try omega
+  · refine ih _ ?_ _ wcx ?_ ?_ ?_ ?_ ?_ ?_ rfl <;> (try dsimp only) <;> try omega
     bytes hk
   · zs
-    (first | refine .jmp (.jmp ?_) | refine .jmp ?_) <;> refine farLoop hq _ T k w' ?_ ?_ ?_ hk ?_ ?_ ?_ <;> (try dsimp only) <;> try omega
+    (first | refine .jmp (.jmp ?_) | refine .jmp ?_) <;> refine farLoop hq _ T k wcx ?_ ?_ ?_ hk ?_ ?_ ?_ <;> (try dsimp only) <;> try omega
     bytes hk)
 
 theorem farSetup64 (hq : Lands D off n M Q) (s : St) (T k : Nat) (w : Wild W D off n s T) (hD : D ≤ s.ax)
@@ -96,14 +96,14 @@ theorem farSetup64 (hq : Lands D off n M Q) (s : St) (T k : Nat) (w : Wild W D o
   cases arch
   · open_w; zs; zj h
     · uz; zs; zj h
-      · refine farLoopWide (.inl rfl) hq _ T k w' ?_ ?_ hk ?_ ?_ ?_ ?_ ?_ <;> (try dsimp only) <;> first | omega | exact hA
+      · refine farLoopWide (.inl rfl) hq _ T k wcx ?_ ?_ hk ?_ ?_ ?_ ?_ ?_ <;> (try dsimp only) <;> first | omega | exact hA
       · zs; zj h
-        · refine farLoopWide (.inr rfl) hq _ T k w' ?_ ?_ hk ?_ ?_ ?_ ?_ ?_ <;> (try dsimp only) <;> first | omega | exact hA
-        · refine .jmp (farLoopWide (.inl rfl) hq _ T k w' ?_ ?_ hk ?_ ?_ ?_ ?_ ?_) <;> (try dsimp only) <;> first | omega | exact hA
+        · refine farLoopWide (.inr rfl) hq _ T k wcx ?_ ?_ hk ?_ ?_ ?_ ?_ ?_ <;> (try dsimp only) <;> first | omega | exact hA
+        · refine .jmp (farLoopWide (.inl rfl) hq _ T k wcx ?_ ?_ hk ?_ ?_ ?_ ?_ ?_) <;> (try dsimp only) <;> first | omega | exact hA
     · zs
-      refine .jmp (farLoop64 hq _ T k w' ?_ ?_ hk ?_ ?_ ?_ ?_ ?_) <;> (try dsimp only) <;> first | omega | exact hA
+      refine .jmp (farLoop64 hq _ T k wcx ?_ ?_ hk ?_ ?_ ?_ ?_ ?_) <;> (try dsimp only) <;> first | omega | exact hA
   · open_w; zs
-    refine .jmp (farLoop64 hq _ T k w' ?_ ?_ hk ?_ ?_ ?_ ?_ ?_) <;> (try dsimp only) <;> first | omega | exact hA
+    refine .jmp (farLoop64 hq _ T k wcx ?_ ?_ hk ?_ ?_ ?_ ?_ ?_) <;> (try dsimp only) <;> first | omega | exact hA
 
 theorem farMultiple (hq : Lands D off n M Q) (s : St) (T : Nat) (w : Wild W D off n s T) (hD : D ≤ s.ax)
     (hA : Agree M D off s.m s.ax) (hk : Mul off s.r12) (h0 : 0 < s.r12) (hd : Mul off s.di) (h1 : s.di < 512)
@@ -115,9 +115,9 @@ theorem farMultiple (hq : Lands D off n M Q) (s : St) (T : Nat) (w : Wild W D of
   have hd' : Mul off (s.di + s.r12) := hd.add hk
   cases arch <;> (
   open_w; zs; zj h
-  · refine ih _ ?_ _ w' ?_ ?_ ?_ ?_ hd' ?_ ?_ ?_ ?_ ?_ rfl <;> (try dsimp only) <;> first | omega | assumption
+  · refine ih _ ?_ _ wcx ?_ ?_ ?_ ?_ hd' ?_ ?_ ?_ ?_ ?_ rfl <;> (try dsimp only) <;> first | omega | assumption
   · zs
-    refine .jmp (farSetup64 hq _ T _ w' ?_ ?_ hd' ?_ ?_ ?_ ?_) <;> (try dsimp only) <;> first | omega | exact hA)
+    refine .jmp (farSetup64 hq _ T _ wcx ?_ ?_ hd' ?_ ?_ ?_ ?_) <;> (try dsimp only) <;> first | omega | exact hA)
 
 theorem farStart (hq : Lands D off n M Q) (s : St) (T : Nat) (w : Wild W D off n s T) (hD : D ≤ s.ax)
     (hA : Agree M D off s.m s.ax) (hk : Mul off s.di) (h2 : 32 ≤ s.di) (h3 : s.r11 + s.di = s.ax)
@@ -130,11 +130,11 @@ theorem farStart (hq : Lands D off n M Q) (s : St) (T : Nat) (w : Wild W D off n
     open_w; zs; zj h
     · omega
     · zs
-      refine .jmp (farMultiple hq _ T w' ?_ ?_ hk ?_ hk ?_ ?_ ?_ ?_ ?_) <;> (try dsimp only) <;> try omega
+      refine .jmp (farMultiple hq _ T wcx ?_ ?_ hk ?_ hk ?_ ?_ ?_ ?_ ?_) <;> (try dsimp only) <;> try omega
       bytes hk
   | succ q ih =>
     open_w; zs; zj h
-    · refine ih _ w' ?_ ?_ hk ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> (try dsimp only) <;> try omega
+    · refine ih _ wcx ?_ ?_ hk ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> (try dsimp only) <;> try omega
       bytes hk
     · omega)
 
@@ -143,9 +143,9 @@ theorem farLong (hq : Lands D off n M Q) (s : St) (T : Nat) (w : Wild W D off n 
     (h4 : D ≤ s.r11 + off) (h5 : s.ax + s.r12 = T) : Copies arch W Q .L_farLong s := by
   cases arch <;> (
   open_w; zs; zj h
-  · refine farLoop hq _ T _ w' ?_ ?_ ?_ hk ?_ ?_ ?_ <;> (try dsimp only) <;> first | omega | exact hA
+  · refine farLoop hq _ T _ wcx ?_ ?_ ?_ hk ?_ ?_ ?_ <;> (try dsimp only) <;> first | omega | exact hA
   · zs; zj h'
-    · refine farSetup64 hq _ T _ w' ?_ ?_ hk ?_ ?_ ?_ ?_ <;> (try dsimp only) <;> first | omega | exact hA
+    · refine farSetup64 hq _ T _ wcx ?_ ?_ hk ?_ ?_ ?_ ?_ <;> (try dsimp only) <;> first | omega | exact hA
     · zs
-      refine .jmp (farStart hq _ T w' ?_ ?_ hk ?_ ?_ ?_ ?_ ?_ ?_ ?_ 15 ?_) <;> (try dsimp only [lapEnd]) <;> first | omega | exact hA)
+      refine .jmp (farStart hq _ T wcx ?_ ?_ hk ?_ ?_ ?_ ?_ ?_ ?_ ?_ 15 ?_) <;> (try dsimp only [lapEnd]) <;> first | omega | exact hA)
 end Lz4.Decode

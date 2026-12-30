@@ -100,16 +100,16 @@ theorem mulSplat (hq : Lands D off n M Q) (s : St) (T : Nat) (w : Wild W D off n
     (hv : ∀ j, j < 8 → byteOf (mul64 s.di s.r12) j = spec M D off (D + j)) :
     Runs (machine W.env) (copy arch) Q [.i (.mul .di .di .r12), .jmp .L_splat] s := by
   obtain ⟨cx, e13, e10, tl, rm⟩ := w
-  z1; exact .jmp (splat hq _ T w' hD hA h7 h8 hv)
+  z1; exact .jmp (splat hq _ T wcx hD hA h7 h8 hv)
 
 theorem wild (hq : Lands D off n M Q) (s : St) (T : Nat) (w : Wild W D off n s T) (hD : D = s.ax)
     (hA : Agree M D off s.m s.ax) (h3 : s.r11 + off = s.ax) (h7 : D < T) : Copies arch W Q .L_wild s := by
   have hA' : Agree M D off s.m D := hD ▸ hA
   cases arch <;> (
   open_w; zs; zj h
-  · exact noSplat hq _ T w' hD hA h3 h7
+  · exact noSplat hq _ T wcx hD hA h3 h7
   zs; zj h1
-  · exact noSplat hq _ T w' hD hA h3 h7
+  · exact noSplat hq _ T wcx hD hA h3 h7
   have hp : off = 1 ∨ off = 2 ∨ off = 4 ∨ off = 8 := by
     have : off = 1 ∨ off = 2 ∨ off = 3 ∨ off = 4 ∨ off = 5 ∨ off = 6 ∨ off = 7 ∨ off = 8 := by omega
     rw [e10] at h1
@@ -117,20 +117,20 @@ theorem wild (hq : Lands D off n M Q) (s : St) (T : Nat) (w : Wild W D off n s T
   zs; zj h2
   · uz; zs; zj h4
     · uz; zs
-      refine .jmp (splat hq _ T w' hD hA h7 (Mul.one.of_eq (by omega)) fun j hj => ?_)
+      refine .jmp (splat hq _ T wcx hD hA h7 (Mul.one.of_eq (by omega)) fun j hj => ?_)
       exact src_byte cx hA' (by omega) hj (by omega) Mul.one (by omega)
     · have o4 : off = 4 := by omega
       uz; zs
-      refine .jmp (splat hq _ T w' hD hA h7 ⟨2, by omega⟩ fun j hj => ?_)
+      refine .jmp (splat hq _ T wcx hD hA h7 ⟨2, by omega⟩ fun j hj => ?_)
       dsimp only; rw [rep4 (le_lt _ _ 4) hj]
       exact src_byte cx hA' (by omega) (by omega) (by omega) (k := off * (j / 4 + 1)) ⟨j / 4 + 1, Nat.mul_comm ..⟩ (by subst o4; omega)
   zj h4
   · have o2 : off = 2 := by omega
-    uz; z1; z1; refine mulSplat hq _ T w' hD hA h7 ⟨4, by omega⟩ fun j hj => ?_
+    uz; z1; z1; refine mulSplat hq _ T wcx hD hA h7 ⟨4, by omega⟩ fun j hj => ?_
     refine (rep2 (le_lt _ _ 2) hj).trans ?_
     exact src_byte cx hA' (by omega) (by omega) (by omega) (k := off * (j / 2 + 1)) ⟨j / 2 + 1, Nat.mul_comm ..⟩ (by subst o2; omega)
   · have o1 : off = 1 := by omega
-    z1; z1; refine mulSplat hq _ T w' hD hA h7 ⟨8, by omega⟩ fun j hj => ?_
+    z1; z1; refine mulSplat hq _ T wcx hD hA h7 ⟨8, by omega⟩ fun j hj => ?_
     refine (rep1 (le_lt _ _ 1) hj).trans ?_
     exact src_byte cx hA' (by omega) (by omega) (by omega) (k := off * (j + 1)) ⟨j + 1, Nat.mul_comm ..⟩ (by subst o1; omega))
 

@@ -73,7 +73,7 @@ func (r *Reader) Apply(options ...Option) (err error) {
 func (r *Reader) Size() int {
 	switch r.state.state {
 	case readState, closedState:
-		if n := r.frame.Descriptor.ContentSize; r.frame.Descriptor.Flags.Size() && n <= math.MaxInt {
+		if n := r.frame.Descriptor.ContentSize(); r.frame.Descriptor.Flags().Size() && n <= math.MaxInt {
 			return int(n)
 		}
 	}
@@ -89,18 +89,18 @@ func (r *Reader) init() error {
 	if err != nil {
 		return err
 	}
-	if fd := &r.frame.Descriptor; fd.Flags.DictID() {
+	if fd := &r.frame.Descriptor; fd.Flags().DictID() {
 		// Decoding without the right dictionary would produce garbage.
 		if len(r.presetDict) == 0 {
-			return fmt.Errorf("%w: dictionary ID %#x without a dictionary", lz4errors.ErrInvalidFrameDescriptor, fd.DictID)
+			return fmt.Errorf("%w: dictionary ID %#x without a dictionary", lz4errors.ErrInvalidFrameDescriptor, fd.DictID())
 		}
-		if r.dictID != 0 && fd.DictID != r.dictID {
-			return fmt.Errorf("%w: dictionary ID %#x; expected %#x", lz4errors.ErrInvalidFrameDescriptor, fd.DictID, r.dictID)
+		if r.dictID != 0 && fd.DictID() != r.dictID {
+			return fmt.Errorf("%w: dictionary ID %#x; expected %#x", lz4errors.ErrInvalidFrameDescriptor, fd.DictID(), r.dictID)
 		}
 	}
 	r.frameNum = r.num
 	size := r.frame.BlockSizeIndex()
-	linked := !r.frame.Descriptor.Flags.BlockIndependence()
+	linked := !r.frame.Descriptor.Flags().BlockIndependence()
 	if linked && !size.HasLinked() {
 		// We can't decompress dependent blocks concurrently, and it is not
 		// always faster to checksum and use large ones at the same time.
@@ -210,7 +210,7 @@ func (r *Reader) read(buf []byte) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	linked := !r.frame.Descriptor.Flags.BlockIndependence()
+	linked := !r.frame.Descriptor.Flags().BlockIndependence()
 	if linked && r.frame.BlockSizeIndex().HasLinked() {
 		return r.readLinked(buf)
 	}

@@ -79,12 +79,12 @@ func (w *Writer) init() error {
 			w.compressors = make(chan *lz4block.DictCompressor, w.num)
 		}
 	}
-	if !w.legacy && !w.frame.Descriptor.Flags.BlockSizeIndex().IsValid() {
+	if !w.legacy && !w.frame.Descriptor.Flags().BlockSizeIndex().IsValid() {
 		// Block8Mb is only valid in legacy frames, and LegacyOption may be
 		// applied after BlockSizeOption.
 		return fmt.Errorf("%w: %d is only valid for legacy frames", lz4errors.ErrOptionInvalidBlockSize, lz4block.Block8Mb)
 	}
-	if w.frame.Descriptor.Flags.DictID() && len(w.dict) == 0 {
+	if w.frame.Descriptor.Flags().DictID() && len(w.dict) == 0 {
 		// Also catches LegacyOption, which excludes a dictionary.
 		return errDictIDWithoutDict
 	}

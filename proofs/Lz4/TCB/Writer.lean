@@ -14,20 +14,21 @@ open internal.lz4block (Compressor CompressorHC DictCompressor ready readyHC rea
 
 /-- `initW` makes `fd` into `fd'`. -/
 def Inits (fd fd' : FrameDescriptor) : Prop := FrameDescriptor.initW (some fd) = .ok (some fd')
-/-- What a descriptor can be after options, and after other frames of the same `Writer`. `BlockSizeOption`, `SizeOption` and `DictionaryIDOption`
-each call the method here, and the two for checksums their setter. Those are the Go code, with any arguments. That the options do nothing else to
-a descriptor is said here by hand. `check.py` searches for code that does. -/
+/-- What a descriptor can be after options, and after other frames of the same `Writer`. Each option
+that changes it calls one of the methods here, which are the Go code, with any arguments. Its fields are not exported, so an option that
+changes it in another way has to call something else in `internal/lz4stream`, or replace all of it. That none does, and that
+`internal/lz4stream` does nothing else either, is said here by hand. -/
 inductive Configured : FrameDescriptor → Prop
   | new : Configured {}
   /-- `BlockSizeOption` returns the error, if there is one, and then the descriptor is as it was. -/
   | blockSize {fd fd' size legacy} : Configured fd → FrameDescriptor.SetBlockSize (some fd) size legacy = .ok (none, some fd') → Configured fd'
   | size {fd fd' n} : Configured fd → FrameDescriptor.SetSize (some fd) n = .ok (some fd') → Configured fd'
   | dictID {fd fd' id} : Configured fd → FrameDescriptor.SetDictID (some fd) id = .ok (some fd') → Configured fd'
-  | blockSums {fd v r f} : Configured fd → DescriptorFlags.BlockChecksumSet (some fd.Flags) v = .ok (r, some f) → Configured { fd with Flags := f }
-  | contentSum {fd v r f} : Configured fd → DescriptorFlags.ContentChecksumSet (some fd.Flags) v = .ok (r, some f) → Configured { fd with Flags := f }
+  | blockSums {fd fd' v} : Configured fd → FrameDescriptor.SetBlockChecksum (some fd) v = .ok (some fd') → Configured fd'
+  | contentSum {fd fd' v} : Configured fd → FrameDescriptor.SetContentChecksum (some fd) v = .ok (some fd') → Configured fd'
   | init {fd fd'} : Configured fd → Inits fd fd' → Configured fd'
   /-- `header` and `Reset` change nothing else. -/
-  | checksum {fd c} : Configured fd → Configured { fd with Checksum := c }
+  | checksum {fd c} : Configured fd → Configured { fd with checksum := c }
 
 /-- Compressing `src` into `dst` returns `n` and makes `dst` into `dst'`. Each compressor is a new one, or as an earlier call left it, also if it
 comes from a pool. -/
@@ -47,7 +48,7 @@ def WritesBlock (legacy : Bool) (fd : FrameDescriptor) (dict src : Slice UInt8) 
     data = (if n = 0 then Bridge.bytes src else (Bridge.bytes dst').take n.toInt.toNat) ∧
     DataBlockSize.UncompressedSet (some word) (decide (n = 0)) = .ok (r, some word') ∧
     DataBlockSize.sizeSet' (some word') (.ofNat data.length) = .ok (r', some word'') ∧
-    DescriptorFlags.BlockChecksum fd.Flags = .ok sum ∧
+    DescriptorFlags.BlockChecksum fd.flags = .ok sum ∧
     enc = le 4 word''.toNat ++ (data ++ (if !legacy && sum then le 4 (Fmt.xxh32 data) else []))
 /-- It writes `enc` for all of `src`, in blocks of at most `most` bytes. -/
 inductive WritesBlocks (legacy : Bool) (fd : FrameDescriptor) (dict : Slice UInt8) (most : Int64) : List Byte → List Byte → Prop
@@ -61,11 +62,11 @@ the header. -/
 def Writes (legacy : Bool) (dict : Slice UInt8) (src file : List Byte) : Prop :=
   ∃ (fd fd' : FrameDescriptor) (b b' : Slice UInt8) (n : Int64) (w w' : World) (i : internal.lz4block.BlockSizeIndex) (most : Int64) (enc : List Byte)
     (size sum : Bool), (if legacy then Configured fd ∧ dict.data.size = 0 ∧ internal.lz4block.Index 8388608 = .ok i else
-      (∃ fd0, Configured fd0 ∧ Inits fd0 fd) ∧ DescriptorFlags.BlockSizeIndex fd.Flags = .ok i ∧ internal.lz4block.BlockSizeIndex.IsValid i = .ok true) ∧
+      (∃ fd0, Configured fd0 ∧ Inits fd0 fd) ∧ DescriptorFlags.BlockSizeIndex fd.flags = .ok i ∧ internal.lz4block.BlockSizeIndex.IsValid i = .ok true) ∧
     internal.lz4block.BlockSizeIndex.Size i = .ok most ∧
     b.data.size = 19 ∧ FrameDescriptor.header (some fd) b legacy w = .ok ((n, some fd', b'), w') ∧
     WritesBlocks legacy fd' dict most src enc ∧
-    DescriptorFlags.Size fd'.Flags = .ok size ∧ (!legacy && size → UInt64.ofNat src.length = fd'.ContentSize) ∧
-    DescriptorFlags.ContentChecksum fd'.Flags = .ok sum ∧
+    DescriptorFlags.Size fd'.flags = .ok size ∧ (!legacy && size → UInt64.ofNat src.length = fd'.contentSize) ∧
+    DescriptorFlags.ContentChecksum fd'.flags = .ok sum ∧
     file = (Bridge.bytes b').take n.toInt.toNat ++ (enc ++ (if legacy then [] else le 4 0 ++ (if sum then le 4 (Fmt.xxh32 src) else [])))
 end internal.lz4stream

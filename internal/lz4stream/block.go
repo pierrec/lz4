@@ -200,7 +200,7 @@ func (b *Blocks) initR(f *Frame, num int, src io.Reader, dict []byte) (chan Buff
 		return nil, nil
 	}
 	b.Block = nil
-	if !f.Descriptor.Flags.BlockIndependence() {
+	if !f.Descriptor.flags.BlockIndependence() {
 		return b.initLinkedR(f, src, dict), nil
 	}
 	blocks := make(chan chan []byte, num)
@@ -276,7 +276,7 @@ func (b *Blocks) initR(f *Frame, num int, src io.Reader, dict []byte) (chan Buff
 				continue
 			}
 			// Perform checksum now as the blocks are received in order.
-			if f.Descriptor.Flags.ContentChecksum() {
+			if f.Descriptor.flags.ContentChecksum() {
 				_, _ = f.checksum.Write(buf)
 			}
 			f.size += uint64(len(buf))
@@ -299,7 +299,7 @@ func (b *Blocks) initLinkedR(f *Frame, src io.Reader, dict []byte) chan Buffer {
 	r.frame.Blocks = Blocks{}
 	b.reader = r
 	f = &r.frame
-	sum := f.Descriptor.Flags.ContentChecksum()
+	sum := f.Descriptor.flags.ContentChecksum()
 	if sum {
 		decoded = make(chan Buffer, ahead)
 		go func() {
@@ -435,7 +435,7 @@ func (b *FrameDataBlock) CompressWithDict(f *Frame, src []byte, level lz4block.C
 	b.Size.sizeSet(len(b.Data))
 	b.src = src // keep track of the source for content checksum
 
-	if !f.isLegacy() && f.Descriptor.Flags.BlockChecksum() {
+	if !f.isLegacy() && f.Descriptor.flags.BlockChecksum() {
 		b.Checksum = xxh32.ChecksumZero(b.Data)
 	}
 	return b
@@ -444,7 +444,7 @@ func (b *FrameDataBlock) CompressWithDict(f *Frame, src []byte, level lz4block.C
 func (b *FrameDataBlock) Write(f *Frame, dst io.Writer) error {
 	// Write is called in the same order as blocks are compressed,
 	// so content checksum must be done here.
-	if f.Descriptor.Flags.ContentChecksum() {
+	if f.Descriptor.flags.ContentChecksum() {
 		_, _ = f.checksum.Write(b.src)
 	}
 	f.size += uint64(len(b.src))
@@ -458,7 +458,7 @@ func (b *FrameDataBlock) Write(f *Frame, dst io.Writer) error {
 		return err
 	}
 
-	if f.isLegacy() || !f.Descriptor.Flags.BlockChecksum() { // legacy frames have no block checksums
+	if f.isLegacy() || !f.Descriptor.flags.BlockChecksum() { // legacy frames have no block checksums
 		return nil
 	}
 	binary.LittleEndian.PutUint32(buf, b.Checksum)
@@ -507,7 +507,7 @@ func (b *FrameDataBlock) Read(f *Frame, src io.Reader) error {
 	if _, err := io.ReadFull(src, b.data[read:]); err != nil {
 		return unexpectedEOF(err)
 	}
-	if f.Descriptor.Flags.BlockChecksum() {
+	if f.Descriptor.flags.BlockChecksum() {
 		var err error
 		if b.Checksum, err = f.readUint32(src); err != nil {
 			return err
@@ -550,14 +550,14 @@ func (b *FrameDataBlock) Uncompress(f *Frame, dst, dict []byte, sum bool) ([]byt
 		}
 		dst = dst[:n]
 	}
-	if f.Descriptor.Flags.BlockChecksum() {
+	if f.Descriptor.flags.BlockChecksum() {
 		if c := xxh32.ChecksumZero(b.data); c != b.Checksum {
 			err := fmt.Errorf("%w: got %x; expected %x", lz4errors.ErrInvalidBlockChecksum, c, b.Checksum)
 			return nil, err
 		}
 	}
 	if sum {
-		if f.Descriptor.Flags.ContentChecksum() {
+		if f.Descriptor.flags.ContentChecksum() {
 			_, _ = f.checksum.Write(dst)
 		}
 		f.size += uint64(len(dst))

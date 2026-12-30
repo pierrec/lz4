@@ -11,11 +11,11 @@ namespace internal.lz4stream
 /-- `m` returns `q` and no error. -/
 def Goes (m : GoM (Option Err × Option parser)) (q : parser) : Prop := m = .ok (none, some q)
 /-- The flags of a descriptor. -/
-def linked (p : parser) : Bool := p.Descriptor.Flags.toNat / 32 % 2 == 0
-def blockSums (p : parser) : Bool := p.Descriptor.Flags.toNat / 16 % 2 == 1
-def contentSum (p : parser) : Bool := p.Descriptor.Flags.toNat / 4 % 2 == 1
+def linked (p : parser) : Bool := p.Descriptor.flags.toNat / 32 % 2 == 0
+def blockSums (p : parser) : Bool := p.Descriptor.flags.toNat / 16 % 2 == 1
+def contentSum (p : parser) : Bool := p.Descriptor.flags.toNat / 4 % 2 == 1
 /-- How long a block may be when it is decoded. -/
-def room (p : parser) : Nat := if p.legacy then Fmt.legacyMax else 2 ^ (2 * (p.Descriptor.Flags.toNat / 4096 % 8) + 8)
+def room (p : parser) : Nat := if p.legacy then Fmt.legacyMax else 2 ^ (2 * (p.Descriptor.flags.toNat / 4096 % 8) + 8)
 /-- The data of a block, which stands for `new` if `seen` is the output of the frame before it. `Block.decode` is what `UncompressBlock` is proved
 to do, but for no data at all, which it takes for no output. -/
 def Stands (dict seen : List Byte) (p : parser) (data new : List Byte) : Prop :=

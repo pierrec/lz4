@@ -150,8 +150,8 @@ structure Took (l : List Byte) (q : parser) : Prop where
   next : q.next = 3
   legacy : q.legacy = false
   size : q.size = 0
-  sealed : Sealed (descOf q.Descriptor.Flags.toNat q.Descriptor.ContentSize.toNat q.Descriptor.DictID.toNat) l
-  most : q.most.toInt = (descOf q.Descriptor.Flags.toNat 0 0).max
+  sealed : Sealed (descOf q.Descriptor.flags.toNat q.Descriptor.contentSize.toNat q.Descriptor.dictID.toNat) l
+  most : q.most.toInt = (descOf q.Descriptor.flags.toNat 0 0).max
 theorem flags_eq {b : Slice UInt8} {f g : UInt16} (z : 2 ≤ b.data.size) (hf : (bytes b).take 2 = le 2 f.toNat) (h : g.toNat = Binary.valueOf false (b.data.toList.take 2)) : f = g := by
   have := (le_take z h).trans hf
   have := Fmt.le_inj (k := 2) (r := []) (s := []) (UInt16.toNat_lt g) (UInt16.toNat_lt f) (by simpa using this)

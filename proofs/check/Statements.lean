@@ -5,6 +5,7 @@ import Lz4.Go.HCDict
 import Lz4.Go.DictBoth
 import Lz4.Go.FastGoLoop
 import Lz4.Go.HCGoLoop
+import Lz4.Go.DecodeGo
 import Lz4.Go.Hash
 import Lz4.Go.HashGo
 import Lz4.Go.Reader
@@ -64,7 +65,7 @@ elab_rules : command
     IO.println s!"proved: {t}{if ts.isEmpty then "" else ", given "}{", ".intercalate (ts.toList.map toString)}"
 
 /-- Short forms of terms that only proofs use. No trusted file may have one. -/
-def short : List Lean.Name := [`Lz4.termW64, `Lz4.Fast.termLz, `Lz4.Fast.termFx_, `Lz4.Fast.«termFk_,_», `Lz4.Fast.termEn_, `Lz4.Decode.termW',
+def short : List Lean.Name := [`Lz4.termW64, `Lz4.Fast.termLz, `Lz4.Fast.termFx_, `Lz4.Fast.«termFk_,_», `Lz4.Fast.termEn_, `Lz4.Decode.termWcx,
   `Lz4.Decode.Dec.termDy_, `internal.lz4block.«term⟪_⟫»]
 /-- lz4's own specification, which check.py fetches at a fixed commit. -/
 def spec : List Lean.Name := [`Lz4.Basic, `Lz4.Block]
@@ -175,6 +176,8 @@ proved DictCompressor.CompressBlock.correct : DictCompressor.CompressBlock.spec 
 proved compressBlockCoreGo.correct : compressBlockCoreGo.spec
 -- And this is in place of next, which calls the assembly for HC. check.py compares these two as well.
 proved hcTables.nextOther.correct : hcTables.nextOther.spec
+-- And this is in place of decodeBlock, the decoder in assembly.
+proved decodeBlockGo.correct : decodeBlockGo.spec
 -- The zero values are what these ask for.
 proved Compressor.zero : ready (some {}) ∧ readyDict (some {})
 proved CompressorHC.zero : readyHC (some {}) ∧ readyDictHC (some {})

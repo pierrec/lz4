@@ -9,6 +9,9 @@ import (
 
 // decodeBlockGo is the portable decoder. It backs decodeBlock where there
 // is no assembly decoder, and is the reference the assembly is fuzzed against.
+//
+//lean:requires len(dst)+len(src)+len(dict) < space
+//lean:ensures decoded(old(dst), old(src), old(dict), dst, src, dict, ret)
 func decodeBlockGo(dst, src, dict []byte) (ret int) {
 	// Restrict capacities so we don't read or write out of bounds.
 	dst = dst[:len(dst):len(dst)]
@@ -20,6 +23,8 @@ func decodeBlockGo(dst, src, dict []byte) (ret int) {
 		return hasError
 	}
 
+	//lean:ensures panicking() ==> ret == -2
+	//lean:ensures !panicking() ==> ret == old(ret)
 	defer func() {
 		if recover() != nil {
 			ret = hasError
@@ -27,6 +32,8 @@ func decodeBlockGo(dst, src, dict []byte) (ret int) {
 	}()
 
 	var si, di uint
+	//lean:invariant len(dst) == len(old(dst)) && beforeSeq(dst, src, dict, si, di) && (ended() ==> beyond(src, si) <= 0)
+	//lean:decreases beyond(dst, di)
 	for si < uint(len(src)) {
 		// Literals and match lengths (token).
 		b := uint(src[si])
@@ -35,6 +42,9 @@ func decodeBlockGo(dst, src, dict []byte) (ret int) {
 		// Literals.
 		if lLen := b >> 4; lLen > 0 {
 			if lLen == 0xF {
+				//lean:invariant !ended() ==> inLits(dst, src, dict, si, di, b, lLen)
+				//lean:invariant ended() ==> beforeLits(dst, src, dict, si, di, b, lLen) && lLen > 0
+				//lean:decreases beyond(src, si)
 				for {
 					x := uint(src[si])
 					if lLen += x; int(lLen) < 0 {
@@ -84,6 +94,9 @@ func decodeBlockGo(dst, src, dict []byte) (ret int) {
 				continue
 			}
 		} else if mLen >= 15+minMatch {
+			//lean:invariant !ended() ==> inLen(dst, src, dict, si, di, offset, mLen)
+			//lean:invariant ended() ==> beforeMatch(dst, src, dict, si, di, offset, mLen)
+			//lean:decreases beyond(src, si)
 			for {
 				x := uint(src[si])
 				if mLen += x; int(mLen) < 0 {
@@ -115,6 +128,8 @@ func decodeBlockGo(dst, src, dict []byte) (ret int) {
 		if mLen > offset {
 			// Efficiently copy the match dst[di-offset:di] into the dst slice.
 			bytesToCopy := offset * (mLen / offset)
+			//lean:invariant len(dst) == len(old(dst)) && inMatch(dst, src, dict, si, di, offset, mLen) && doubled(dst, di, offset, n)
+			//lean:decreases beyond(dst, n) + 1
 			for n := offset; n <= bytesToCopy+offset; n *= 2 {
 				copy(expanded[n:], expanded[:n])
 			}
@@ -127,4 +142,6 @@ func decodeBlockGo(dst, src, dict []byte) (ret int) {
 	return int(di)
 }
 
+//lean:ensures len(p) >= 2 && isWord(p, result)
+//lean:on_panic len(p) < 2
 func u16(p []byte) uint { return uint(binary.LittleEndian.Uint16(p)) }

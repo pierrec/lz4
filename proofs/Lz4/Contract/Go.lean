@@ -16,7 +16,7 @@ structure Block.Decoded (dst src dict dst' src' dict' : List Byte) (n : Int) : P
   len : dst'.length = dst.length
   result : match Block.decode dict dst.length src with
     | some out => n = out.length ∧ out.length ≤ dst.length ∧ dst'.take out.length = out
-    | none => n = -1
+    | none => n < 0
 
 namespace Enc
 def Vars.state (g : Vars) (si di anchor : Nat) : State where

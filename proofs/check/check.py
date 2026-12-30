@@ -84,10 +84,17 @@ func update(v *[4]uint32, buf *[16]byte, input []byte) {
 }
 '''
 if re.sub(r'^//(?:go:build)? .*\n+','',open('../internal/xxh32/xxh32zero_other.go').read(),flags=re.M)!=CALLS: die('internal/xxh32/xxh32zero_other.go does more than call the functions that are proved')
+# Where lz4block has no assembly for the decoder, a file only calls decodeBlockGo, which promises, word for word, what decodeBlock does.
+CALL='package lz4block\n\nfunc decodeBlock(dst, src, dict []byte) int { return decodeBlockGo(dst, src, dict) }\n'
+if re.sub(r'^//go:build .*\n+','',open('../internal/lz4block/decode_other.go').read())!=CALL: die('internal/lz4block/decode_other.go does more than call the function that is proved')
+def contract(f,name): return [l for l in re.findall(r'^//lean:.*',re.search(r'((?:^//.*\n)*)^func '+re.escape(name)+r'\(',open('../internal/lz4block/'+f).read(),re.M)[1],re.M) if l!='//lean:trusted']
+if [l.replace('dict, ret)','dict, result)') for l in contract('decode_go.go','decodeBlockGo')]!=contract('decode_asm.go','decodeBlock'): die('decodeBlockGo and decodeBlock have different contracts')
 without=[(goos,arch,t) for goos,arch in re.findall(r'^(\w+)/(\w+)$',DIST,re.M) for t in ['noasm','purego']+['']*(arch not in('amd64','arm64','arm'))]
 with concurrent.futures.ThreadPoolExecutor(8) as ex:
-    for b,built in zip(without,ex.map(lambda b:files(*b[:2],'0','-tags='+b[2],pkgs=['./internal/xxh32']),without)):
-        if not built.endswith(': [xxh32zero.go xxh32zero_other.go] [] []\n'): die('the proofs of xxh32 are not about the files that this system and tag build:',*b,built)
+    for b,built in zip(without,ex.map(lambda b:files(*b[:2],'0','-tags='+b[2],pkgs=['./internal/lz4block','./internal/xxh32']),without)):
+        block,xxh=built.splitlines(); fs=set(re.findall(r'\bdecode_\w+\.\w+',block))
+        if not xxh.endswith(': [xxh32zero.go xxh32zero_other.go] [] []'): die('the proofs of xxh32 are not about the files that this system and tag build:',*b,xxh)
+        if fs!={'decode_go.go','decode_other.go'}: die('the proof of decodeBlockGo is not about the files that this system and tag build:',*b,block)
 # What is proved must not use srcReader, whose methods the build above has in another form than the model, but for these two.
 defs=re.findall(r'^(?:noncomputable )?(?:def|abbrev|structure) (\S+)(.*?)(?=^/--|\Z)',models['amd64'][0],re.M|re.S); reach={'srcReader'}
 while more:={n for n,b in defs if n not in reach and reach&set(re.findall(r'[\w.]+',b))}: reach|=more
@@ -101,7 +108,6 @@ func compressBlockCore(dst, src []byte, table *[htSize]uint16, inUse *[htSize / 
 }
 '''
 if re.sub(r'^//go:build .*\n+','',open('../internal/lz4block/encode_other.go').read())!=CALL: die('internal/lz4block/encode_other.go does more than call the function that is proved')
-def contract(f,name): return re.findall(r'^//lean:.*',re.search(r'((?:^//.*\n)*)^func '+re.escape(name)+r'\(',open('../internal/lz4block/'+f).read(),re.M)[1],re.M)
 if [l.replace('result0','di').replace('result1','anchor') for l in contract('block.go','compressBlockCoreGo')]!=contract('encode_asm.go','compressBlockCore'): die('compressBlockCoreGo and compressBlockCore have different contracts')
 # Where it has none for HC, a file only has next, which calls nextGo. go2lean reads the other next, so proof_lean.go has this one as nextOther.
 NEXT='func (t *hcTables[T]) next'; text={f:open(f'../internal/lz4block/{f}').read() for f in ['hc_other.go','proof_lean.go']}

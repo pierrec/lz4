@@ -35,20 +35,27 @@ Each also says that no panic leaves the function, that it returns, that it gives
 that the length it returns is not negative, and is 0 with an error, and that `src` and the dictionary are as they were, also when it
 recovers from a panic. The `CompressBlock`s also leave the compressor's fields for a dictionary as they were.
 
-Where there is no assembly for `Fast` and HC, these methods call Go functions, which are proved to keep the same contracts, to return, and
-not to panic:
+Where there is no assembly for the decoder, `Fast` or HC, these call Go functions, which are proved to keep the same contracts and to
+return, and no panic leaves them:
 
 | Go | In place of | Proved in |
 |---|---|---|
+| `decodeBlockGo` | `decodeBlock`, the decoder in assembly | `Lz4/Go/DecodeGo.lean` |
 | `compressBlockCoreGo` | `compressBlockCore`, which calls the assembly for `Fast` | `Lz4/Go/FastGoLoop.lean` |
 | `next` in `hc_other.go`, which calls `nextGo` | `next` in `hc_asm.go`, which calls the assembly for HC | `Lz4/Go/HCGoLoop.lean` |
 
-The proofs about the methods use only those contracts, but Lean checks them with the assembly in place and not for these builds. `check.py`
-checks that the two contracts of each are the same word for word, that `encode_other.go` only calls the function, and that these are what all
-systems but amd64 and arm64 build, and those two with the tags `nounsafe` and `purego`. go2lean reads the files that have the assembly, so
-the `next` that it reads for this is a copy, `nextOther` in `proof_lean.go`, and `check.py` compares that with the original. With `noasm`
-alone, amd64 and arm64 load from `src` with `unsafe`, in `load_unsafe.go`. The proofs are about `load_other.go`, so they do not cover that.
-Nor do they cover systems where `int` has 32 bits, as go2lean's has 64.
+`decodeBlockGo` may stop at a block that is not valid with a panic of its own, which it recovers from, and it then returns an error.
+
+The proofs about the functions that call these use only those contracts, but Lean checks them with the assembly in place and not for these
+builds. `check.py` checks that the two contracts of each are the same word for word, that `decode_other.go` and `encode_other.go` only call
+the function, and that these are what every system without the assembly builds:
+
+- for the decoder, all but amd64, arm64 and 32-bit arm, and those three with the tags `noasm` and `purego`,
+- for `Fast` and HC, all but amd64 and arm64, and those two with the tags `nounsafe` and `purego`.
+
+go2lean reads the files that have the assembly, so the `next` that it reads for this is a copy, `nextOther` in `proof_lean.go`, and `check.py`
+compares that with the original. With `noasm` alone, `Fast` and HC on amd64 and arm64 load from `src` with `unsafe`, in `load_unsafe.go`. The
+proofs are about `load_other.go`, so they do not cover that. Nor do they cover systems where `int` has 32 bits, as go2lean's has 64.
 
 The hash of data that comes in parts is Go code around `update`:
 
@@ -178,9 +185,9 @@ that the bytes there are as they were. So a caller may change those between two 
 `DictCompressor`, which `internal/lz4stream` uses, has one compressor for `Fast` and one for the other levels, and is proved to leave both
 so. Nothing is proved about the package's function `CompressBlockWithDict`, which takes a `Compressor` from a pool.
 
-Also not covered: the pure-Go decoder that other systems and build tags use, the pure-Go `Fast` and HC with the tag `noasm` on amd64 and
-arm64, `CompressorCCompat` and `CompressorCCompatHC`, the package's functions around these, the 32-bit arm assembly, the time and memory
-that anything takes, Go's assembler for other versions of Go than the one that `check.py` ran with, and faults in Lean or in the processor.
+Also not covered: systems where `int` has 32 bits, the pure-Go `Fast` and HC with the tag `noasm` on amd64 and arm64, `CompressorCCompat` and
+`CompressorCCompatHC`, the package's functions around these, the 32-bit arm assembly, the time and memory that anything takes, Go's assembler
+for other versions of Go than the one that `check.py` ran with, and faults in Lean or in the processor.
 
 ## What to trust
 
@@ -288,7 +295,7 @@ on Verified Garbage's machines directly.
 | `Format`, `Frame` | Proofs that a block and a file have one reading, and that `TCB/Block.lean` and `TCB/Encode.lean` agree on it |
 | `Upstream` | Proofs that lz4's own specification of a block agrees |
 | `Contract` | What the proofs about the assembly promise those about the Go code, in memory and in Go's terms |
-| `Go` | The proofs about the Go code, and those that join the two. `FastGo` and `HCGo`, and the files named after them, are about `Fast` and HC with no assembly, `Hash` and `HashGo` about `internal/xxh32`, and `Parser`, `Descriptor`, `Reader`, `Header` and `Writer` about `internal/lz4stream` |
+| `Go` | The proofs about the Go code, and those that join the two. `DecodeGo`, `FastGo` and `HCGo`, and the files named after them, are about the decoder, `Fast` and HC with no assembly, `Hash` and `HashGo` about `internal/xxh32`, and `Parser`, `Descriptor`, `Reader`, `Header` and `Writer` about `internal/lz4stream` |
 | `Machine`, `Memory`, `Link` | The small machine, how memory holds its state, and how a proof on it becomes one on another machine |
 | `Decode`, `Fast`, `HC` | The proofs about `decodeBlock`, `compressBlockChunk`, and `hcNext16` and `hcNext32`, each for both architectures |
 | `XXH32` | Facts about xxHash-32, of data that comes in parts too, that `Go` and `AMD64/XXH32` and `ARM64/XXH32` use. Those two have its listing and theorems for each architecture |

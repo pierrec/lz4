@@ -32,7 +32,7 @@ theorem decoded_cases {src dst dict dst' src' dict' : Slice UInt8} {n : Int64} (
   simp only [stands, invalid, s, ite_false]
   cases o : Lz4.Block.decode (bytes dict) dst.data.size (bytes src) with
   | some out => rw [o] at r; exact ⟨fun _ => ⟨out, rfl, r⟩, fun l => by have := r.1; omega⟩
-  | none => rw [o] at r; exact ⟨fun l => by have : n.toInt = -1 := r; omega, fun _ => ⟨s, rfl⟩⟩
+  | none => rw [o] at r; exact ⟨fun l => by have : n.toInt < 0 := r; omega, fun _ => ⟨s, rfl⟩⟩
 theorem size_of_len {s : Slice UInt8} (h : s.len = 0) : s.data.size = 0 := by
   have := len64 s; rw [h] at this; simp at this; omega
 theorem len_of_size {s : Slice UInt8} (h : s.data.size = 0) : s.len = 0 :=

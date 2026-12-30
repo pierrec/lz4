@@ -3,13 +3,14 @@
 //lean:import Lz4.Go.Bridge
 //lean:import Lz4.Go.HCBridge
 //lean:import Lz4.Go.DictBridge
+//lean:import Lz4.Go.DecodeBridge
 
 package lz4block
 
 // These name what the contracts of other functions and the invariants of loops say. Lean checks that they are enough, so nobody has to
 // trust them.
 
-// decoded is what the assembly promises: Block.Decoded of proofs/Lz4/Contract/Go.lean.
+// decoded is what the decoder promises, in assembly and in Go: Block.Decoded of proofs/Lz4/Contract/Go.lean.
 //
 //lean:def Lz4.Block.Decoded (Bridge.bytes dst0) (Bridge.bytes src0) (Bridge.bytes dict0) (Bridge.bytes dst) (Bridge.bytes src) (Bridge.bytes dict) n.toInt
 func decoded(dst0, src0, dict0, dst, src, dict []byte, n int) bool { return true }
@@ -341,3 +342,44 @@ func (t *hcTables[T]) nextOther(src []byte, seqs []hcSeq, from, si, low, sn, lon
 	n, searched := t.nextGo(src, seqs, max(from, si-winSize), si, low, sn, longest, depth)
 	return n, searched + 1
 }
+
+// In what follows, decodeBlockGo decodes src. These say how the rest of it continues what is in dst[:di].
+
+// beyond is how many bytes s has from i on.
+//
+//lean:def (s.data.size : Int) - i.toNat
+func beyond(s []byte, i uint) int { return 0 }
+
+// beforeSeq is that a sequence starts at si.
+//
+//lean:def DecGo.At (Bridge.bytes dict) (Bridge.bytes src) (Bridge.bytes dst) si.toNat di.toNat
+func beforeSeq(dst, src, dict []byte, si, di uint) bool { return true }
+
+// inLits is that at si is more of the number of literals, and beforeLits is that all n of them are there. b is the token.
+//
+//lean:def DecGo.InLit (Bridge.bytes dict) (Bridge.bytes src) (Bridge.bytes dst) si.toNat di.toNat (b.toNat % 16) n.toNat
+func inLits(dst, src, dict []byte, si, di, b, n uint) bool { return true }
+
+//lean:def DecGo.Lit (Bridge.bytes dict) (Bridge.bytes src) (Bridge.bytes dst) si.toNat di.toNat (b.toNat % 16) n.toNat
+func beforeLits(dst, src, dict []byte, si, di, b, n uint) bool { return true }
+
+// inLen is that at si is more of the length of a match, and beforeMatch is that the match has n bytes.
+//
+//lean:def DecGo.InLen (Bridge.bytes dict) (Bridge.bytes src) (Bridge.bytes dst) si.toNat di.toNat offset.toNat n.toNat
+func inLen(dst, src, dict []byte, si, di, offset, n uint) bool { return true }
+
+//lean:def DecGo.Len (Bridge.bytes dict) (Bridge.bytes src) (Bridge.bytes dst) si.toNat di.toNat offset.toNat n.toNat
+func beforeMatch(dst, src, dict []byte, si, di, offset, n uint) bool { return true }
+
+// inMatch is that n bytes of a match are still to copy, all of them from dst.
+//
+//lean:def DecGo.Rep (Bridge.bytes dict) (Bridge.bytes src) (Bridge.bytes dst) si.toNat di.toNat offset.toNat n.toNat
+func inMatch(dst, src, dict []byte, si, di, offset, n uint) bool { return true }
+
+// doubled is that dst[di-offset:] repeats its first offset bytes, at least up to n, which is a multiple of offset.
+//
+//lean:def DecGo.Reps (Bridge.bytes dst) (di.toNat - offset.toNat) offset.toNat n.toNat ∧ offset.toNat ∣ n.toNat ∧ 1 ≤ n.toNat
+func doubled(dst []byte, di, offset, n uint) bool { return true }
+
+//lean:def n.toNat = p.data[0]!.toNat + 256 * p.data[1]!.toNat
+func isWord(p []byte, n uint) bool { return true }

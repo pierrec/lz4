@@ -21,7 +21,7 @@ def die(*a): print('FAIL:',*a); sys.exit(1)
 
 # The files that it uses of each repository. Git names a commit by a hash of its files, so this fixes what they say.
 REPOS={'verified-garbage':('https://github.com/pyca/verified-garbage','54397710f36654635cebd3e1db73f6e6efe014fa',['/lean/VerifiedGarbage/TCB/','/LICENSE*']),
-  'go2lean':('https://github.com/lizthegrey/go2lean','b96a9410cefde17d69519667095648804769a6f8',['/lean/','/cmd/','/internal/','/std/','/go.*','/.gitignore','/LICENSE*']),
+  'go2lean':('https://github.com/lizthegrey/go2lean','e86bfbca25d07ece3f87fe665df09cf531916339',['/lean/','/cmd/','/internal/','/std/','/go.*','/.gitignore','/LICENSE*']),
   'lz4':('https://github.com/lz4/lz4','9ee3b8ac10430d2899160d578dc5c247abb5e5bd',['/contrib/verified/spec/Lz4/Basic.lean','/contrib/verified/spec/Lz4/Block.lean','/LICENSE*'])}
 for name,(url,commit,files) in REPOS.items():
     repo='.lake/'+name

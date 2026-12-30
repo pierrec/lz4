@@ -185,10 +185,14 @@ decodes to `src`, given all of the dictionary, although it uses only the last 64
 last dictionary for the next call. What the methods ask for, and leave, is only that this index has positions in the dictionary, and not
 that the bytes there are as they were. So a caller may change those between two calls and get a larger block at worst, but not a wrong one.
 `DictCompressor`, which `internal/lz4stream` uses, has one compressor for `Fast` and one for the other levels, and is proved to leave both
-so. Nothing is proved about the package's function `CompressBlockWithDict`, which takes a `Compressor` from a pool.
+so.
+
+**The package's functions that take a compressor from a pool are not proved.** They are `CompressBlock`, `CompressBlockHC` and
+`CompressBlockWithDict`. Each calls a method of that compressor, and the method is proved. `Writer` calls the first two for data with no
+dictionary. That a compressor from a pool is a new one, or as an earlier call left it, is only trusted.
 
 Also not covered: systems where `int` has 32 bits, the pure-Go `Fast` and HC with the tag `noasm` on amd64 and arm64, `CompressorCCompat` and
-`CompressorCCompatHC`, the package's functions around these, the 32-bit arm assembly, the time and memory that anything takes, Go's assembler
+`CompressorCCompatHC`, the package's functions around all of these, the 32-bit arm assembly, the time and memory that anything takes, Go's assembler
 for other versions of Go than the one that `check.py` ran with, and faults in Lean or in the processor.
 
 ## What to trust

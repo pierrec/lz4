@@ -172,10 +172,11 @@ write the size of each block, the checksums and the end mark, with goroutines or
 the size of a block, `initW`, and the methods of the frame's descriptor that the options call are not trusted: `Writes` has the Go code of
 each, and the proofs are about that, with any arguments. It does not matter which option calls which method. The fields of a descriptor are
 not exported, so Go does not compile an option that changes them in another way. It could only put a whole new descriptor in place of the
-old one. That `Writer` does not, and that `internal/lz4stream` changes a `Writer`'s descriptor only as `Configured` says, is trusted.
-`check.py` compares the names of the exported methods with those that it knows, and searches `block.go` for a change. That the options
-reject a dictionary for a legacy frame is only trusted. A bug there or in the rest, such as blocks in the wrong order, could still make
-`Writer` write a file that decodes to other data or not at all. Tests, the race detector and the fuzzers look for those.
+old one. That the options, `Writer` and `CompressingReader` do not, and that `internal/lz4stream` changes a `Writer`'s descriptor only as
+`Configured` says, is trusted. `check.py` compares the names of the exported methods with those that it knows, and searches `block.go` for a
+change. That the options reject a dictionary for a legacy frame is only trusted. A bug there or in the rest, such as blocks in the wrong
+order, could still make `Writer` write a file that decodes to other data or not at all. Tests, the race detector and the fuzzers look for
+those.
 
 **The checksum is proved, but not always that it is of the right data.** The checksums of a block and of a frame's header are each one call of
 `ChecksumZero`. That of a frame's content comes from `Write` and `Sum32`. That `Reader` compares the header's is proved, and so is that it
@@ -201,19 +202,19 @@ Go's assembler for other versions of Go than the one that `check.py` ran with, a
 
 A proof is worth no more than the statement it proves. Lean checks everything but what the statements mean, and all that they mean is in these
 files. A change to any other needs no review of its correctness beyond a passing `check.py`, unless it adds code that Lean runs, as `elab` and
-`initialize` do. `TCB/Asm.lean`, `TCB/Reader.lean`, `TCB/Writer.lean` and `check/Statements.lean` import proofs, so `check.py` also fails if a
-proof file could change how they read by mistake: with a coercion or another instance, a `notation` or `macro` that is not for a tactic, or
-an `export`.
+`initialize` do. `TCB/Asm.lean`, `TCB/Seq.lean`, `TCB/Reader.lean`, `TCB/Writer.lean` and `check/Statements.lean` import proofs, so
+`check.py` also fails if a proof file could change how they read by mistake: with a coercion or another instance, a `notation` or `macro`
+that is not for a tactic, or an `export`.
 
 - `check/`, which says what is proved. `check/Statements.lean` has the statements in full, and fails if one of them says something with a
-  definition that is not in the next two. `check.py` compares the proved listings byte for byte with the machine code that Go links for
-  Linux, in Verified Garbage's encoding of each instruction. Go's assembler spells two x86-64 instructions in another way, which `spellings`
-  in `check/match.py` has. `check.py` refuses conditions in the assembly, and checks that all other amd64 and arm64 systems build the same
-  files, Go files included. They build `load_unsafe.go` where go2lean reads `load_other.go`, so `check.py` also fails if a function that is
-  proved uses either, but for `compressBlockCoreGo` and `nextOther`. Those files may use only the build tags in its list `TAGS`, so none can
-  be for one version of Go or one level of a CPU, such as `amd64.v3`. It does not compare what a plugin or a Go shared library links, which
-  has other bytes on amd64. It names the commits of Verified Garbage, go2lean and lz4 that it fetches. What it runs also depends on
-  `lakefile.toml`, `lean-toolchain` and `.github/workflows/proofs.yml`.
+  definition that is not in `Lz4/TCB/` or a `contract_lean.go`. `check.py` compares the proved listings byte for byte with the machine code
+  that Go links for Linux, in Verified Garbage's encoding of each instruction. Go's assembler spells two x86-64 instructions in another way,
+  which `spellings` in `check/match.py` has. `check.py` refuses conditions in the assembly, and checks that all other amd64 and arm64
+  systems build the same files, Go files included. They build `load_unsafe.go` where go2lean reads `load_other.go`, so `check.py` also fails
+  if a function that is proved uses either, but for `compressBlockCoreGo` and `nextOther`. Those files may use only the build tags in its
+  list `TAGS`, so none can be for one version of Go or one level of a CPU, such as `amd64.v3`. It does not compare what a plugin or a Go
+  shared library links, which has other bytes on amd64. It names the commits of Verified Garbage, go2lean and lz4 that it fetches. What it
+  runs also depends on `lakefile.toml`, `lean-toolchain` and `.github/workflows/proofs.yml`.
 - `internal/xxh32/contract_lean.go`, and the `//lean:requires` and `//lean:ensures` lines of `Write`, `Sum32`, `Sum`, `Reset`,
   `checksumZeroGo` and `updateGo` in `internal/xxh32/xxh32zero.go`: what these promise. `Holds` in `Lz4/TCB/Hash.lean` says what the fields of an `XXHZero` are.
 - `internal/lz4block/contract_lean.go` and the `//lean:requires` and `//lean:ensures` lines of `UncompressBlock` and the two

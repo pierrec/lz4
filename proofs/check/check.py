@@ -89,12 +89,14 @@ CALL='package lz4block\n\nfunc decodeBlock(dst, src, dict []byte) int { return d
 if re.sub(r'^//go:build .*\n+','',open('../internal/lz4block/decode_other.go').read())!=CALL: die('internal/lz4block/decode_other.go does more than call the function that is proved')
 def contract(f,name): return [l for l in re.findall(r'^//lean:.*',re.search(r'((?:^//.*\n)*)^func '+re.escape(name)+r'\(',open('../internal/lz4block/'+f).read(),re.M)[1],re.M) if l!='//lean:trusted']
 if [l.replace('dict, ret)','dict, result)') for l in contract('decode_go.go','decodeBlockGo')]!=contract('decode_asm.go','decodeBlock'): die('decodeBlockGo and decodeBlock have different contracts')
+# Without assembly, every system must build all other files that amd64 does, so that none has a function in another form than the model's.
+def names(built): return set(re.findall(r'\w+\.go\b',built))
+rest=names(files('linux','amd64','0'))-{'cpu_amd64.go','decode_asm.go','encode_asm.go','hc_asm.go','load_unsafe.go','xxh32zero_amd64.go'}|{'encode_other.go','hc_other.go'}
 without=[(goos,arch,t) for goos,arch in re.findall(r'^(\w+)/(\w+)$',DIST,re.M) for t in ['noasm','purego']+['']*(arch not in('amd64','arm64','arm'))]
 with concurrent.futures.ThreadPoolExecutor(8) as ex:
-    for b,built in zip(without,ex.map(lambda b:files(*b[:2],'0','-tags='+b[2],pkgs=['./internal/lz4block','./internal/xxh32']),without)):
-        block,xxh=built.splitlines(); fs=set(re.findall(r'\bdecode_\w+\.\w+',block))
-        if not xxh.endswith(': [xxh32zero.go xxh32zero_other.go] [] []'): die('the proofs of xxh32 are not about the files that this system and tag build:',*b,xxh)
-        if fs!={'decode_go.go','decode_other.go'}: die('the proof of decodeBlockGo is not about the files that this system and tag build:',*b,block)
+    for b,built in zip(without,ex.map(lambda b:files(*b[:2],'0','-tags='+b[2]),without)):
+        load='load_unsafe.go' if b[1] in('amd64','arm64') and b[2]=='noasm' else 'load_other.go'
+        if x:=names(built)^(rest|{load,'decode_other.go','xxh32zero_other.go'}): die('the proofs of decodeBlockGo and xxh32 are not about the files that this system and tag build:',*b,*sorted(x))
 # What is proved must not use srcReader, whose methods the build above has in another form than the model, but for these two.
 defs=re.findall(r'^(?:noncomputable )?(?:def|abbrev|structure) (\S+)(.*?)(?=^/--|\Z)',models['amd64'][0],re.M|re.S); reach={'srcReader'}
 while more:={n for n,b in defs if n not in reach and reach&set(re.findall(r'[\w.]+',b))}: reach|=more
@@ -116,13 +118,15 @@ if re.sub(r'^//.*\n+','',text['hc_other.go'],flags=re.M)!='package lz4block\n\n'
 if contract('proof_lean.go',NEXT[5:]+'Other')!=contract('hc_asm.go',NEXT[5:]): die('nextOther and next have different contracts')
 without=[(goos,arch,t) for goos,arch in re.findall(r'^(\w+)/(\w+)$',DIST,re.M) for t in ['nounsafe','purego']+['']*(arch not in('amd64','arm64'))]
 with concurrent.futures.ThreadPoolExecutor(8) as ex:
-    for b,built in zip(without,ex.map(lambda b:files(*b[:2],'0','-tags='+b[2],pkgs=['./internal/lz4block']),without)):
-        fs=set(re.findall(r'\w+\.\w+',built.split(': ',1)[1]))
-        if not {'block.go','encode_other.go','hc_other.go','load_other.go'}<=fs or fs&{'encode_asm.go','hc_asm.go','load_unsafe.go'}: die('the proofs of compressBlockCoreGo and nextOther are not about the files that this system and tag build:',*b,built)
+    for b,built in zip(without,ex.map(lambda b:files(*b[:2],'0','-tags='+b[2]),without)):
+        # The decoder and xxh32 may have assembly.
+        x=(names(built)^(rest|{'load_other.go'}))-{'cpu_amd64.go','decode_asm.go','decode_other.go',f'xxh32zero_{b[1]}.go','xxh32zero_other.go'}
+        if x: die('the proofs of compressBlockCoreGo and nextOther are not about the files that this system and tag build:',*b,*sorted(x))
 # `Configured`, in Lz4/TCB/Writer.lean, has every way that a Writer's frame descriptor changes. Its fields are not exported, so other packages
-# can only call these methods. block.go is in the same package as the fields, so it may only read the flags.
-text={f:re.sub(r'//.*','',open(f'../internal/lz4stream/{f}').read()) for f in('frame.go','format.go','block.go')}
-if (x:=set(re.findall(r'^func \(\w+ \*?FrameDescriptor\) ([A-Z]\w*)',''.join(text.values()),re.M)))!={'Flags','ContentSize','DictID','SetBlockSize','SetSize','SetDictID','SetBlockChecksum','SetContentChecksum','Write'}: die('FrameDescriptor has other exported methods than Configured in Lz4/TCB/Writer.lean is about:',*sorted(x))
+# have to call this one to change them, and a new method here may be another way. block.go may only read the flags.
+text={f:re.sub(r'//.*','',open(f'../internal/lz4stream/{f}').read()) for f in os.listdir('../internal/lz4stream') if f.endswith('.go') and not f.endswith('_test.go')}
+for t,known in dict(FrameDescriptor='Flags ContentSize DictID SetBlockSize SetSize SetDictID SetBlockChecksum SetContentChecksum Write',Frame='Reset NextFrame InitW CloseW BlockSizeIndex ParseHeaders InitR CloseR').items():
+    if x:=set(re.findall(rf'^func \((?:\w+ )?\*?{t}\) ([A-Z]\w*)','\n'.join(text.values()),re.M))^set(known.split()): die(t,'has other exported methods than Configured in Lz4/TCB/Writer.lean is about:',*sorted(x))
 if x:=re.search(r'.*\bDescriptor\b(?!\.flags\.(?:(?:Block|Content)Checksum|BlockIndependence)\().*',text['block.go']): die('internal/lz4stream/block.go may change a frame descriptor:',x[0].strip())
 # Other tags choose files too, and no build above sets them: a level of a CPU, as amd64.v3, a version of Go, or race. So a file may use only
 # these. The README says which of them the proofs do not cover.

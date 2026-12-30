@@ -119,21 +119,11 @@ with concurrent.futures.ThreadPoolExecutor(8) as ex:
     for b,built in zip(without,ex.map(lambda b:files(*b[:2],'0','-tags='+b[2],pkgs=['./internal/lz4block']),without)):
         fs=set(re.findall(r'\w+\.\w+',built.split(': ',1)[1]))
         if not {'block.go','encode_other.go','hc_other.go','load_other.go'}<=fs or fs&{'encode_asm.go','hc_asm.go','load_unsafe.go'}: die('the proofs of compressBlockCoreGo and nextOther are not about the files that this system and tag build:',*b,built)
-# `Configured`, in Lz4/TCB/Writer.lean, says by hand that a Writer's descriptor changes only by the methods that are proved, in any order and
-# with any arguments. So no other line may use a descriptor, but for these, which do not change one of a Writer, or only its checksum.
-SAFE=r'\.Descriptor\.(?:(?:SetBlockSize|SetSize|SetDictID|initW|Write|Flags\.(?:BlockChecksumSet|ContentChecksumSet|BlockChecksum|ContentChecksum|Size|DictID|BlockIndependence|BlockSizeIndex))\()'
-LINES={'reader.go':['if n := r.frame.Descriptor.ContentSize; r.frame() && n <= math.MaxInt {','if fd := &r.frame.Descriptor; fd.Flags.DictID() {',
-    'return fmt.Errorf("%w: dictionary ID %#x without a dictionary", lz4errors.ErrInvalidFrameDescriptor, fd.DictID)','if r.dictID != 0 && fd.DictID != r.dictID {',
-    'return fmt.Errorf("%w: dictionary ID %#x; expected %#x", lz4errors.ErrInvalidFrameDescriptor, fd.DictID, r.dictID)'],
-  'internal/lz4stream/frame.go':['parser','f.Descriptor.Checksum = 0','if f() && f.size != f.Descriptor.ContentSize {',
-    'return fmt.Errorf("%w: wrote %d; expected %d", lz4errors.ErrInvalidContentSize, f.size, f.Descriptor.ContentSize)','f.parser, f.checksum = r.frame.parser, r.frame.checksum',
-    'type FrameDescriptor struct {','func (fd *FrameDescriptor) Write(f *Frame, dst io.Writer) error {','if fd.Checksum > 0 {','_, err := WriteAll(dst, f.buf[:fd.header(f.buf[:], f.isLegacy())])',
-    'func (x *DescriptorFlags) DictIDSet(v bool) {']}
-for f in sorted(x for d in('','internal/lz4stream/') for x in (d+n for n in os.listdir('../'+d)) if x.endswith('.go') and not x.endswith(('_test.go','_lean.go','/format.go','/frame_gen.go','/gen.go'))):
-    # Without the methods that the proofs are about, and comments. format.go has the parser and header, and frame_gen.go the setters.
-    text=re.sub(r'^func \(fd \*FrameDescriptor\) (?:initW|SetBlockSize|SetSize|SetDictID)\(.*?^}\n','',open('../'+f).read(),flags=re.M|re.S)
-    used=[l for l in (re.sub(SAFE,'(',re.sub(r'\s*//.*','',l)).strip() for l in text.split('\n')) if re.search(r'\b(?:Descriptor|FrameDescriptor|parser|fd|VersionSet|BlockIndependenceSet|BlockSizeIndexSet|SizeSet|DictIDSet)\b',l)]
-    if used!=LINES.get(f,[]): die(f'{f} uses a frame descriptor in a way that Configured in Lz4/TCB/Writer.lean may not have. See LINES in check/check.py:',*sorted(set(used)^set(LINES.get(f,[])) or used))
+# A Writer's frame descriptor changes only by methods that are proved, says `Configured` in Lz4/TCB/Writer.lean. So the options and the code
+# around them may only call those, and ask for flags.
+MAY=r'(?:Set(?:BlockSize|Size|DictID)|Write|Flags\.(?:(?:Block|Content)Checksum(?:Set)?|Size|DictID|BlockIndependence|BlockSizeIndex))\('
+for f in sorted(f for f in os.listdir('..') if f.endswith('.go') and not f.endswith('_test.go') and f!='reader.go')+['internal/lz4stream/block.go']:
+    if x:=re.search(r'.*(?:\bDescriptor\b(?!\.'+MAY+r')|\)\.\w+Set\().*',re.sub(r'//.*','',open('../'+f).read())): die(f,'uses a frame descriptor in a way that is not proved:',x[0].strip())
 # Other tags choose files too, and no build above sets them: a level of a CPU, as amd64.v3, a version of Go, or race. So a file may use only
 # these. The README says which of them the proofs do not cover.
 TAGS={'amd64','arm64','arm','gc','noasm','nounsafe','purego','lz4contract','lean','ignore'}

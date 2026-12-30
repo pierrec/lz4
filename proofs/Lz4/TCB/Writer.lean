@@ -16,7 +16,7 @@ open internal.lz4block (Compressor CompressorHC DictCompressor ready readyHC rea
 def Inits (fd fd' : FrameDescriptor) : Prop := FrameDescriptor.initW (some fd) = .ok (some fd')
 /-- What a descriptor can be after options, and after other frames of the same `Writer`. `BlockSizeOption`, `SizeOption` and `DictionaryIDOption`
 each call the method here, and the two for checksums their setter. Those are the Go code, with any arguments. That the options do nothing else to
-a descriptor is said here by hand. `check.py` fails if other code uses one in a way that it does not list. -/
+a descriptor is said here by hand. `check.py` searches for code that does. -/
 inductive Configured : FrameDescriptor → Prop
   | new : Configured {}
   /-- `BlockSizeOption` returns the error, if there is one, and then the descriptor is as it was. -/

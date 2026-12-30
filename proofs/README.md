@@ -164,16 +164,15 @@ block its dictionary, decode it, and add up and return the output, with goroutin
 such as a wrong dictionary for a linked block, could still make `Reader` return wrong data. Tests, the race detector and `FuzzReader` look for
 those. The block checksums, the content checksum and the content size, where a file has them, would show most such mistakes.
 
-**The code around the compressors is trusted too, and not proved.** That is `Writer`, `CompressingReader`, `Frame` and `FrameDataBlock`, which
-cut the input into blocks, compress each with a compressor that is new or has been used before, store data that does not compress, and write
-the size of each block, the checksums and the end mark, with goroutines or without. `Writes` says what they should do. The setters of the
-flags and of the size of a block, `initW`, and the methods that set the block size, the content size and the dictionary ID, are not trusted:
-`Writes` has the Go code of each, and the proofs are about that, with any arguments. It does not matter which
-option calls which method. That nothing else changes the descriptor of a `Writer` is said by hand, in `Configured`, and not proved. `check.py`
-looks for it: it fails if a line in the package or in `internal/lz4stream` uses a descriptor in any other way than those that it lists. That
-is a search of the text, which finds mistakes and not every way to write one. That the options reject a dictionary for a legacy frame is only
-trusted. A bug there or in the rest, such as blocks in the wrong order, could still make `Writer` write a file that decodes to other data or
-not at all. Tests, the race detector and the fuzzers look for those.
+**The code around the compressors is trusted too, and not proved.** That is `Writer`, `CompressingReader`, `Frame` and `FrameDataBlock`,
+which cut the input into blocks, compress each with a compressor that is new or has been used before, store data that does not compress, and
+write the size of each block, the checksums and the end mark, with goroutines or without. `Writes` says what they should do. The setters of
+the flags and of the size of a block, `initW`, and the methods that set the block size, the content size and the dictionary ID, are not
+trusted: `Writes` has the Go code of each, and the proofs are about that, with any arguments. It does not matter which option calls which
+method. That nothing else changes the descriptor of a `Writer` is said by hand, in `Configured`, and not proved. `check.py` searches the
+options, `Writer`, `CompressingReader` and `FrameDataBlock` for code that does, but not `Frame`, which has the methods. That the options
+reject a dictionary for a legacy frame is only trusted. A bug there or in the rest, such as blocks in the wrong order, could still make
+`Writer` write a file that decodes to other data or not at all. Tests, the race detector and the fuzzers look for those.
 
 **The checksum is proved, but not always that it is of the right data.** The checksums of a block and of a frame's header are each one call of
 `ChecksumZero`. That of a frame's content comes from `Write` and `Sum32`. That `Reader` compares the header's is proved, and so is that it
@@ -191,9 +190,9 @@ so.
 `CompressBlockWithDict`. Each calls a method of that compressor, and the method is proved. `Writer` calls the first two for data with no
 dictionary. That a compressor from a pool is a new one, or as an earlier call left it, is only trusted.
 
-Also not covered: systems where `int` has 32 bits, the pure-Go `Fast` and HC with the tag `noasm` on amd64 and arm64, `CompressorCCompat` and
-`CompressorCCompatHC`, the package's functions around all of these, the 32-bit arm assembly, the time and memory that anything takes, Go's assembler
-for other versions of Go than the one that `check.py` ran with, and faults in Lean or in the processor.
+Also not covered: systems where `int` has 32 bits, the pure-Go `Fast` and HC with the tag `noasm` on amd64 and arm64, `CompressorCCompat`
+and `CompressorCCompatHC`, the package's functions around all of these, the 32-bit arm assembly, the time and memory that anything takes,
+Go's assembler for other versions of Go than the one that `check.py` ran with, and faults in Lean or in the processor.
 
 ## What to trust
 
